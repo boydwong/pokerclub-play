@@ -1,0 +1,280 @@
+// 模擬：客人來、走、等、坐、打牌、離開；每手抽水；人氣；離線收益
+const Sim = (() => {
+  const leavers = [];      // 正在走向門口的客人（不存檔）
+  const incomeLog = [];    // 最近的收入紀錄 [俱樂部秒數, 金額]，算「每秒收入」用
+
+  const S = () => Game.S;
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  // ---- 產生一位客人 ----
+  function makeGuest(t, seat) {
+    const st = S();
+    const g = CONFIG.guest;
+    const tier = Game.tierOf(t);
+    const whale = Math.random() < g.whale.chance;
+    const buyBB = whale ? g.whale.buyInBB : g.buyInBB;
+    return {
+      id: st.nextGuestId++,
+      kind: whale ? 'whale' : 'normal',  // 客人種類（P4 圖鑑會擴充成 12 種）
+      typeId: null,                      // 預留：圖鑑種類 id
+      seed: Math.floor(Math.random() * 1e9), // 長相（同一位客人每次長一樣）
+      seat,
+      buyIn: Math.round(tier.bb * rand(buyBB[0], buyBB[1])),
+      stayLeft: rand(g.stayMinSec, g.stayMaxSec) * Game.stayBonus(t) * (whale ? g.whale.stayMult : 1) * Game.modMult('stayMult'),
+      patienceLeft: g.patienceSec * Game.patienceBonus(t),
+      phase: 'walkIn',                   // walkIn 走過來 ／ seated 坐著 ／ giveup 冒「…」準備走
+      isRegular: false,                  // 熟客（階段二）
+      visits: 1,
+    };
+  }
+
+  const seatedOf = t => t.guests.filter(g => g.phase === 'seated');
+  const freeSeats = t => {
+    const used = new Set(t.guests.map(g => g.seat));
+    const out = [];
+    for (let i = 0; i < CONFIG.table.seats; i++) if (!used.has(i)) out.push(i);
+    return out;
+  };
+
+  // 客人想去 t 桌：滿了就找同盲注、有空位、最接近開桌人數的另一桌
+  function routeGuest(t) {
+    const st = S();
+    let target = freeSeats(t).length ? t : null;
+    if (!target) {
+      const cands = st.tables.filter(x => x !== t && x.tierId === t.tierId && freeSeats(x).length);
+      cands.sort((a, b) => {
+        const need = x => Math.abs(Game.tierOf(x).minPlayers - x.guests.length);
+        return need(a) - need(b);
+      });
+      target = cands[0] || null;
+    }
+    if (!target) {
+      // 同級都滿 → 門口冒「客滿」後離開
+      const day = Math.floor(Game.gameMinutes() / 1440);
+      if (st.lostDay !== day) { st.lostDay = day; st.lostToFull = 0; }
+      st.lostToFull++;
+      st.flags.firstFull = true;
+      Bus.emit('full', { table: t });
+      return null;
+    }
+    const seats = freeSeats(target);
+    const seat = seats[Math.floor(Math.random() * seats.length)];
+    const g = makeGuest(target, seat);
+    target.guests.push(g);
+    Bus.emit('guestArrive', { table: target, guest: g });
+    return g;
+  }
+
+  // 客人離桌，變成走向門口的人
+  function leave(t, g, why) {
+    const i = t.guests.indexOf(g);
+    if (i >= 0) t.guests.splice(i, 1);
+    const ti = S().tables.indexOf(t);
+    const path = Scene.pathToDoor(ti, g.seat);
+    leavers.push({ g, path, d: 0 });
+    Bus.emit('guestLeave', { table: t, guest: g, why });
+  }
+
+  // ---- 一手牌結束 ----
+  function finishHand(t, ti) {
+    const seated = seatedOf(t);
+    const whales = seated.filter(g => g.kind === 'whale').length;
+    const rake = Game.rakeFor(t, seated.length, whales);
+    const st = S();
+    Game.earn(rake);
+    incomeLog.push([st.clubAgeSec, rake]);
+    st.totalHands++;
+    t.hands++;
+    if (!st.flags.firstRake) st.flags.firstRake = true;
+    Bus.emit('hand', { table: t, index: ti, rake, players: seated.length });
+    // 停留時間用完的人，打完這手就走
+    seated.filter(g => g.stayLeft <= 0).forEach(g => leave(t, g, 'stay'));
+  }
+
+  // ---- 模擬一步（dt 秒）----
+  function step(dt) {
+    const st = S();
+    st.clubAgeSec += dt;
+    Game.decayHeat(dt);
+
+    // 開局教學：第 4 位客人
+    if (st.tutorialSpawnAt != null && st.clubAgeSec >= st.tutorialSpawnAt) {
+      st.tutorialSpawnAt = null;
+      const g = routeGuest(st.tables[0]);
+      if (g) {
+        // 讓他從走道上、離座位很近的地方走過來，第一手牌才不用等太久
+        g._path = Scene.pathToSeat(0, g.seat);
+        g.d = Math.max(0, g._path.length - 1 - CONFIG.proto.walkPxPerSec * CONFIG.proto.firstGuestWalkSec);
+      }
+    }
+
+    const walk = CONFIG.proto.walkPxPerSec * dt;
+    st.tables.forEach((t, ti) => {
+      // 來客
+      if (Math.random() < Game.arrivalPerMin(t) / 60 * dt) routeGuest(t);
+
+      // 走過來的客人
+      t.guests.forEach(g => {
+        if (g.phase === 'walkIn') {
+          if (!g._path) g._path = Scene.pathToSeat(ti, g.seat);
+          g.d = (g.d || 0) + (Scene.reducedMotion ? 1e9 : walk);
+          if (g.d >= g._path.length - 1) { g.phase = 'seated'; g._path = null; g.d = 0; }
+        }
+      });
+
+      const tier = Game.tierOf(t);
+      const seated = seatedOf(t);
+
+      if (t.state === 'playing') {
+        if (seated.length < tier.minPlayers) {
+          t.state = 'waiting'; t.handTimer = 0;
+        } else {
+          seated.forEach(g => { g.stayLeft -= dt; });
+          t.handTimer += dt;
+          if (t.handTimer >= Game.handSec(t)) {
+            t.handTimer = 0;
+            finishHand(t, ti);
+            if (seatedOf(t).length < tier.minPlayers) t.state = 'waiting';
+          }
+        }
+      } else {
+        if (seated.length >= tier.minPlayers) {
+          t.state = 'playing'; t.handTimer = 0;
+        } else {
+          // 等人：坐著的人耐心倒數（累計不重置）
+          seated.forEach(g => {
+            g.patienceLeft -= dt;
+            if (g.patienceLeft <= 0) { g.phase = 'giveup'; g._giveup = CONFIG.proto.giveUpBubbleSec; }
+          });
+        }
+      }
+      // 耐心用完：冒「…」一下再走
+      t.guests.filter(g => g.phase === 'giveup').forEach(g => {
+        g._giveup = (g._giveup == null ? 0 : g._giveup) - dt;
+        if (g._giveup <= 0) leave(t, g, 'patience');
+      });
+    });
+
+    // 離開的人往門口走
+    for (let i = leavers.length - 1; i >= 0; i--) {
+      const L = leavers[i];
+      L.d += Scene.reducedMotion ? 1e9 : walk;
+      if (L.d >= L.path.length - 1) leavers.splice(i, 1);
+    }
+
+    // 收入紀錄只留最近一段
+    const cut = st.clubAgeSec - CONFIG.proto.rateWindowSec;
+    while (incomeLog.length && incomeLog[0][0] < cut) incomeLog.shift();
+  }
+
+  // 每秒收入（最近 60 秒平均）
+  function incomePerSec() {
+    const st = S();
+    const span = Math.min(CONFIG.proto.rateWindowSec, Math.max(1, st.clubAgeSec));
+    return incomeLog.reduce((a, x) => a + x[1], 0) / span;
+  }
+
+  // ---- 對照表：需求 D → 平均在打牌的人數 ----
+  function fillLookup(D, minPlayers) {
+    const tbl = CONFIG.offline.fillTable[minPlayers] || CONFIG.offline.fillTable[4];
+    if (D <= 0) return 0;
+    const last = tbl.length - 1;
+    if (D >= last) return tbl[last];
+    const i = Math.floor(D), f = D - i;
+    return tbl[i] + (tbl[i + 1] - tbl[i]) * f;
+  }
+  // 需求 D（離線用；不含開幕期與大戶）
+  function demandD(t, heat, slotM, fameM) {
+    return Game.tierOf(t).arrivalPerMin * (heat / 100) * fameM * slotM * (CONFIG.offline.avgStaySec / 60) * Game.stayBonus(t);
+  }
+
+  // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
+  function offlineCalc(awaySec) {
+    const st = S();
+    const cfg = CONFIG.offline;
+    const capSec = Math.min(awaySec, cfg.maxHours * 3600);
+    const heatFrom = st.heat;
+    const per = st.tables.map(t => ({ name: t.id + ' 號桌', income: 0, nSum: 0, min: Game.tierOf(t).minPlayers, mins: 0 }));
+    let income = 0, hands = 0;
+    let remain = capSec;
+    let age = st.clubAgeSec;
+    while (remain > 1e-6) {
+      const w = Math.min(60, remain) / 60;     // 這一格佔幾分鐘（最後一格可能不滿）
+      const dtSec = w * 60;
+      Game.decayHeat(dtSec);                    // 更新人氣
+      const slotM = Game.slotMult(age);
+      const fameM = Game.fameMult(st.totalHands + hands);
+      st.tables.forEach((t, i) => {
+        const tier = Game.tierOf(t);
+        const n = fillLookup(demandD(t, st.heat, slotM, fameM), tier.minPlayers);
+        const hs = Game.handSec(t);
+        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate, tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel);
+        const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
+        income += inc;
+        per[i].income += inc;
+        per[i].nSum += n * w; per[i].mins += w;
+        if (n > 0) {
+          const h = (60 / hs) * Math.min(1, n / tier.minPlayers) * w;
+          hands += h;
+          t.hands += h;
+        }
+      });
+      age += dtSec;
+      remain -= dtSec;
+    }
+    // 超過上限的時間：不算收入，但人氣照樣下降
+    if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
+    st.clubAgeSec += awaySec;
+    st.totalHands += hands;
+    st.tables.forEach(t => { t.hands = Math.round(t.hands); });
+    Game.earn(income);
+    repopulate();
+    leavers.length = 0;
+    incomeLog.length = 0;
+    return {
+      awaySec, capped: awaySec > capSec, income, hands: Math.round(hands),
+      heatFrom, heatTo: st.heat,
+      perTable: per.map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
+    };
+  }
+
+  // 離線回來：每張桌直接擺上對照表人數的客人
+  function repopulate() {
+    const st = S();
+    st.tables.forEach(t => {
+      const tier = Game.tierOf(t);
+      const n = Math.min(CONFIG.table.seats, Math.round(fillLookup(demandD(t, st.heat, Game.slotMult(), Game.fameMult()), tier.minPlayers)));
+      t.guests = [];
+      const seats = [...Array(CONFIG.table.seats).keys()].sort(() => Math.random() - 0.5).slice(0, n);
+      seats.forEach(seat => {
+        const g = makeGuest(t, seat);
+        g.phase = 'seated';
+        g.stayLeft *= Math.random();   // 已經坐了一段時間
+        t.guests.push(g);
+      });
+      t.state = n >= tier.minPlayers ? 'playing' : 'waiting';
+      t.handTimer = Math.random() * Game.handSec(t);
+    });
+  }
+
+  // 新遊戲：入門桌先坐 3 位
+  function setupNewGame() {
+    const st = S();
+    const t = st.tables[0];
+    const seats = [1, 6, 4].slice(0, CONFIG.guest.startSeated);
+    seats.forEach(seat => {
+      const g = makeGuest(t, seat);
+      g.phase = 'seated';
+      t.guests.push(g);
+    });
+  }
+
+  // 短時間離開（少於離線門檻）：直接照常模擬補上
+  function fastForward(sec) {
+    const stepSec = CONFIG.proto.simStepSec;
+    let left = sec;
+    while (left > 0) { const d = Math.min(stepSec, left); step(d); left -= d; }
+  }
+
+  return { step, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest };
+})();

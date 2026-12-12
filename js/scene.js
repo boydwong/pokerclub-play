@@ -1,0 +1,394 @@
+// 俱樂部地圖：版面位置、客人走路路線、每 125ms 畫一格、浮動標籤、跳字、鏡頭捲動、點擊
+// 場景畫在「邏輯像素」小畫布（寬 195），再整數倍放大到螢幕（美術規範第 6 節）
+const Scene = (() => {
+  const W = 195;
+  const TABLE_CX = 78, TOP_CY = 90, GAP = 86;   // 桌子位置：一欄往下排，間隔 86
+  const AISLE_X = 150;                           // 右側直走道
+  const DOOR_X = 90;                             // 門口
+  const reducedMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  let mapEl, canvas, layer, ctx;
+  let S = 2;                  // 1 邏輯像素 = 幾個 CSS 像素
+  let viewWpx = 390, viewHpx = 664;
+  let camY = 0, camAnim = null, camExtra = 0;
+  let off = null, offCtx = null;
+  let bg = null, bgKey = '';
+  let tick = 0;
+  let highlight = -1;         // 被選取的桌子（畫黃銅虛線框）
+  const lookCache = new Map();
+  const tagEls = new Map();
+  let onTableTap = null, onEmptyTap = null;
+
+  const st = () => Game.S;
+  const slotCy = i => TOP_CY + GAP * i;
+  const viewH = () => viewHpx / S;
+  const slotCount = () => Math.min(CONFIG.table.maxTables, st().tables.length + 1);
+  const hasEmptySlot = () => st().tables.length < CONFIG.table.maxTables;
+  // 場景總高度：至少填滿畫面
+  const sceneH = () => Math.max(Math.ceil(viewH()), slotCy(slotCount() - 1) + 70);
+  const LOBBY_Y = () => sceneH() - 26;            // 門口前面那條橫走道
+
+  // ---- 客人走路路線（只走橫或直）----
+  function seatPos(ti, si) { return Px.seatHead({ cx: TABLE_CX, cy: slotCy(ti) }, Px.SEATS[si]); }
+  function seatRoutePts(ti, si) {
+    const cy = slotCy(ti), s = Px.SEATS[si];
+    const [sx, sy] = seatPos(ti, si);
+    const rowY = s.side === 'far' ? cy - 52 : cy + 34;   // 遠側從桌子上方的走道過去，其他從下方
+    const H = sceneH();
+    return [
+      { x: DOOR_X, y: H }, { x: DOOR_X, y: LOBBY_Y() }, { x: AISLE_X, y: LOBBY_Y() },
+      { x: AISLE_X, y: rowY }, { x: sx, y: rowY }, { x: sx, y: sy },
+    ];
+  }
+  function finishPts(pts) {
+    // 去掉重複點，最後一點不要繞回起點
+    const out = [];
+    pts.forEach(p => { const l = out[out.length - 1]; if (!l || l.x !== p.x || l.y !== p.y) out.push(Object.assign({}, p)); });
+    out[out.length - 1].tp = true;
+    const path = Px.buildPath(out);
+    if (!path.length) path.push({ x: out[0].x, y: out[0].y, m: 0, dir: 'down' });
+    return path;
+  }
+  function pathToSeat(ti, si) { return finishPts(seatRoutePts(ti, si)); }
+  function pathToDoor(ti, si) {
+    const pts = seatRoutePts(ti, si).reverse();
+    pts[pts.length - 1].y += 4; // 走出畫面下緣
+    return finishPts(pts);
+  }
+
+  // ---- 尺寸 ----
+  function resize() {
+    const r = mapEl.getBoundingClientRect();
+    viewWpx = r.width; viewHpx = r.height;
+    S = viewWpx / W;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(viewWpx * dpr);
+    canvas.height = Math.round(viewHpx * dpr);
+    canvas.style.width = viewWpx + 'px';
+    canvas.style.height = viewHpx + 'px';
+    bgKey = '';
+    tagEls.forEach(el => el.remove()); tagEls.clear();
+    clampCam();
+    render();
+  }
+
+  // ---- 靜態背景（地板、牆、地毯、鎖住區域、植物）：版面變了才重畫 ----
+  function buildBg(H) {
+    const n = st().tables.length;
+    const key = H + '|' + n;
+    if (key === bgKey && bg) return;
+    bgKey = key;
+    const HX = H + 400; // 下面多畫一段地板：開面板時鏡頭可以往下移
+    bg = document.createElement('canvas'); bg.width = W; bg.height = HX;
+    const c = bg.getContext('2d');
+    Px.drawFloor(c, W, HX, 34);
+    Px.drawWall(c, W, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: { x: 106, w: 46 } });
+    for (let i = 0; i < n; i++) Px.drawRug(c, TABLE_CX, slotCy(i));
+    Px.drawLockedZone(c, 164, 80, 31, H - 134);
+    Px.drawPlant(c, 182, H - 30); Px.drawPlant(c, 138, H - 12);
+    off = document.createElement('canvas'); off.width = W; off.height = HX;
+    offCtx = off.getContext('2d');
+  }
+
+  function look(g) {
+    let L = lookCache.get(g.id);
+    if (!L) {
+      L = Px.makeGuest(g.seed % 100000);
+      if (g.kind === 'whale') { L.c = '#FFC23D'; L.p = '#1E1A22'; L.a = '#D98A1E'; } // 大戶：金色小人
+      lookCache.set(g.id, L);
+      if (lookCache.size > 400) lookCache.delete(lookCache.keys().next().value);
+    }
+    return L;
+  }
+  const dealerLooks = {};
+  const dealerLook = t => dealerLooks[t.dealerSeed] || (dealerLooks[t.dealerSeed] = Px.dealerOf(t.dealerSeed));
+
+  // 把一張桌子的遊戲資料轉成畫圖用的樣子
+  function tableView(t, i) {
+    const v = { cx: TABLE_CX, cy: slotCy(i), state: t.state === 'playing' ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: dealerLook(t) };
+    const full = CONFIG.guest.patienceSec * Game.patienceBonus(t);
+    t.guests.forEach(g => {
+      if (g.phase === 'walkIn') return;
+      v.seated.push(g.seat);
+      v.guests[g.seat] = look(g);
+      v.patience[g.seat] = Math.max(0, Math.min(1, g.patienceLeft / full));
+      if (g.phase === 'giveup') v.leaving[g.seat] = true;
+    });
+    return v;
+  }
+
+  // 排隊紅繩（等位客人在原型是坐在桌邊等，所以這裡只畫繩子）
+  function drawRope(c, x0, y) {
+    const x1 = x0 + 52;
+    [x0, x1].forEach(x => { Px.box(c, x, y - 6, 2, 10, Px.PAL.brass, Px.PAL.brassHi); Px.box(c, x - 1, y + 4, 4, 2, '#3A2212'); });
+    c.fillStyle = '#B5452E'; c.fillRect(x0 + 2, y - 4, x1 - x0 - 2, 1);
+    c.fillStyle = '#7A2626'; c.fillRect(x0 + 2, y - 3, x1 - x0 - 2, 1);
+  }
+
+  // 店裡的工作人員與閒晃的客人（裝飾，跟著畫面格數走）
+  let ambient = null, ambientKey = '';
+  function buildAmbient(H) {
+    const key = H + '|' + st().tables.length;
+    if (key === ambientKey) return;
+    ambientKey = key;
+    const rowA = slotCy(0) + 34;
+    const rowB = st().tables.length > 1 ? slotCy(1) + 34 : rowA;
+    const Wk = (seed, offT, pts, staff) => ({ g: staff ? { h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'bun' } : Px.makeGuest(seed), off: offT, staff, path: Px.buildPath(pts) });
+    ambient = [
+      // 服務生：吧台 ↔ 桌邊，端托盤
+      Wk(0, 0, [{ x: 150, y: 50, w: 10, c: 'tray' }, { x: 150, y: rowA, c: 'tray' }, { x: 110, y: rowA, w: 14, c: 'tray' }, { x: 150, y: rowA }, { x: 150, y: 50 }], true),
+      // 閒晃的客人：在走道上看別桌
+      Wk(104, 60, [{ x: 150, y: 62 }, { x: 150, y: rowB }, { x: 14, y: rowB, w: 20 }, { x: 150, y: rowB }, { x: 150, y: 62, w: 16 }]),
+    ];
+  }
+
+  // ---- 畫一格 ----
+  function render() {
+    if (!ctx || !st()) return;
+    const H = sceneH();
+    buildBg(H); buildAmbient(H);
+    const c = offCtx;
+    const tt = tick >> 1; // 待機動作、發牌每 250ms 換一格
+    c.drawImage(bg, 0, 0);
+    const tables = st().tables;
+    tables.forEach((t, i) => Px.drawTable(c, tableView(t, i), tt));
+    if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
+    Px.drawBar(c, tt, 164, 48);
+    Px.drawDesk(c, tt, 164, H - 36);
+    drawRope(c, 4, H - 26);
+    Px.drawDoorMat(c, 72, H);
+    // 走動的人最後畫
+    if (!reducedMotion) ambient.forEach(wk => Px.drawWalker(c, wk, tick));
+    tables.forEach(t => t.guests.forEach(g => {
+      if (g.phase !== 'walkIn' || !g._path) return;
+      const p = g._path[Math.min(g._path.length - 1, Math.floor(g.d || 0))];
+      Px.drawWalker(c, { g: look(g), st: p }, tick);
+    }));
+    Sim.leavers.forEach(L => {
+      const p = L.path[Math.min(L.path.length - 1, Math.floor(L.d))];
+      Px.drawWalker(c, { g: look(L.g), st: p }, tick);
+    });
+    if (highlight >= 0) Px.strokeEllipse(c, TABLE_CX, slotCy(highlight) + 2, Px.T.rx + 16, Px.T.ry + 18, Px.PAL.brassHi, true);
+
+    // 放大到螢幕＋燈光
+    const dpr = window.devicePixelRatio || 1, SS = S * dpr;
+    const cw = canvas.width, ch = canvas.height;
+    const cam = Math.round(camY);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(off, 0, cam, W, ch / SS, 0, 0, cw, ch);
+    const evening = Game.timeSlotsUnlocked() && Game.slotAt().name === '傍晚';
+    ctx.fillStyle = evening ? 'rgba(30,20,50,.34)' : 'rgba(20,8,0,.26)';
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.fillStyle = 'rgba(0,0,0,.35)';
+    ctx.fillRect(164 * SS, (80 - cam) * SS, 31 * SS, (H - 134) * SS);   // 鎖住區域再暗
+    ctx.globalCompositeOperation = 'lighter';
+    tables.forEach((t, i) => {
+      const run = t.state === 'playing';
+      Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
+    });
+    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
+    ctx.globalCompositeOperation = 'source-over';
+    const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
+
+    layer.style.transform = `translateY(${-cam * S}px)`;
+    updateTags(H);
+  }
+
+  // ---- 浮動 HTML 標籤 ----
+  const LOCK = '<canvas class="pxicon lk" data-icon="lock" width="14" height="14"></canvas>';
+  function setTag(key, x, y, cls, html, tagName) {
+    let el = tagEls.get(key);
+    if (!el) {
+      el = document.createElement(tagName || 'div');
+      layer.appendChild(el);
+      tagEls.set(key, el);
+    }
+    const left = (x * S) + 'px', top = (y * S) + 'px';
+    if (el.style.left !== left) el.style.left = left;
+    if (el.style.top !== top) el.style.top = top;
+    if (el._cls !== cls) { el.className = cls; el._cls = cls; }
+    if (el._html !== html) {
+      el.innerHTML = html; el._html = html;
+      el.querySelectorAll('canvas[data-icon]').forEach(cv => Px.paintIcon(cv, cv.dataset.icon));
+    }
+    el._seen = true;
+    return el;
+  }
+  function pips(have, need) {
+    let s = '<span class="pips">';
+    for (let k = 0; k < need; k++) s += `<u class="${k < have ? 'on' : ''}"></u>`;
+    return s + '</span>';
+  }
+  function updateTags(H) {
+    tagEls.forEach(el => { el._seen = false; });
+    st().tables.forEach((t, i) => {
+      const tier = Game.tierOf(t);
+      const n = Sim.seatedOf(t).length;
+      if (t.state === 'playing') {
+        setTag('t' + i, TABLE_CX, slotCy(i) - 47, 'tag', `<span class="dot"></span>${t.id} 號桌・${tier.name} ${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}<span class="seat num">${t.guests.length}/9</span>`);
+      } else {
+        setTag('t' + i, TABLE_CX, slotCy(i) - 47, 'tag wait', `<span class="dot"></span>${t.id} 號桌・等待開桌 ${pips(n, tier.minPlayers)}<span class="num">${n}/${tier.minPlayers}</span>`);
+      }
+    });
+    if (hasEmptySlot()) {
+      const cost = Game.newTableCost();
+      const ok = st().coins >= cost;
+      const html = ok
+        ? `開新桌 <canvas class="c pxicon" data-icon="coin" width="9" height="9"></canvas>${cost ? Fmt.num(cost) : '免費'}`
+        : `<span>開新桌 ${Fmt.num(cost)}</span><small>還差 ${Fmt.num(Math.ceil(cost - st().coins))}</small>`;
+      const el = setTag('empty', TABLE_CX, slotCy(st().tables.length) - 24, ok ? 'btn btn-gold num px slot-btn' : 'btn btn-off btn-col num px slot-btn', html, 'button');
+      el.dataset.act = 'newTable';
+    }
+    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・即將開放`);
+    setTag('lockZone', 180, 100, 'tag locked vert', `${LOCK}錦標賽區<small>即將開放</small>`);
+    tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });
+  }
+
+  // ---- 跳字 ----
+  function floatText(lx, ly, text, cls) {
+    if (!layer) return;
+    const f = document.createElement('div');
+    f.className = 'float num ' + (cls || '');
+    f.textContent = text;
+    f.style.left = (lx * S) + 'px';
+    f.style.top = (ly * S) + 'px';
+    layer.appendChild(f);
+    setTimeout(() => f.remove(), cls === 'big' ? 1800 : 1000);
+  }
+  function rakeFloat(ti, amount) { floatText(TABLE_CX + 26, slotCy(ti) - 30, '+' + Fmt.round(amount)); }
+  function fullFloat() { floatText(DOOR_X + 6, sceneH() - 40, '客滿', 'full'); }
+  function bigText(ti, text) { floatText(TABLE_CX, slotCy(ti) - 10, text, 'big'); }
+
+  // ---- 鏡頭 ----
+  const maxCam = () => Math.max(0, sceneH() - viewH()) + camExtra;
+  function clampCam() { camY = Math.max(0, Math.min(maxCam(), camY)); }
+  function scrollBy(dy) { camAnim = null; camY += dy; clampCam(); render(); }
+  function animateCam(target, ms) {
+    const from = camY, t0 = performance.now();
+    camAnim = { from, target, t0, ms };
+  }
+  function updateCam() {
+    if (!camAnim) return;
+    const k = Math.min(1, (performance.now() - camAnim.t0) / camAnim.ms);
+    camY = camAnim.from + (camAnim.target - camAnim.from) * (1 - Math.pow(1 - k, 3));
+    if (k >= 1) camAnim = null;
+    render();
+  }
+  // 面板打開時：把那張桌子移到畫面上半部
+  function focusTable(i, panelPx) {
+    highlight = i;
+    const visible = (viewHpx - panelPx) / S;           // 面板上方看得到的高度（邏輯像素）
+    const target = slotCy(i) - Math.max(50, visible * 0.5);
+    camExtra = Math.max(0, target - Math.max(0, sceneH() - viewH()));
+    animateCam(Math.max(0, target), 220);
+  }
+  function unfocus() {
+    highlight = -1;
+    const t = Math.max(0, Math.min(Math.max(0, sceneH() - viewH()), camY));
+    animateCam(t, 180);
+    setTimeout(() => { camExtra = 0; }, 200);
+  }
+  function scrollToEmptySlot() {
+    const y = slotCy(st().tables.length);
+    if (y - camY > viewH() - 40) animateCam(Math.min(Math.max(0, sceneH() - viewH()), y - viewH() * 0.6), 220);
+  }
+
+  // 邏輯座標 → 畫面座標（給提示泡泡用）
+  function toScreen(lx, ly) {
+    const r = mapEl.getBoundingClientRect();
+    return { x: r.left + lx * S, y: r.top + (ly - camY) * S, inView: ly - camY > 0 && ly - camY < viewH() };
+  }
+  // 提示泡泡指向桌子：y 是桌子上緣（泡泡在上方時用），y2 是桌子下緣（泡泡在下方時用，才不會蓋住桌子）
+  const tablePoint = i => ({ x: TABLE_CX, y: slotCy(i) - 47, y2: slotCy(i) + 38 });
+  const emptyPoint = () => ({ x: TABLE_CX, y: slotCy(st().tables.length) - 24, y2: slotCy(st().tables.length) + 2 });
+
+  // ---- 點擊與拖曳 ----
+  function hitGuest(lx, ly) {
+    const tables = st().tables;
+    for (let i = 0; i < tables.length; i++) {
+      for (const g of tables[i].guests) {
+        if (g.phase === 'walkIn') continue;
+        const [x, y] = seatPos(i, g.seat);
+        if (lx >= x - 1 && lx <= x + 13 && ly >= y - 1 && ly <= y + 14) return { t: tables[i], g, x, y };
+      }
+    }
+    return null;
+  }
+  function hitTable(lx, ly) {
+    for (let i = 0; i < st().tables.length; i++) {
+      const cy = slotCy(i);
+      if (Math.abs(lx - TABLE_CX) <= 78 && ly >= cy - 46 && ly <= cy + 38) return i;
+    }
+    return -1;
+  }
+  function onTap(clientX, clientY) {
+    const r = mapEl.getBoundingClientRect();
+    const lx = (clientX - r.left) / S, ly = (clientY - r.top) / S + camY;
+    const gh = hitGuest(lx, ly);
+    const ti = hitTable(lx, ly);
+    if (gh && onGuestTap) onGuestTap(gh);
+    if (ti >= 0 && onTableTap) onTableTap(ti);
+  }
+  let onGuestTap = null;
+  function bindInput() {
+    let down = null;
+    mapEl.addEventListener('pointerdown', e => {
+      down = { x: e.clientX, y: e.clientY, cam: camY, moved: false, id: e.pointerId };
+    });
+    mapEl.addEventListener('pointermove', e => {
+      if (!down || down.id !== e.pointerId) return;
+      const dy = e.clientY - down.y;
+      if (Math.abs(dy) > 8 || Math.abs(e.clientX - down.x) > 8) down.moved = true;
+      if (down.moved) { camAnim = null; camY = down.cam - dy / S; clampCam(); render(); }
+    });
+    const end = e => {
+      if (!down || down.id !== e.pointerId) return;
+      const wasTap = !down.moved;
+      down = null;
+      if (wasTap && e.type === 'pointerup') {
+        const btn = e.target.closest && e.target.closest('[data-act]');
+        if (btn) { if (btn.dataset.act === 'newTable' && onEmptyTap) onEmptyTap(); return; }
+        onTap(e.clientX, e.clientY);
+      }
+    };
+    mapEl.addEventListener('pointerup', end);
+    mapEl.addEventListener('pointercancel', end);
+    // 觸控：手指放開後瀏覽器會補發 mouse／click 事件，可能打到剛打開的面板遮罩而把面板關掉。
+    // 地圖的捲動、點擊都自己處理（touch-action:none），所以直接取消補發的事件。
+    mapEl.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    mapEl.addEventListener('wheel', e => { e.preventDefault(); scrollBy(e.deltaY / S); }, { passive: false });
+  }
+
+  function init(opts) {
+    mapEl = document.getElementById('map');
+    canvas = document.getElementById('mapCanvas');
+    layer = document.getElementById('mapLayer');
+    ctx = canvas.getContext('2d');
+    onTableTap = opts.onTableTap; onEmptyTap = opts.onEmptyTap; onGuestTap = opts.onGuestTap;
+    bindInput();
+    window.addEventListener('resize', resize);
+    resize();
+  }
+
+  // 每次主迴圈呼叫：到 125ms 就畫下一格
+  let acc = 0;
+  function frame(dtMs) {
+    acc += dtMs;
+    const fm = CONFIG.proto.renderFrameMs;
+    if (camAnim) updateCam();
+    if (acc >= fm) {
+      acc %= fm;
+      if (!reducedMotion) tick++;
+      render();
+    }
+  }
+
+  return {
+    init, frame, render, resize, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
+    focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
+    get reducedMotion() { return reducedMotion; },
+    get scale() { return S; },
+  };
+})();

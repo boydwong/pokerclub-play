@@ -1,0 +1,319 @@
+// 雲端後端：帳號（訪客／Google）、雲端存檔、伺服器時間
+// 外面只用 Cloud.xxx 這一層介面；底下有兩種實作：
+//   - 真後端：Firebase Auth＋Firestore（js/firebase-config.js 有填設定、SDK 載得到時）
+//   - 模擬後端：用另一個 localStorage 位置假裝雲端，有假延遲、可模擬斷線（沒設定或 SDK 載不到時）
+// 雲端存檔格式（Firestore saves/{uid}）：{ data: 存檔 JSON 字串, updatedAt: 伺服器時間, simServerTime: 數字, v: 版本 }
+//   data 裡的 saveId／hist／roots 記「這份進度是從哪幾份接下來的」，上傳前拿來確認不會蓋掉別台裝置的新進度
+// 有條件上傳：save(…, allow) 只在「雲端沒有、舊格式、或雲端那份的 saveId 在 allow 名單裡」時才寫入，否則丟出 code='conflict'
+const Cloud = (() => {
+  const A = CONFIG.account;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const cfgOk = () => typeof FIREBASE_CONFIG === 'object' && !!FIREBASE_CONFIG.apiKey && !!FIREBASE_CONFIG.projectId;
+  // 為什麼不用真後端（空字串＝可以用）
+  function realBlockedReason() {
+    if (!cfgOk()) return '沒有 Firebase 設定';
+    if (/[?&]mock=1/.test(location.search)) return '網址有 ?mock=1';
+    // file://（雙擊開檔）不能用 Firebase 的 Google 登入（不是授權網域、popup 回不來），匿名登入也會被拒
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return '用 file:// 開啟（要測真後端請用 http://localhost）';
+    return '';
+  }
+  const err = (code, msg) => { const e = new Error(msg || code); e.code = code; return e; };
+  function withTimeout(p, sec) {
+    return Promise.race([p, sleep((sec || A.timeoutSec) * 1000).then(() => { throw err('timeout', '連線逾時'); })]);
+  }
+
+  // ================= 模擬後端 =================
+  // stuckOffline：真後端的 SDK 載不到時用。仍是模擬後端，但永遠當作「沒網路」，
+  // 不會產生假帳號、不會把進度標成別的帳號的（不然下次連上真後端會一直跳衝突視窗）；之後會再試著載入 SDK。
+  function MockBackend(stuckOffline) {
+    const OFF_KEY = 'pokerclub_mock_offline';   // 模擬斷線（存在 sessionStorage：重新整理後仍是斷線，才測得到「沒網路開機」）
+    // 測試用（sessionStorage）：STALE_KEY='1' → 假裝「太久沒登入」，Google 帳號刪除時要先重新驗證（直接刪會遇到 auth/requires-recent-login）
+    //                          REAUTH_KEY='blocked'／'closed' → 重新驗證時假裝彈窗被瀏覽器擋住／被玩家關掉
+    const STALE_KEY = 'pokerclub_mock_stale_login', REAUTH_KEY = 'pokerclub_mock_reauth';
+    const ss = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+    const readDb = () => {
+      try { const d = JSON.parse(localStorage.getItem(A.mockCloudKey)); if (d && d.users) return d; } catch (e) { /* 壞了就重來 */ }
+      return { users: {}, emails: {}, saves: {} };
+    };
+    const writeDb = d => { try { localStorage.setItem(A.mockCloudKey, JSON.stringify(d)); } catch (e) { /* 忽略 */ } };
+    const session = {
+      get() { try { return localStorage.getItem(A.mockSessionKey); } catch (e) { return null; } },
+      set(uid) { try { uid ? localStorage.setItem(A.mockSessionKey, uid) : localStorage.removeItem(A.mockSessionKey); } catch (e) { /* 忽略 */ } },
+    };
+    const isOff = () => { if (stuckOffline) return true; try { return sessionStorage.getItem(OFF_KEY) === '1'; } catch (e) { return false; } };
+    // 每個雲端動作：先等一段假延遲；斷線時直接失敗
+    async function op(fn) {
+      if (isOff()) throw err('unavailable', '沒有網路');
+      await sleep(A.mockLatencyMs[0] + Math.random() * (A.mockLatencyMs[1] - A.mockLatencyMs[0]));
+      if (isOff()) throw err('unavailable', '沒有網路');
+      const db = readDb();
+      const r = fn(db);
+      writeDb(db);
+      return r;
+    }
+    const wrap = (db, uid) => {
+      const u = db.users[uid];
+      return u ? { uid, isAnonymous: !u.email, email: u.email || null } : null;
+    };
+    const newUid = () => 'mock_' + Math.random().toString(36).slice(2, 12);
+    // 模擬「Google 登入視窗」：讓玩家輸入一個信箱代表 Google 帳號
+    function askEmail() {
+      const e = window.prompt('（模擬後端）假裝這是 Google 登入視窗，請輸入一個信箱：', 'player@gmail.com');
+      if (e == null || !e.trim()) return null;
+      return e.trim().toLowerCase();
+    }
+    return {
+      mode: 'mock',
+      // 恢復這台裝置上次登入的人（不需要網路，就像 Firebase 會記住登入狀態）
+      async restore() { if (stuckOffline) return null; const uid = session.get(); if (!uid) return null; const db = readDb(); return wrap(db, uid) || null; },
+      async signInAnon() {
+        return op(db => { const uid = newUid(); db.users[uid] = { email: null }; session.set(uid); return wrap(db, uid); });
+      },
+      // 綁定 Google：保留同一個 uid。若這個 Google 帳號已經是別人的 → 改登入那個帳號（switched）
+      async linkGoogle(cur) {
+        const email = askEmail();
+        if (!email) return { cancelled: true };
+        return op(db => {
+          const owner = db.emails[email];
+          if (owner && owner !== cur.uid && db.users[owner]) {
+            session.set(owner);
+            return { switched: true, user: wrap(db, owner) };
+          }
+          db.users[cur.uid] = { email };
+          db.emails[email] = cur.uid;
+          return { ok: true, user: wrap(db, cur.uid) };
+        });
+      },
+      // 登入其他 Google 帳號（沒有的話就建一個新的）
+      async signInGoogle() {
+        const email = askEmail();
+        if (!email) return { cancelled: true };
+        return op(db => {
+          let uid = db.emails[email];
+          if (!uid || !db.users[uid]) { uid = newUid(); db.users[uid] = { email }; db.emails[email] = uid; }
+          session.set(uid);
+          return { ok: true, user: wrap(db, uid) };
+        });
+      },
+      async load(uid) {
+        return op(db => {
+          const d = db.saves[uid];
+          if (!d) return null;
+          return { data: JSON.parse(d.data), simServerTime: d.simServerTime, updatedAt: d.updatedAt, v: d.v };
+        });
+      },
+      async save(uid, dataStr, simServerTime, allow) {
+        return op(db => {
+          if (!db.users[uid]) throw err('permission-denied', '帳號不存在');
+          if (allow && !canOverwrite(db.saves[uid] && db.saves[uid].data, allow)) throw err('conflict', '雲端有別台裝置的新進度');
+          const now = Date.now();
+          db.saves[uid] = { data: dataStr, simServerTime, updatedAt: now, v: A.saveVersion };
+          return now;
+        });
+      },
+      // 盡力送出（關頁時用）：模擬後端直接同步寫入
+      saveNow(uid, dataStr, simServerTime) {
+        if (isOff()) return;
+        const db = readDb();
+        if (!db.users[uid]) return;
+        db.saves[uid] = { data: dataStr, simServerTime, updatedAt: Date.now(), v: A.saveVersion };
+        writeDb(db);
+      },
+      // 伺服器時間：模擬後端用電腦本身的時鐘（不含除錯面板設定的「裝置時間偏移」）
+      async serverNow() { return op(() => Date.now()); },
+      // 刪帳號拆成幾步：確認要不要重新驗證 →（需要的話）重新驗證 → 刪雲端資料 → 刪帳號
+      async needsReauth(cur) { return !cur.isAnonymous && ss(STALE_KEY) === '1'; },
+      reauth() {
+        const how = ss(REAUTH_KEY);
+        if (how === 'blocked') return Promise.reject(err('auth/popup-blocked'));
+        if (how === 'closed') return Promise.reject(err('auth/popup-closed-by-user'));
+        return op(() => { try { sessionStorage.removeItem(STALE_KEY); } catch (e) { /* 忽略 */ } });
+      },
+      async deleteData(cur) { return op(db => { delete db.saves[cur.uid]; }); },
+      async deleteUser(cur) {
+        return op(db => {
+          if (ss(STALE_KEY) === '1') throw err('auth/requires-recent-login', '太久沒登入');
+          const u = db.users[cur.uid];
+          if (u && u.email && db.emails[u.email] === cur.uid) delete db.emails[u.email];
+          delete db.users[cur.uid];
+          session.set(null);
+        });
+      },
+      async signOut() { session.set(null); },
+      setOffline(v) { try { v ? sessionStorage.setItem(OFF_KEY, '1') : sessionStorage.removeItem(OFF_KEY); } catch (e) { /* 忽略 */ } },
+      get offline() { return isOff(); },
+      // 除錯用：直接把一份存檔放到雲端（測衝突）
+      async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
+    };
+  }
+
+  // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡
+  function canOverwrite(dataStr, allow) {
+    if (!dataStr) return true;
+    let cid = null;
+    try { cid = JSON.parse(dataStr).saveId || null; } catch (e) { return true; }
+    return !cid || allow.includes(cid);
+  }
+
+  // ================= 真後端（Firebase compat SDK）=================
+  const loaded = new Set();
+  function loadScript(src) {
+    if (loaded.has(src)) return Promise.resolve();
+    return new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = src; s.async = false;
+      s.onload = () => { loaded.add(src); res(); }; s.onerror = () => { s.remove(); rej(err('sdk', '載不到 ' + src)); }; s.onabort = () => rej(err('sdk', '載不到 ' + src));
+      document.head.appendChild(s);
+    });
+  }
+  async function loadSdk() {
+    const base = A.sdkBase + A.sdkVersion + '/';
+    await withTimeout(loadScript(base + 'firebase-app-compat.js'));
+    await withTimeout(loadScript(base + 'firebase-auth-compat.js'));
+    await withTimeout(loadScript(base + 'firebase-firestore-compat.js'));
+    if (!window.firebase || !firebase.auth || !firebase.firestore) throw err('sdk', 'SDK 不完整');
+  }
+  function RealBackend() {
+    const app = firebase.initializeApp(FIREBASE_CONFIG);
+    const auth = firebase.auth(app);
+    const db = firebase.firestore(app);
+    const provider = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return p; };
+    const FV = firebase.firestore.FieldValue;
+    let off = false;
+    const wrap = u => u ? { uid: u.uid, isAnonymous: u.isAnonymous, email: u.email || (u.providerData[0] && u.providerData[0].email) || null } : null;
+    const popupCancelled = e => e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request');
+    return {
+      mode: 'real',
+      restore() {
+        return new Promise(res => { const un = auth.onAuthStateChanged(u => { un(); res(wrap(u)); }); });
+      },
+      async signInAnon() { const c = await withTimeout(auth.signInAnonymously()); return wrap(c.user); },
+      async linkGoogle() {
+        try {
+          const c = await auth.currentUser.linkWithPopup(provider());   // 用彈出視窗（不用 redirect：Safari 第三方儲存會出問題）
+          return { ok: true, user: wrap(c.user) };
+        } catch (e) {
+          if (popupCancelled(e)) return { cancelled: true };
+          if (e.code === 'auth/credential-already-in-use' || e.code === 'auth/email-already-in-use') {
+            const cred = e.credential || (firebase.auth.GoogleAuthProvider.credentialFromError && firebase.auth.GoogleAuthProvider.credentialFromError(e));
+            if (!cred) throw e;
+            const c = await auth.signInWithCredential(cred);              // 這個 Google 帳號已經有進度 → 改登入它
+            return { switched: true, user: wrap(c.user) };
+          }
+          throw e;
+        }
+      },
+      async signInGoogle() {
+        try { const c = await auth.signInWithPopup(provider()); return { ok: true, user: wrap(c.user) }; }
+        catch (e) { if (popupCancelled(e)) return { cancelled: true }; throw e; }
+      },
+      async load(uid) {
+        const snap = await withTimeout(db.collection('saves').doc(uid).get({ source: 'server' }));
+        if (!snap.exists) return null;
+        const d = snap.data();
+        return { data: JSON.parse(d.data), simServerTime: d.simServerTime, updatedAt: d.updatedAt ? d.updatedAt.toMillis() : 0, v: d.v };
+      },
+      // 有 allow → 用交易（transaction）：讀雲端那份、確認可以蓋掉才寫入，兩步一起成功或一起失敗。
+      // 交易在沒網路時會直接失敗，不會像 set() 一樣排隊、等連線後才把舊進度送出去
+      async save(uid, dataStr, simServerTime, allow) {
+        const ref = db.collection('saves').doc(uid);
+        const doc = () => ({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion });
+        if (!allow) { await withTimeout(ref.set(doc())); return Date.now(); }
+        await withTimeout(db.runTransaction(async tx => {
+          const snap = await tx.get(ref);
+          if (snap.exists && !canOverwrite(snap.get('data'), allow)) throw err('conflict', '雲端有別台裝置的新進度');
+          tx.set(ref, doc());
+        }));
+        return Date.now();
+      },
+      // 盡力送出：不等結果（Firestore 會在背景送）
+      saveNow(uid, dataStr, simServerTime) {
+        try { db.collection('saves').doc(uid).set({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion }); } catch (e) { /* 忽略 */ }
+      },
+      // 伺服器時間：寫一個 serverTimestamp 到 clock/{uid}，再從伺服器讀回來
+      async serverNow(uid) {
+        const ref = db.collection('clock').doc(uid);
+        await withTimeout(ref.set({ t: FV.serverTimestamp() }));
+        const snap = await withTimeout(ref.get({ source: 'server' }));
+        return snap.get('t').toMillis();
+      },
+      // Firebase 規定「最近 5 分鐘內登入過」才能刪帳號。登入時間記在 ID token 的 auth_time：
+      // 先看這個時間決定要不要重新驗證（這時還沒動到任何資料）。訪客沒辦法重新驗證，回傳 false。
+      async needsReauth(cur, nowMs) {
+        if (cur.isAnonymous) return false;
+        const r = await withTimeout(auth.currentUser.getIdTokenResult());
+        const t = Date.parse(r.authTime);
+        return !(t > 0) || nowMs - t > A.recentLoginSec * 1000;
+      },
+      // 一定要在玩家點按鈕的當下直接呼叫（前面不能先 await 別的東西），不然 Safari／Chrome 會擋彈窗
+      reauth() { return auth.currentUser.reauthenticateWithPopup(provider()); },
+      async deleteData(cur) {
+        await withTimeout(db.collection('saves').doc(cur.uid).delete());
+        await withTimeout(db.collection('clock').doc(cur.uid).delete());
+      },
+      async deleteUser() { await withTimeout(auth.currentUser.delete()); },
+      async signOut() { await auth.signOut(); },
+      setOffline(v) { off = v; v ? db.disableNetwork() : db.enableNetwork(); },
+      get offline() { return off || navigator.onLine === false; },
+      async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
+    };
+  }
+
+  // ================= 對外介面 =================
+  let be = null;
+  let user = null;
+  let srvAt = null, perfAt = 0;   // 最後一次拿到的伺服器時間，以及當時的 performance.now()
+
+  async function init() {
+    if (be && !be.sdkFailed) return be;
+    const why = realBlockedReason();
+    if (!why) {
+      try { await loadSdk(); be = RealBackend(); }
+      catch (e) {
+        console.warn('Firebase SDK 載不到，先離線玩，稍後重試', e);
+        be = MockBackend(true); be.sdkFailed = true; be.why = '載不到 Firebase SDK（沒網路？），稍後自動重試';
+      }
+    } else {
+      be = MockBackend(); be.why = why;
+    }
+    return be;
+  }
+  // 確保有登入：先恢復上次的人，沒有就匿名登入成訪客
+  async function ensureUser() {
+    await init();
+    if (!user) user = await be.restore();
+    if (!user) user = await be.signInAnon();
+    return user;
+  }
+  async function linkGoogle() { const r = await be.linkGoogle(user); if (r.user) user = r.user; return r; }
+  async function signInGoogle() { const r = await be.signInGoogle(); if (r.user) user = r.user; return r; }
+  const load = () => be.load(user.uid);
+  // allow：可以蓋掉的雲端 saveId 名單（null＝不檢查，直接蓋）
+  const save = (data, simServerTime, allow) => be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null);
+  function saveNow(data, simServerTime) { if (be && user) be.saveNow(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime); }
+  // 向伺服器要現在時間（記下當時的 performance.now()，之後用經過時間推算，不受裝置時間影響）
+  async function serverNow() {
+    const t = await be.serverNow(user.uid);
+    srvAt = t; perfAt = performance.now();
+    return t;
+  }
+  const serverEstimate = () => srvAt == null ? null : srvAt + (performance.now() - perfAt);
+  const needsReauth = () => be.needsReauth(user, serverEstimate() != null ? serverEstimate() : Date.now());
+  const reauth = () => be.reauth(user);         // 直接回傳（前面沒有 await），彈窗才會在點擊當下開
+  const deleteData = () => be.deleteData(user);
+  async function deleteUser() { await be.deleteUser(user); user = null; }
+  async function signOut() { await be.signOut(); user = null; }
+
+  return {
+    init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
+    needsReauth, reauth, deleteData, deleteUser,
+    setOffline: v => be && be.setOffline(v),
+    debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),
+    get user() { return user; },
+    get mode() { return be ? be.mode : null; },
+    get fallback() { return !!(be && be.why); },
+    get why() { return be ? be.why || '' : ''; },
+    get offline() { return be ? be.offline : false; },
+    get synced() { return srvAt != null; },
+  };
+})();

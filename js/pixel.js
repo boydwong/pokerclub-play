@@ -1,0 +1,340 @@
+// 像素畫工具：小人點陣、桌子、場景家具、介面小圖示
+// 大部分直接沿用 Wanda 設計稿 design/mockup.html 的畫法（老闆已核准），只改了少數地方以接上真正的遊戲資料
+const Px = (() => {
+const OUT='#160D08'; // 所有像素物件的外框色
+const PAL={
+  wall:'#4A2C17', wallDark:'#2E1B10', wallPanel:'#3C2414', trim:'#9C6534', brass:'#D9A441', brassHi:'#FFD77A',
+  plankA:'#6B4124', plankB:'#5E3820', seam:'#3A2212', plankHi:'#7D4D2B',
+  rug:'#7A2626', rugEdge:'#B5452E', rugInner:'#5E1C1C', rugDot:'#D9A441',
+  rail:'#2A170C', railHi:'#5C3A20', skirt:'#1E1008', track:'#A86A36', trackHi:'#D08A48',
+  felt:'#1E7A4C', feltHi:'#2A9460', feltLine:'#35A86E', feltDim:'#1F4A38', feltDimLine:'#2B5E47',
+  chairWood:'#7A4A28', chairCush:'#B5452E', chairHi:'#D9603E',
+  card:'#FFF1D6', cardBack:'#D9483A', eye:'#1E1210', blush:'#F08A7A',
+  vest:'#1E1A22', shirtW:'#F5EBD8', bow:'#D9483A', shoe:'#1E1612', cup:'#FFF1D6', tea:'#C77B30', chip:'#FFC23D'
+};
+const SKINS=['#FFD3A8','#F0B080','#D48C5A','#9C5E38'];
+const HAIRS=['#2A1A12','#6B3A1E','#A0A0A8','#E0B050','#141018','#A8402A','#4A2A6A'];
+const SHIRTS=['#3D7BE0','#E04A3A','#4CAF50','#F2C14E','#9B59D0','#F08A2E','#2FB5A8','#E86AA0','#5A6A7A'];
+const PANTS=['#2E3448','#4A3626','#1E2840','#5A5048'];
+const HATS=['#C0392B','#2E5E9E','#3A3A3A','#D98A1E'];
+
+/* ---- 小人點陣：12 寬 × 16 高（加 1px 外框後放在 16×16 格內，頭頂與腳可略超出）----
+   h 頭髮  s 皮膚  e 眼睛  b 腮紅  c 上衣  p 褲子  k 鞋  v 背心  w 白襯衫  r 領結
+   a 帽子  g 眼鏡框  u 杯子  t 茶  o 籌碼  x 撲克牌 */
+const BASE_FRONT=[
+'...hhhhhh...',
+'..hhhhhhhh..',
+'.hhhhhhhhhh.',
+'.hhhhhhhhhh.',
+'.hssssssssh.',
+'.hssessessh.',
+'.hssessessh.',
+'.hsbssssbsh.',
+'...ssssss...',
+'..cccccccc..',
+'.cccccccccc.',
+'.sccccccccs.',
+'..cccccccc..',
+'..pppppppp..',
+'..ppp..ppp..',
+'..kkk..kkk..'];
+const BASE_BACK=[
+'...hhhhhh...',
+'..hhhhhhhh..',
+'.hhhhhhhhhh.',
+'.hhhhhhhhhh.',
+'.hhhhhhhhhh.',
+'.hhhhhhhhhh.',
+'.hhhhhhhhhh.',
+'..hhhhhhhh..',
+'....ssss....',
+'..cccccccc..',
+'.cccccccccc.',
+'.sccccccccs.',
+'..cccccccc..',
+'..pppppppp..',
+'..ppp..ppp..',
+'..kkk..kkk..'];
+const LEGS_WALK=['..pppppppp..','..pp....pp..','..kk....kk..'];
+function setCh(rows,r,c,ch){rows[r]=rows[r].substring(0,c)+ch+rows[r].substring(c+1)}
+function clone(a){return a.slice()}
+
+/* 依客人的「造型」產生點陣：髮型 hair、配件 acc */
+function styleRows(base,g,isBack){
+  const R=clone(base);
+  if(g.hair==='long'){for(let r=4;r<=10;r++){setCh(R,r,1,'h');setCh(R,r,10,'h')}setCh(R,8,2,'h');setCh(R,8,9,'h')}
+  if(g.hair==='bald'){for(let r=0;r<=2;r++)R[r]=R[r].replace(/h/g,'s');if(!isBack){setCh(R,3,2,'s');for(let c=3;c<=8;c++)setCh(R,3,c,'s')}else{for(let r=3;r<=6;r++)for(let c=3;c<=8;c++)setCh(R,r,c,'s')}}
+  if(g.hair==='bun'){R[0]='....hhhh....';}
+  if(g.hair==='spiky'){R[0]='..h.hh.h.h..';R[1]='..hhhhhhhh..';}
+  if(g.acc==='cap'){R[0]='...aaaaaa...';R[1]='..aaaaaaaa..';R[2]='.aaaaaaaaaa.';if(!isBack)R[3]='aaaaaaaaaaa.';}
+  if(g.acc==='glasses'&&!isBack){R[5]='.hgggsgggsh.';R[6]='.hgegsgegsh.';}
+  return R;
+}
+/* 待機動作：依時間切換點陣的一小部分（眨眼、張望、喝茶、玩籌碼、看牌、托腮） */
+function poseRows(R,g,t,ctx){
+  if(t==null)return R;
+  const k=(t+g.phase);
+  const P=clone(R);
+  const blink=k%22===0;
+  const look=((k>>4)%5===1)?-1:((k>>4)%5===3)?1:0;
+  if(P[5].includes('e')||P[6].includes('e')){
+    [5,6].forEach(r=>{const row=P[r];if(blink)P[r]=row.replace(/e/g,'s');else if(look){let out=row.split('');const idx=[];out.forEach((ch,i)=>{if(ch==='e')idx.push(i)});idx.forEach(i=>{out[i]=(row[i]==='e'&&ctx==='glass')?'g':'s'});idx.forEach(i=>{if(out[i+look]!=='g'&&out[i+look]!=='h')out[i+look]='e'});P[r]=out.join('')}});
+  }
+  const act=(k>>3)%6; // 每 2 秒換一個動作段落
+  if(g.habit==='tea'&&act===2){setCh(P,11,10,'.');setCh(P,9,10,'u');setCh(P,8,10,'u');setCh(P,10,10,'s');setCh(P,8,9,'t')}
+  if(g.habit==='chips'&&(act===2||act===4)){setCh(P,11,1,'s');setCh(P,10,1,(k%2)?'o':'s');setCh(P,11,2,'o')}
+  if(g.habit==='cards'&&act===2){setCh(P,11,1,'.');setCh(P,11,10,'.');setCh(P,10,3,'x');setCh(P,10,4,'x');setCh(P,10,7,'x');setCh(P,10,8,'x');setCh(P,11,3,'s');setCh(P,11,8,'s')}
+  if(g.habit==='chin'&&act===2){setCh(P,11,1,'.');setCh(P,8,2,'s');setCh(P,9,2,'s')}
+  return P;
+}
+function bob(g,t){return(t!=null&&((t+g.phase)%12<1))?1:0}
+
+function rng(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function pick(r,a){return a[Math.floor(r()*a.length)]}
+function makeGuest(seed){const r=rng(seed*7919+13);return{h:pick(r,HAIRS),s:pick(r,SKINS),c:pick(r,SHIRTS),p:pick(r,PANTS),a:pick(r,HATS),
+  hair:pick(r,['short','short','long','bald','bun','spiky']),acc:pick(r,['none','none','none','glasses','cap']),
+  habit:pick(r,['tea','chips','cards','chin']),phase:Math.floor(r()*40)}}
+
+/* 畫點陣＋自動外框（外框只畫在空白鄰格上） */
+function drawRows(ctx,rows,x,y,g,maxRow,outline=true){
+  const map={h:g.h,s:g.s,e:PAL.eye,b:PAL.blush,c:g.c,p:g.p,k:PAL.shoe,v:PAL.vest,w:PAL.shirtW,r:PAL.bow,a:g.a,g:'#1E1210',u:PAL.cup,t:PAL.tea,o:PAL.chip,x:PAL.card};
+  const n=maxRow==null?rows.length:maxRow;const W=rows[0].length;
+  const filled=(i,j)=>j>=0&&j<n&&i>=0&&i<W&&rows[j][i]!=='.';
+  if(outline){ctx.fillStyle=OUT;
+    for(let j=-1;j<=n;j++)for(let i=-1;i<=W;i++){if(filled(i,j))continue;
+      if(filled(i-1,j)||filled(i+1,j)||filled(i,j-1)||(filled(i,j+1)&&j+1<n))ctx.fillRect(x+i,y+j,1,1)}}
+  for(let j=0;j<n;j++)for(let i=0;i<W;i++){const ch=rows[j][i];if(ch==='.')continue;ctx.fillStyle=map[ch];ctx.fillRect(x+i,y+j,1,1)}
+}
+function drawGuest(ctx,g,x,y,view,t,maxRow){
+  const base=view==='back'?BASE_BACK:BASE_FRONT;
+  let R=styleRows(base,g,view==='back');
+  if(view!=='back')R=poseRows(R,g,t,g.acc==='glasses'?'glass':'');
+  drawRows(ctx,R,x,y+bob(g,t),g,maxRow);
+}
+const DEALER_ROWS=(deal)=>{const R=clone(BASE_FRONT);
+  R[9]='..vwwrrwwv..';R[10]='.vvwwwwwwvv.';R[11]=deal?'.vvwssssw vv.'.replace(' ',''):'.svwwwwwwvs.';R[12]=deal?'..vvssssvv..':'..vvvvvvvv..';
+  R[11]=R[11].length===12?R[11]:'.vvwsssswvv.';return R};
+
+/* ---- 基本圖形 ---- */
+function fillEllipse(ctx,cx,cy,rx,ry,color){ctx.fillStyle=color;
+  for(let y=-ry;y<=ry;y++){const w=Math.round(rx*Math.sqrt(Math.max(0,1-(y*y)/(ry*ry))));if(w>0)ctx.fillRect(cx-w,cy+y,w*2,1)}}
+function strokeEllipse(ctx,cx,cy,rx,ry,color,dash){ctx.fillStyle=color;const N=Math.round(2*Math.PI*Math.max(rx,ry)*1.5);
+  for(let k=0;k<N;k++){if(dash&&(k%8)>3)continue;const a=k/N*Math.PI*2;ctx.fillRect(Math.round(cx+Math.cos(a)*rx),Math.round(cy+Math.sin(a)*ry),1,1)}}
+function box(ctx,x,y,w,h,fill,hi){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,w+2,h+2);ctx.fillStyle=fill;ctx.fillRect(x,y,w,h);if(hi){ctx.fillStyle=hi;ctx.fillRect(x,y,w,1)}}
+
+/* ---- 玩法對應的檯面顏色＋桌形：一眼分得出桌型 ---- */
+const GAME={
+  holdem:{name:'德州撲克',felt:'#1E7A4C',hi:'#2A9460',line:'#35A86E',dim:'#1F4A38',dimLine:'#2B5E47',hole:2,tag:'#35A86E'},
+  omaha:{name:'奧馬哈',felt:'#1F5E9C',hi:'#2C74B8',line:'#4A90D9',dim:'#1E3A5A',dimLine:'#2A4C72',hole:4,tag:'#4A90D9'},
+  blackjack:{name:'21 點',felt:'#8A2232',hi:'#A8303E',line:'#FFC23D',tag:'#E04A5A'},
+  baccarat:{name:'百家樂',felt:'#145C50',hi:'#1C7464',line:'#FFC23D',tag:'#2FB5A8'}
+};
+/* ---- 桌子（邏輯 rx60 ry24 ≒ 螢幕 240×96px） ---- */
+const T={rx:60,ry:24};
+const SEATS=[{dx:-42,side:'far'},{dx:-21,side:'far'},{dx:21,side:'far'},{dx:42,side:'far'},
+             {dx:-69,side:'end'},{dx:69,side:'end'},{dx:-30,side:'near'},{dx:0,side:'near'},{dx:30,side:'near'}];
+function edgeY(dx,sign){return Math.round(sign*T.ry*Math.sqrt(Math.max(0,1-(dx*dx)/(T.rx*T.rx))))}
+function seatHead(tb,s){ // 每個座位小人左上角
+  const {cx,cy}=tb;
+  if(s.side==='far')return[cx+s.dx-6,cy+edgeY(s.dx,-1)-12];
+  if(s.side==='end')return[cx+s.dx-6,cy-15];
+  return[cx+s.dx-6,cy+edgeY(s.dx,1)-3];
+}
+function drawChairBack(ctx,x,y){box(ctx,x+1,y,10,6,PAL.chairWood,'#9C6534');ctx.fillStyle=PAL.chairCush;ctx.fillRect(x+3,y+1,6,4);ctx.fillStyle=PAL.chairHi;ctx.fillRect(x+3,y+1,6,1)}
+function drawBubble(ctx,x,y){
+  ctx.fillStyle=OUT;ctx.fillRect(x,y-1,11,9);ctx.fillRect(x-1,y,13,7);ctx.fillRect(x+1,y+8,3,2);
+  ctx.fillStyle='#FFF1D6';ctx.fillRect(x,y,11,7);ctx.fillRect(x+2,y+7,2,1);
+  ctx.fillStyle='#55331C';ctx.fillRect(x+2,y+3,1,1);ctx.fillRect(x+5,y+3,1,1);ctx.fillRect(x+8,y+3,1,1);
+}
+function drawPatience(ctx,x,y,v){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,12,4);ctx.fillStyle='#3A2212';ctx.fillRect(x,y,10,2);
+  ctx.fillStyle=v>.6?'#7EE07A':v>.3?'#FFA62B':'#FF5A47';ctx.fillRect(x,y,Math.max(1,Math.round(10*v)),2)}
+function drawRug(ctx,cx,cy){
+  ctx.fillStyle=OUT;ctx.fillRect(cx-79,cy-31,158,64);
+  ctx.fillStyle=PAL.rugEdge;ctx.fillRect(cx-78,cy-30,156,62);
+  ctx.fillStyle=PAL.rug;ctx.fillRect(cx-76,cy-28,152,58);
+  ctx.fillStyle=PAL.rugInner;ctx.fillRect(cx-72,cy-24,144,1);ctx.fillRect(cx-72,cy+25,144,1);ctx.fillRect(cx-72,cy-24,1,50);ctx.fillRect(cx+71,cy-24,1,50);
+  ctx.fillStyle=PAL.rugDot;for(let x=cx-68;x<cx+68;x+=8){ctx.fillRect(x,cy-27,1,1);ctx.fillRect(x+4,cy+28,1,1)}
+}
+function drawTable(ctx,tb,t){
+  const {cx,cy,state}=tb;
+  if(state==='empty'){
+    strokeEllipse(ctx,cx,cy,T.rx,T.ry,PAL.brassHi,true);strokeEllipse(ctx,cx,cy+1,T.rx,T.ry,OUT,true);
+    return;
+  }
+  const dim=state==='wait';const occ=i=>tb.seated.includes(i);const F=GAME[tb.game||'holdem'];
+  // 1) 遠側、兩端的空椅背
+  SEATS.forEach((s,i)=>{if(occ(i)||s.side==='near')return;const[x,y]=seatHead(tb,s);drawChairBack(ctx,x,y+5)});
+  // 2) 遠側客人＋兩端客人＋荷官（先畫，桌子蓋住下半身）
+  SEATS.forEach((s,i)=>{if(!occ(i)||s.side==='near')return;const[x,y]=seatHead(tb,s);
+    if(s.side==='end')drawChairBack(ctx,x,y+10);
+    drawGuest(ctx,tb.guests[i],x,y,'front',t,s.side==='end'?13:16)});
+  const dealing=!dim&&t!=null&&((t>>1)%4<2);
+  drawRows(ctx,DEALER_ROWS(dealing),cx-6,cy-T.ry-11+(dim&&t!=null&&(t%16<1)?1:0),tb.dealer,16);
+  // 3) 桌子本體：外框 → 桌裙 → 皮革 → 木圈 → 檯面
+  fillEllipse(ctx,cx,cy+4,T.rx+2,T.ry+2,OUT);
+  fillEllipse(ctx,cx,cy+3,T.rx+1,T.ry+1,PAL.skirt);
+  fillEllipse(ctx,cx,cy,T.rx+1,T.ry+1,OUT);
+  fillEllipse(ctx,cx,cy,T.rx,T.ry,PAL.rail);
+  fillEllipse(ctx,cx,cy-1,T.rx-2,T.ry-2,PAL.railHi);
+  fillEllipse(ctx,cx,cy,T.rx-2,T.ry-2,PAL.rail);
+  fillEllipse(ctx,cx,cy,T.rx-5,T.ry-5,PAL.trackHi);
+  fillEllipse(ctx,cx,cy+1,T.rx-5,T.ry-5,PAL.track);
+  fillEllipse(ctx,cx,cy,T.rx-8,T.ry-8,OUT);
+  fillEllipse(ctx,cx,cy,T.rx-9,T.ry-9,dim?F.dim:F.felt);
+  if(!dim)fillEllipse(ctx,cx,cy-3,T.rx-16,T.ry-14,F.hi);
+  strokeEllipse(ctx,cx,cy,T.rx-20,T.ry-12,dim?F.dimLine:F.line);
+  // 4) 牌與籌碼
+  const cardAt=(x,y,face,red)=>{ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,6,8);ctx.fillStyle=face?PAL.card:PAL.cardBack;ctx.fillRect(x,y,4,6);
+    if(face){ctx.fillStyle=red?'#D9483A':'#1E1210';ctx.fillRect(x+1,y+2,2,2)}else{ctx.fillStyle='#F08A7A';ctx.fillRect(x+1,y+1,2,1)}};
+  const chipAt=(x,y,c,n)=>{for(let i=0;i<n;i++){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-i*2-1,6,3);ctx.fillStyle=c;ctx.fillRect(x,y-i*2,4,1);ctx.fillStyle='#FFF1D6';ctx.fillRect(x+1,y-i*2,1,1)}};
+  const miniCard=(x,y)=>{ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,5,6);ctx.fillStyle=PAL.cardBack;ctx.fillRect(x,y,3,4);ctx.fillStyle='#F08A7A';ctx.fillRect(x+1,y+1,1,1)};
+  const spot=(s)=>{let px=cx+Math.round(s.dx*0.6),py=cy+Math.round(edgeY(s.dx,s.side==='near'?1:-1)*0.5);if(s.side==='end'){px=cx+Math.sign(s.dx)*40;py=cy}return[px,py]};
+  if(!dim){
+    const shown=t==null?5:3+((t>>3)%3);
+    for(let k=0;k<shown;k++)cardAt(cx-14+k*6,cy-5,true,k%2===1);
+    chipAt(cx-6,cy+7,'#D9483A',3);chipAt(cx,cy+8,'#FFC23D',2);chipAt(cx+6,cy+7,'#3D7BE0',2);
+    const hole=F.hole;SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);for(let h=0;h<hole;h++)miniCard(px-hole-1+h*3,py-2)});
+    ctx.fillStyle=OUT;ctx.fillRect(cx+18,cy+5,5,5);ctx.fillStyle='#FFF1D6';ctx.fillRect(cx+19,cy+6,3,3); // 莊家鈕
+  }else{
+    cardAt(cx-2,cy-12,false); // 一疊沒發的牌
+    SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);chipAt(px-2,py+1,pick(rng(i+3),['#3D7BE0','#D9483A','#FFC23D']),2)});
+  }
+  // 5) 近側：客人背影（蓋在桌邊）＋椅背在前；空位畫椅子
+  SEATS.forEach((s,i)=>{if(s.side!=='near')return;const[x,y]=seatHead(tb,s);
+    if(!occ(i)){drawChairBack(ctx,x,y+6);return}
+    drawGuest(ctx,tb.guests[i],x,y,'back',t,13);drawChairBack(ctx,x,y+11)});
+  // 6) 等待：耐心條＋「…」泡泡
+  if(dim){SEATS.forEach((s,i)=>{if(!occ(i))return;const g=tb.guests[i];const[x,y]=seatHead(tb,s);
+    drawPatience(ctx,x+1,y-5,tb.patience[i]);
+    if((tb.leaving&&tb.leaving[i])||(t==null?g.bubble:((t+g.phase)%16<9)))drawBubble(ctx,x+13,y-3)})}
+}
+
+/* ---- 場景其他東西 ---- */
+function drawFloor(ctx,W,H,top){
+  for(let y=top,row=0;y<H;y+=8,row++){
+    ctx.fillStyle=row%2?PAL.plankA:PAL.plankB;ctx.fillRect(0,y,W,8);
+    ctx.fillStyle=PAL.plankHi;ctx.fillRect(0,y+1,W,1);
+    ctx.fillStyle=PAL.seam;ctx.fillRect(0,y,W,1);
+    for(let x=(row*23)%40;x<W;x+=40)ctx.fillRect(x,y,1,8);
+    ctx.fillStyle='rgba(30,16,8,.25)';for(let x=(row*11)%19;x<W;x+=19)ctx.fillRect(x,y+5,4,1);
+  }
+}
+function drawWall(ctx,W,o){
+  const h=o.wallH;
+  ctx.fillStyle=PAL.wallDark;ctx.fillRect(0,0,W,h);
+  ctx.fillStyle=PAL.wall;ctx.fillRect(0,2,W,h-7);
+  for(let x=4;x<W;x+=26){ctx.fillStyle=OUT;ctx.fillRect(x,4,22,h-11);ctx.fillStyle=PAL.wallPanel;ctx.fillRect(x+1,5,20,h-13);ctx.fillStyle='#55331C';ctx.fillRect(x+1,5,20,1)}
+  ctx.fillStyle=PAL.trim;ctx.fillRect(0,h-5,W,2);ctx.fillStyle=OUT;ctx.fillRect(0,h-3,W,1);ctx.fillStyle=PAL.seam;ctx.fillRect(0,h-2,W,2);
+  // 酒櫃（瓶子只用色塊，不寫字、不出現品牌）
+  const sx=o.shelfX,sh=h-9;box(ctx,sx,2,32,sh,'#1E1008');
+  const cols=['#4CAF50','#F08A2E','#E04A3A','#F2C14E','#3D7BE0','#9C6534','#2FB5A8'];
+  const half=Math.floor(sh/2);
+  for(let i=0;i<7;i++){ctx.fillStyle=cols[i%7];ctx.fillRect(sx+2+i*4,4,2,half-3);ctx.fillRect(sx+2+((i*5)%7)*4,4+half,2,half-3);ctx.fillStyle='#FFF1D6';ctx.fillRect(sx+2+i*4,4,1,1)}
+  ctx.fillStyle=PAL.brass;ctx.fillRect(sx,2+half,32,1);ctx.fillRect(sx,1+sh,32,1);
+  // 掛畫：原創黑桃＋紅心
+  const ax=o.artX;box(ctx,ax,4,26,14,'#1E4A36');ctx.fillStyle=PAL.brass;ctx.fillRect(ax,4,26,1);ctx.fillRect(ax,17,26,1);
+  ctx.fillStyle='#FFF1D6';ctx.fillRect(ax+6,7,3,1);ctx.fillRect(ax+5,8,5,2);ctx.fillRect(ax+4,10,7,2);ctx.fillRect(ax+7,12,1,2);ctx.fillRect(ax+6,14,3,1);
+  ctx.fillStyle='#E04A3A';ctx.fillRect(ax+15,8,2,1);ctx.fillRect(ax+19,8,2,1);ctx.fillRect(ax+14,9,8,2);ctx.fillRect(ax+15,11,6,1);ctx.fillRect(ax+16,12,4,1);ctx.fillRect(ax+17,13,2,1);
+  // 壁燈
+  o.lamps.forEach(x=>{box(ctx,x,7,4,4,'#FFE08A');ctx.fillStyle='#FFF6C8';ctx.fillRect(x+1,8,2,1);ctx.fillStyle=PAL.brass;ctx.fillRect(x+1,12,2,3)});
+  // 牆上的拱門（鎖住的「娛樂桌區」入口：紅色布簾拉上）
+  if(o.arch){const a=o.arch;
+    ctx.fillStyle=OUT;ctx.fillRect(a.x-3,0,a.w+6,h+1);
+    ctx.fillStyle=PAL.brass;ctx.fillRect(a.x-2,1,a.w+4,2);ctx.fillRect(a.x-2,1,2,h);ctx.fillRect(a.x+a.w,1,2,h);
+    for(let x=a.x;x<a.x+a.w;x++){const k=(x-a.x)%5;ctx.fillStyle=k===0?'#C0435A':k<3?'#8A2232':'#6E1A28';ctx.fillRect(x,3,1,h-2)}
+    ctx.fillStyle=OUT;ctx.fillRect(a.x+(a.w>>1),3,1,h-2);
+    ctx.fillStyle='#FFC23D';ctx.fillRect(a.x+3,h-12,3,2);ctx.fillRect(a.x+a.w-6,h-12,3,2); // 繫帶
+    [a.x+2,a.x+a.w-4].forEach(x=>{box(ctx,x,h+1,2,9,PAL.brass,PAL.brassHi);box(ctx,x-1,h+10,4,2,'#3A2212')});
+    ctx.fillStyle='#B5452E';ctx.fillRect(a.x+4,h+3,a.w-8,1);ctx.fillStyle='#7A2626';ctx.fillRect(a.x+4,h+4,a.w-8,1);
+  }
+}
+function drawBar(ctx,t,x,y){ // 吧台（x,y = 檯面左上）＋吧台人員
+  const bt={h:'#141018',s:'#F0B080',p:'#1E1A22',a:'#000',hair:'short',acc:'none',phase:5};
+  drawRows(ctx,DEALER_ROWS(t!=null&&((t>>4)%3===0)),x+12,y-13,bt,13);
+  box(ctx,x,y,195-x,4,'#B07040','#D08A48');box(ctx,x,y+4,195-x,10,PAL.chairWood);ctx.fillStyle=PAL.brass;ctx.fillRect(x,y+9,195-x,1);
+  box(ctx,x+3,y-3,3,3,PAL.cup);ctx.fillStyle=PAL.tea;ctx.fillRect(x+3,y-3,3,1);
+  box(ctx,x+24,y-4,2,4,'#4CAF50');
+  [x+3,x+19].forEach(sx=>{box(ctx,sx,y+16,6,3,'#B5452E','#D9603E');ctx.fillStyle=OUT;ctx.fillRect(sx+2,y+20,2,3)}); // 高腳椅
+}
+function drawDesk(ctx,t,x,y){ // 接待櫃檯（候位登記）
+  const st={h:'#6B3A1E',s:'#FFD3A8',c:'#2FB5A8',p:'#2E3448',a:'#000',hair:'long',acc:'none',habit:'chin',phase:9};
+  drawGuest(ctx,st,x+10,y-12,'front',t,13);
+  box(ctx,x,y,195-x,4,'#B07040','#D08A48');box(ctx,x,y+4,195-x,10,PAL.chairWood);ctx.fillStyle=PAL.brass;ctx.fillRect(x,y+9,195-x,1);
+  box(ctx,x+22,y-3,7,3,'#FFF1D6');ctx.fillStyle='#E04A3A';ctx.fillRect(x+22,y-3,1,3);
+  box(ctx,x+3,y-5,3,5,'#FFC23D');
+}
+function drawPlant(ctx,x,y){
+  ctx.fillStyle=OUT;ctx.fillRect(x-1,y-4,12,10);
+  ctx.fillStyle='#2E7A3A';ctx.fillRect(x,y-3,10,8);ctx.fillStyle='#4CAF50';ctx.fillRect(x+2,y-3,3,3);ctx.fillRect(x+6,y,3,2);ctx.fillStyle='#1E5A2A';ctx.fillRect(x+1,y+3,8,2);
+  box(ctx,x+1,y+5,8,7,'#B07040','#D08A48');ctx.fillStyle='#7A4A28';ctx.fillRect(x+1,y+10,8,2);
+}
+function drawQueue(ctx,x0,y,queue,t){ // 紅繩排隊線＋等位客人（背對鏡頭，看向店內）
+  const x1=x0+queue.length*16+8;
+  [x0,x1].forEach(x=>{box(ctx,x,y-6,2,10,PAL.brass,PAL.brassHi);box(ctx,x-1,y+4,4,2,'#3A2212')});
+  ctx.fillStyle='#B5452E';ctx.fillRect(x0+2,y-4,x1-x0-2,1);ctx.fillStyle='#7A2626';ctx.fillRect(x0+2,y-3,x1-x0-2,1);
+  queue.forEach((g,i)=>drawGuest(ctx,g,x0+5+i*16,y+(i%2),'back',t));
+}
+function drawDoorMat(ctx,x,H){box(ctx,x,H-8,40,8,'#3C2414');ctx.fillStyle='#7A4A28';for(let i=x+2;i<x+38;i+=4)ctx.fillRect(i,H-6,2,5)}
+/* 鎖住的區域：施工圍板＋防塵布蓋著的桌子（讓玩家知道店會越開越大） */
+function drawLockedZone(ctx,x,y,w,h){
+  ctx.fillStyle='#3A332C';ctx.fillRect(x,y,w,h);
+  ctx.fillStyle='#463E35';for(let j=y+3;j<y+h;j+=7)for(let i=x+((j*3)%5);i<x+w;i+=9)ctx.fillRect(i,j,2,1);
+  // 防塵布蓋著的桌子與椅子
+  const tx=x+5,tw=w-9,ty=y+Math.round(h*.3),th=Math.round(h*.4);
+  box(ctx,tx,ty,tw,th,'#D8CFC0','#EEE6D8');ctx.fillStyle='#B8AE9E';for(let j=ty+6;j<ty+th;j+=10)ctx.fillRect(tx+2,j,tw-4,1);ctx.fillRect(tx+(tw>>1),ty+2,1,th-4);
+  for(let j=ty+4;j<ty+th-6;j+=14){box(ctx,tx-4,j,3,6,'#C8BEAE');box(ctx,tx+tw+1,j,3,6,'#C8BEAE')}
+  // 施工圍板：上下警示條、左側木板
+  const stripe=(yy)=>{for(let i=0;i<w;i++)for(let k=0;k<3;k++){ctx.fillStyle=((i+k)%6<3)?'#FFC23D':'#1E1612';ctx.fillRect(x+i,yy+k,1,1)}ctx.fillStyle=OUT;ctx.fillRect(x,yy-1,w,1);ctx.fillRect(x,yy+3,w,1)};
+  for(let j=y;j<y+h;j+=10){box(ctx,x,j,4,9,'#C9A060','#E0BC7A')}
+  stripe(y);stripe(y+h-4);
+}
+/* 地毯（娛樂桌區用不同地面，一看就是另一區） */
+function drawCarpet(ctx,x,y,w,h){
+  ctx.fillStyle='#22303A';ctx.fillRect(x,y,w,h);
+  for(let j=y+4;j<y+h;j+=8)for(let i=x+4+((((j-y)/8)|0)%2)*4;i<x+w;i+=8){ctx.fillStyle='#4A2238';ctx.fillRect(i-1,j,3,1);ctx.fillRect(i,j-1,1,3);ctx.fillStyle='#D9A441';ctx.fillRect(i,j,1,1)}
+}
+function drawPartition(ctx,y,gapX,gapW,W){
+  [[0,gapX],[gapX+gapW,W-gapX-gapW]].forEach(([x,w])=>{box(ctx,x,y,w,5,'#7A4A28','#9C6534');ctx.fillStyle=PAL.brass;ctx.fillRect(x,y+1,w,1)});
+  [gapX-3,gapX+gapW].forEach(x=>{box(ctx,x,y-4,3,10,PAL.brass,PAL.brassHi)});
+}
+/* ---- 走動的人：照路線一格一格走（每格 1 邏輯像素），可以帶東西 ---- */
+function buildPath(pts){const out=[];
+  for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];
+    for(let k=0;k<(a.w||0);k++)out.push({x:a.x,y:a.y,m:0,dir:a.face||'down',c:a.c});
+    if(a.tp)continue;let x=a.x,y=a.y;
+    while(x!==b.x){x+=Math.sign(b.x-x);out.push({x,y,m:1,dir:'side',c:a.c})}
+    while(y!==b.y){const d=Math.sign(b.y-y);y+=d;out.push({x,y,m:1,dir:d<0?'up':'down',c:a.c})}}
+  return out}
+function drawWalker(ctx,wk,t){
+  const st=wk.st||wk.path[((t||0)+wk.off)%wk.path.length];const g=wk.g;/* 遊戲裡的客人直接給目前位置 wk.st */const back=st.dir==='up';
+  let R=wk.staff?(back?clone(BASE_BACK):DEALER_ROWS(false)):clone(back?BASE_BACK:BASE_FRONT);
+  if(wk.staff&&back){R[9]='..vvvvvvvv..';R[10]='.vvvvvvvvvv.';R[11]='.svvvvvvvvs.';R[12]='..vvvvvvvv..'}
+  R=styleRows(R,g,back);
+  const step=st.m&&((t||0)>>1)%2;if(step){R[13]=LEGS_WALK[0];R[14]=LEGS_WALK[1];R[15]=LEGS_WALK[2]}
+  if(st.c==='cup'&&!back){setCh(R,11,10,'.');setCh(R,10,10,'u');setCh(R,9,10,'u');setCh(R,11,9,'s')}
+  drawRows(ctx,R,st.x,st.y-(step?1:0),g);
+  if(st.c==='tray'){box(ctx,st.x+8,st.y+7,8,1,'#C8C8D0');box(ctx,st.x+9,st.y+4,2,2,PAL.cup);box(ctx,st.x+13,st.y+4,2,2,'#F08A2E')}
+}
+function dealerOf(n){const r=rng(n);return{h:pick(r,['#141018','#2A1A12','#6B3A1E']),s:pick(r,SKINS),p:'#1E1A22',a:'#000',phase:n%16}}
+function drawGlow(ctx,S,x,y,r,a){
+  const gr=ctx.createRadialGradient(x*S,y*S,0,x*S,y*S,r*S);
+  gr.addColorStop(0,`rgba(255,200,110,${a})`);gr.addColorStop(.5,`rgba(255,160,70,${a*.4})`);gr.addColorStop(1,'rgba(255,140,60,0)');
+  ctx.fillStyle=gr;ctx.fillRect((x-r)*S,(y-r)*S,r*2*S,r*2*S);
+}
+const ICONS={
+  coin:{p:{o:OUT,g:'#FFC23D',l:'#FFE08A',d:'#D98A1E'},r:['..ooooo..','.ollgggo.','olggdggdo','olgdddgdo','oggdddgdo','ogggdggdo','oggggggdo','.odddddo.','..ooooo..']},
+  flame:{p:{o:OUT,r:'#FF5A2B',y:'#FFC23D',w:'#FFF1D6'},r:['...o....','..oro...','.orrro..','.oryro.o','orryyroo','oryywyro','orywwyro','.oyyyyo.']},
+  moon:{p:{o:OUT,b:'#1E2840',m:'#FFE08A',s:'#FFF1D6'},r:['..ooooooo..','.obbbbbbbo.','obbbmmmbsbo','obbmmbbbbbo','obmmbbbbbbo','obmmbbbbbbo','obmmmbbbbbo','obbmmmmmbbo','obsbbbbbbbo','.obbbbbbbo.','..ooooooo..']},
+  sun:{p:{o:OUT,b:'#3C2414',y:'#FFA62B',l:'#FFE08A',r:'#E04A3A'},r:['..ooooooo..','.obbbybbbo.','obybbbbbybo','obbbllybbbo','obblllyybbo','obbllyyybbo','orrrrrrrrro','obbbbbbbbbo','obbbbbbbbbo','.obbbbbbbo.','..ooooooo..']},
+  table:{p:{o:OUT,w:'#7A4A28',f:'#1E7A4C',c:'#FFF1D6',h:'#35A86E'},r:['..oooooooooo..','.owwwwwwwwwwo.','owwffffffffwwo','owfhhffffffwwo','owffcoccoccfwo','owffcoccoccfwo','owwffffffffwwo','.owwwwwwwwwwo.','..oooooooooo..','..............','..............','..............','..............','..............']},
+  lock:{p:{o:OUT,m:'#8A6E55',d:'#5A4636',k:'#2A1A10'},r:['....oooooo....','...om....mo...','...om....mo...','...om....mo...','..oooooooooo..','..ommmmmmmmo..','..ommmkkmmmo..','..ommmkkmmmo..','..ommmmkmmmo..','..oddddddddo..','..oooooooooo..','..............','..............','..............']},
+  club:{p:{o:OUT,r:'#B5452E',w:'#E8CFA6',d:'#7A4A28',y:'#FFE08A'},r:['......oo......','....oorroo....','..oorrrrrroo..','.orrrrrrrrrro.','oooooooooooooo','.owwwwwwwwwwo.','.owyywwwwyywo.','.owyywoowyywo.','.owwwwoowwwwo.','.owwwwoowwwwo.','.oddddoodddo..','.oooooooooooo.','..............','..............']},
+  chips:{p:{o:OUT,r:'#E04A3A',w:'#FFF1D6',b:'#3D7BE0',y:'#FFC23D'},r:['................','..oooooo........','.obbwbbwo.......','.oooooooo.......','.orrwrrwo.oooooo','.oooooooooyywyyo','.obbwbbwooooooo.','.ooooooooyywyyo.','.orrwrrwooooooo.','.oooooooorrwrro.','.orrwrrwooooooo.','.ooooooooobbwbbo','..........oooooo','................','................','................']},
+  chair:{p:{o:OUT,w:'#9C6534',c:'#B5452E',h:'#D9603E',d:'#5E3820',g:'#7EE07A'},r:['............g...','...oooooooo.ggg.','...owwwwwwo..g..','...owhhhhwo.....','...owccccwo.....','...owccccwo.....','...owccccwo.....','..oooooooooo....','..owhhhhhhwo....','..owwwwwwwwo....','..oooooooooo....','...od....do.....','...od....do.....','...oo....oo.....','................','................']},
+  dealer:{p:{o:OUT,h:'#141018',s:'#F0B080',e:'#1E1210',v:'#1E1A22',w:'#F5EBD8',r:'#D9483A'},r:['....oooooo......','...ohhhhhho.....','..ohhhhhhhho....','..ohsssssho.....','..ohseesesho....','..osssssssso....','...ossssso......','..ovwwrrwwvo....','.ovvwwwwwwvvo...','.ovvwwwwwwvvo...','.osvwwwwwwvso...','..ovvvvvvvvo....','..oooooooooo....','................','................','................']},
+  tea:{p:{o:OUT,c:'#FFF1D6',t:'#C77B30',s:'#B39270',d:'#E8CFA6'},r:['....s...s.......','.....s...s......','....s...s.......','..ooooooooo.....','..otttttttoooo..','..occcccccoo.o..','..occcccccoo.o..','..occcccccoooo..','..odccccccoo....','...occccco......','....ooooo.......','..ooooooooooo...','..odddddddddo...','..ooooooooooo...','................','................']}
+};
+function paintIcon(cv,name){const I=ICONS[name];const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);
+  I.r.forEach((row,j)=>{for(let i=0;i<row.length;i++){const ch=row[i];if(ch==='.'||ch===' ')continue;c.fillStyle=I.p[ch]||OUT;c.fillRect(i,j,1,1)}})}
+  return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon};
+})();

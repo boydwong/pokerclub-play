@@ -1,0 +1,620 @@
+// 介面：頂部資訊列、底部分頁、升級面板、活動／俱樂部面板、離線收益彈窗、新手提示
+const UI = (() => {
+  const $ = sel => document.querySelector(sel);
+  const st = () => Game.S;
+  const coinIcon = (cls) => `<canvas class="c pxicon ${cls || ''}" data-icon="coin" width="9" height="9"></canvas>`;
+  const paintIcons = root => root.querySelectorAll('canvas[data-icon]').forEach(cv => { if (!cv._p) { Px.paintIcon(cv, cv.dataset.icon); cv._p = 1; } });
+  const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+  const setHTML = (el, v) => { if (el && el._html !== v) { el.innerHTML = v; el._html = v; paintIcons(el); } };
+
+  // ================= 頂部資訊列 =================
+  let shownCoins = 0, coinFrom = 0, coinTo = 0, coinT0 = 0;
+  function updateHud() {
+    const s = st();
+    // 金幣數字 400ms 滾動到新值
+    const now = performance.now();
+    if (Math.abs(s.coins - coinTo) > 0.5) { coinFrom = shownCoins; coinTo = s.coins; coinT0 = now; }
+    const k = Math.min(1, (now - coinT0) / 400);
+    shownCoins = coinFrom + (coinTo - coinFrom) * k;
+    if (s.coins < shownCoins) shownCoins = s.coins; // 花錢時直接跳到新值
+    setText($('#coinAmt'), Fmt.num(shownCoins));
+    setText($('#coinRate'), '+' + Fmt.rate(Sim.incomePerSec()) + ' / 秒');
+
+    // 右上：時段時鐘（第 5 桌解鎖）；之前顯示桌數
+    const clockOn = Game.timeSlotsUnlocked();
+    $('#clockBox').classList.toggle('hidden', !clockOn);
+    $('#tablesBox').classList.toggle('hidden', clockOn);
+    if (clockOn) {
+      const slot = Game.slotAt();
+      setText($('#clockTime'), Fmt.clock(Game.gameMinutes()));
+      const hot = slot.mult >= 1.5, cold = slot.mult <= 0.5;
+      setText($('#slotTag'), slot.name + (hot ? '・熱門' : cold ? '・冷門' : ''));
+      $('#slotTag').className = 'tag2 ' + (hot ? 'hot' : cold ? 'cold' : 'mid');
+      const h = Math.floor(Game.gameMinutes() / 60) % 24;
+      const icon = (h >= 19 || h < 6) ? 'moon' : 'sun';
+      const cv = $('#clockIcon');
+      if (cv._icon !== icon) { Px.paintIcon(cv, icon); cv._icon = icon; }
+    } else {
+      setText($('#tablesCount'), s.tables.length + ' / ' + CONFIG.table.maxTables);
+    }
+
+    // 第二列：人氣條（第 3 桌解鎖）＋店內人數
+    const heatOn = Game.heatVisible();
+    $('#heatWrap').classList.toggle('hidden', !heatOn);
+    $('#fameWrap').classList.toggle('hidden', heatOn);
+    if (heatOn) {
+      const bar = $('#heatBar');
+      const w = (s.heat / CONFIG.heat.max * 100).toFixed(1) + '%';
+      if (bar.style.width !== w) bar.style.width = w;
+      bar.classList.toggle('hot', clockOn && Game.slotAt().mult >= 1.5);
+      setText($('#heatVal'), String(Math.floor(s.heat)));
+    } else {
+      setText($('#fameVal'), '名氣 Lv.' + Game.fameLevel());
+    }
+    const inStore = s.tables.reduce((a, t) => a + t.guests.length, 0);
+    setText($('#guestsCount'), '店內 ' + inStore + ' 人');
+
+    // 活動分頁：第 3 桌前顯示「第 3 桌開放」，之後「即將開放」
+    setText($('#evSoon'), Game.eventsTeaser() ? '即將開放' : '第 ' + CONFIG.unlocks.eventsTeaserAtTables + ' 桌開放');
+  }
+
+  // ================= 面板（底部滑出）=================
+  let sheetKind = null, sheetTable = -1, sheetKey = '';
+  let sheetOpenedAt = 0; // 面板打開的時間：觸控時瀏覽器會在手指放開後補發一個 click，可能打到剛出現的遮罩
+  let buyMode = 1; // 牌桌等級購買：1、10、或 'max'
+  function openSheet(kind, ti) {
+    closeHint(false);
+    sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
+    sheetOpenedAt = performance.now();
+    $('#scrim').classList.remove('hidden');
+    const sh = $('#sheet');
+    sh.classList.remove('hidden', 'closing');
+    sh.classList.add('open');
+    renderSheet(true);
+    if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
+    setTab(kind === 'events' ? 'events' : kind === 'club' ? 'club' : 'tables');
+  }
+  function closeSheet() {
+    if (!sheetKind) return;
+    if (sheetKind === 'table') Scene.unfocus();
+    sheetKind = null; sheetTable = -1;
+    $('#scrim').classList.add('hidden');
+    const sh = $('#sheet');
+    sh.classList.add('closing');
+    setTimeout(() => { if (!sheetKind) sh.classList.add('hidden'); sh.classList.remove('closing'); }, 180);
+    setTab('tables');
+  }
+  function setTab(name) {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === name));
+  }
+
+  // 按鈕狀態：能買（金色）／錢不夠（灰色＋還差多少）／不能買（灰色＋原因）
+  function btnState(btn, o) {
+    let cls, html;
+    if (o.disabledText) {
+      cls = 'btn btn-off btn-col num px';
+      html = `<span>${o.disabledText}</span>${o.sub ? `<small>${o.sub}</small>` : ''}`;
+    } else if (st().coins + 1e-6 >= o.cost) {
+      cls = 'btn btn-gold num px' + (o.col ? ' btn-col' : '');
+      html = o.label ? `<span>${o.label}</span><small class="cost">${coinIcon()}${Fmt.num(o.cost)}</small>` : `${coinIcon()}${Fmt.num(o.cost)}`;
+    } else {
+      cls = 'btn btn-off btn-col num px';
+      html = `<span>${o.label ? o.label + ' ' : ''}${Fmt.num(o.cost)}</span><small>還差 ${Fmt.num(Math.ceil(o.cost - st().coins))}</small>`;
+    }
+    if (btn.className !== cls) btn.className = cls;
+    setHTML(btn, html);
+  }
+
+  function tableSheetKey(t) {
+    return ['table', sheetTable, t.tierId, Game.dealerVisible(), Game.serviceVisible(), Game.tierUpVisible()].join('|');
+  }
+
+  function renderSheet(force) {
+    const sh = $('#sheet');
+    if (!sheetKind) return;
+    if (sheetKind === 'table') {
+      const t = st().tables[sheetTable];
+      const key = tableSheetKey(t);
+      if (force || key !== sheetKey) { sheetKey = key; sh.innerHTML = buildTableSheet(t); paintIcons(sh); }
+      updateTableSheet(t);
+    } else if (sheetKind === 'club') {
+      if (force || sheetKey !== 'club') { sheetKey = 'club'; sh.innerHTML = buildClubSheet(); paintIcons(sh); }
+      const q = k => sh.querySelector(`[data-k="${k}"]`);
+      setText(q('age'), '開業 ' + Fmt.duration(st().clubAgeSec));
+      setHTML(q('stats'), clubStatsHtml());
+      setHTML(q('acct'), acctHtml());
+    } else {
+      const html = buildEventsSheet();
+      if (force || html !== sheetKey) { sheetKey = html; sh.innerHTML = html; paintIcons(sh); }
+    }
+  }
+
+  function buildTableSheet(t) {
+    const rows = [];
+    rows.push(`
+      <div class="up px" data-row="level">
+        <div class="ic px"><canvas data-icon="table" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+        <div class="up-mid"><div class="nm">牌桌等級<em data-k="lvLv"></em></div><div class="ef" data-k="lvEf"></div>
+          <div class="modes" data-k="modes">
+            <button class="mode" data-act="mode" data-v="1">×1</button><button class="mode" data-act="mode" data-v="10">×10</button><button class="mode" data-act="mode" data-v="max">最多</button>
+          </div></div>
+        <button class="btn" data-act="level" data-k="lvBtn"></button>
+      </div>`);
+    if (Game.dealerVisible()) rows.push(`
+      <div class="up px" data-row="dealer">
+        <div class="ic px"><canvas data-icon="dealer" width="16" height="16"></canvas></div>
+        <div class="up-mid"><div class="nm">荷官熟練度<em data-k="dlLv"></em></div><div class="ef" data-k="dlEf"></div></div>
+        <button class="btn" data-act="dealer" data-k="dlBtn"></button>
+      </div>`);
+    if (Game.serviceVisible()) rows.push(`
+      <div class="up px" data-row="service">
+        <div class="ic px"><canvas data-icon="tea" width="16" height="16"></canvas></div>
+        <div class="up-mid"><div class="nm">桌邊服務<em data-k="svLv"></em></div><div class="ef" data-k="svEf"></div></div>
+        <button class="btn" data-act="service" data-k="svBtn"></button>
+      </div>`);
+    const blind = Game.tierUpVisible() ? `
+      <div class="blind px" data-row="blind">
+        <canvas class="pxicon" data-icon="chips" width="16" height="16" style="width:32px;height:32px"></canvas>
+        <div><div class="lv" data-k="bdLv"></div><div class="bv num" data-k="bdV"></div><div class="bn" data-k="bdN"></div></div>
+        <button class="btn" data-act="tier" data-k="bdBtn" style="min-width:112px"></button>
+      </div>` : '';
+    return `
+      <div class="grab"></div>
+      <div class="sheet-head">
+        <div class="hic"><canvas class="pxicon" data-icon="table" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+        <div><h2>${t.id} 號桌 <span class="hsub" data-k="tierName"></span></h2><div class="sub" data-k="status"></div></div>
+        <button class="x px" data-act="close" aria-label="關閉">×</button>
+      </div>
+      <div class="stats">
+        <div class="stat px"><div class="k">座位</div><div class="v num"><span data-k="seats"></span><small> / 9</small></div></div>
+        <div class="stat px"><div class="k">抽水 / 小時</div><div class="v num gold" data-k="rph"></div></div>
+        <div class="stat px"><div class="k">手數 / 小時</div><div class="v num" data-k="hph"></div></div>
+      </div>
+      ${blind}
+      <div class="ups">${rows.join('')}</div>
+      <div class="note-line" data-k="note"></div>`;
+  }
+
+  function updateTableSheet(t) {
+    const sh = $('#sheet');
+    const q = k => sh.querySelector(`[data-k="${k}"]`);
+    const tier = Game.tierOf(t);
+    const seated = Sim.seatedOf(t);
+    const hs = Game.handSec(t);
+    const playing = t.state === 'playing';
+    setText(q('tierName'), '德州撲克・' + tier.name);
+    setText(q('status'), (playing ? '營業中' : `等待開桌（${seated.length}/${tier.minPlayers}）`) + '・荷官 ' + t.dealerName);
+    setText(q('seats'), String(t.guests.length));
+    // 「小時」是遊戲內一小時＝現實 1 分鐘
+    const whales = seated.filter(g => g.kind === 'whale').length;
+    setText(q('rph'), playing ? Fmt.num(Game.rakeFor(t, seated.length, whales) * 60 / hs) : '0');
+    setText(q('hph'), playing ? String(Math.round(60 / hs)) : '0');
+
+    // 牌桌等級
+    const L = CONFIG.upgrades.tableLevel;
+    setText(q('lvLv'), 'Lv.' + t.tableLevel);
+    const lvBtn = q('lvBtn');
+    sh.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', String(buyMode) === b.dataset.v));
+    if (t.tableLevel >= L.max) {
+      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)}`);
+      btnState(lvBtn, { disabledText: '已滿級' });
+    } else {
+      let n, cost;
+      if (buyMode === 'max') {
+        const m = Game.tableLevelMaxAffordable(t, st().coins);
+        n = Math.max(1, m.n); cost = m.n ? m.cost : Game.tableLevelCostN(t, 1);
+      } else {
+        n = Math.min(buyMode, L.max - t.tableLevel); cost = Game.tableLevelCostN(t, n);
+      }
+      const nm = Game.nextMilestone(t.tableLevel);
+      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)} → <b>×${Game.levelMult(t.tableLevel + n).toFixed(1)}</b>` +
+        (nm ? `<br><span class="ms">下一個里程碑：Lv${nm}（底池翻倍）</span>` : ''));
+      btnState(lvBtn, { cost, label: n > 1 ? '+' + n + ' 級' : '', col: n > 1 });
+      lvBtn.dataset.n = n;
+    }
+
+    // 荷官
+    const D = CONFIG.upgrades.dealer;
+    if (q('dlBtn')) {
+      setText(q('dlLv'), 'Lv.' + t.dealerLv);
+      if (t.dealerLv >= D.max) { setHTML(q('dlEf'), `每手 ${hs.toFixed(1)} 秒（最快）`); btnState(q('dlBtn'), { disabledText: '已滿級' }); }
+      else {
+        setHTML(q('dlEf'), `每手 ${hs.toFixed(1)} 秒 → <b>${(hs * D.handTimeMult).toFixed(1)} 秒</b>`);
+        btnState(q('dlBtn'), { cost: Game.dealerCost(t) });
+      }
+    }
+    // 桌邊服務
+    const V = CONFIG.upgrades.service;
+    if (q('svBtn')) {
+      setText(q('svLv'), 'Lv.' + t.serviceLv);
+      const pct = lv => Math.round(V.stayBonus * lv * 100);
+      if (t.serviceLv >= V.max) { setHTML(q('svEf'), `停留、耐心 +${pct(t.serviceLv)}%`); btnState(q('svBtn'), { disabledText: '已滿級' }); }
+      else {
+        setHTML(q('svEf'), `停留、耐心 +${pct(t.serviceLv)}% → <b>+${pct(t.serviceLv + 1)}%</b>`);
+        btnState(q('svBtn'), { cost: Game.serviceCost(t) });
+      }
+    }
+    // 盲注
+    if (q('bdBtn')) {
+      setText(q('bdLv'), `盲注等級 Lv.${t.tierId}・${tier.name}`);
+      const ts = Game.tierUpState(t);
+      if (ts.reason === 'max') {
+        setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}`);
+        setText(q('bdN'), '');
+        btnState(q('bdBtn'), { disabledText: '最高盲注' });
+      } else {
+        const nx = ts.next;
+        setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)} <span class="arrow">→</span> ${Fmt.num(nx.sb)}/${Fmt.num(nx.bb)}`);
+        setText(q('bdN'), nx.name + (nx.minPlayers > tier.minPlayers ? `・要 ${nx.minPlayers} 人才開桌` : ''));
+        if (ts.reason === 'locked') btnState(q('bdBtn'), { disabledText: '尚未解鎖', sub: '累計收入 ' + Fmt.num(nx.unlockLifetime) });
+        else btnState(q('bdBtn'), { cost: ts.cost, label: '升盲注', col: true });
+      }
+    }
+    setText(q('note'), playing ? '' : `湊滿 ${tier.minPlayers} 位客人才會開桌。客人等太久會離開。`);
+  }
+
+  function onSheetClick(e) {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'close') { closeSheet(); return; }
+    if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
+    // 帳號區按鈕
+    if (act === 'bind') { Sync.bindGoogle(); return; }
+    if (act === 'switch') { Sync.switchAccount(); return; }
+    if (act === 'signout') { Sync.signOut(); return; }
+    if (act === 'delete') { Sync.deleteAccount(); return; }
+    const t = st().tables[sheetTable];
+    if (!t) return;
+    let ok = false;
+    if (act === 'level') ok = Game.buyTableLevels(t, Number(b.dataset.n || 1));
+    if (act === 'dealer') ok = Game.buyDealer(t);
+    if (act === 'service') ok = Game.buyService(t);
+    if (act === 'tier') ok = Game.buyTierUp(t);
+    if (ok) { Game.save(); renderSheet(); checkHints(); }
+  }
+
+  // ---- 活動分頁（鎖住，顯示解鎖條件）----
+  function buildEventsSheet() {
+    const open = Game.eventsTeaser();
+    const cond = open ? '即將開放（下一個版本）' : `擁有第 ${CONFIG.unlocks.eventsTeaserAtTables} 張桌後預告`;
+    const items = [
+      ['早到獎勵', '冷門時段來的客人有小禮物，補傍晚的冷清。'],
+      ['大獎抽獎', '客人買入越多抽獎券越多，衝高人潮。'],
+      ['九宮格集點', '常來的客人集點，留住老面孔。'],
+    ];
+    return `
+      <div class="grab"></div>
+      <div class="sheet-head">
+        <div class="hic"><canvas class="pxicon" data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+        <div><h2>活動</h2><div class="sub">${CONFIG.hints.eventsLocked}</div></div>
+        <button class="x px" data-act="close" aria-label="關閉">×</button>
+      </div>
+      <p class="sheet-p">${open ? '開幕熱潮過了，人氣會慢慢下降。之後可以辦活動把客人找回來！' : '俱樂部再大一點，就能辦活動吸引客人。'}</p>
+      <div class="ups">${items.map(([n, d]) => `
+        <div class="up px locked-row">
+          <div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+          <div class="up-mid"><div class="nm">${n}</div><div class="ef">${d}</div></div>
+          <span class="lock-cond">${cond}</span>
+        </div>`).join('')}</div>`;
+  }
+
+  // ---- 俱樂部分頁：統計＋帳號＋鎖住的區域 ----
+  // 結構固定（按鈕不會一直被重建，點擊才不會掉），只更新裡面會變的區塊
+  function buildClubSheet() {
+    return `
+      <div class="grab"></div>
+      <div class="sheet-head">
+        <div class="hic"><canvas class="pxicon" data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+        <div><h2>俱樂部</h2><div class="sub" data-k="age"></div></div>
+        <button class="x px" data-act="close" aria-label="關閉">×</button>
+      </div>
+      <div class="brk num px" data-k="stats"></div>
+      <div class="ups">
+        <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+          <div class="up-mid"><div class="nm">娛樂桌區</div><div class="ef">21 點、百家樂（客人玩，你當店家）</div></div><span class="lock-cond">即將開放</span></div>
+        <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+          <div class="up-mid"><div class="nm">錦標賽區</div><div class="ef">更多撲克玩法</div></div><span class="lock-cond">即將開放</span></div>
+      </div>
+      <!-- 帳號區放最下面：面板一打開時它在下緣（蓋在分頁列上的位置），避免想點分頁卻按到帳號按鈕 -->
+      <div class="acct px" data-k="acct"></div>`;
+  }
+  function clubStatsHtml() {
+    const s = st();
+    const fl = Game.fameLevel();
+    const nextHands = fl < CONFIG.fame.maxLevel ? Math.pow(fl + 1, 2) * CONFIG.fame.handsPerLevelSq : null;
+    const slotsOn = Game.timeSlotsUnlocked();
+    const line = (k, v) => `<div><span>${k}</span><span class="num">${v}</span></div>`;
+    return line('桌子', s.tables.length + ' / ' + CONFIG.table.maxTables) +
+      line('累計收入', Fmt.num(s.lifetimeEarned)) +
+      line('總手數', Fmt.num(s.totalHands)) +
+      line('名氣', 'Lv.' + fl + '（來客 ×' + Game.fameMult().toFixed(2) + '）') +
+      (nextHands ? line('下一級名氣', '累計 ' + Fmt.num(nextHands) + ' 手') : '') +
+      (Game.heatVisible() ? line('人氣', Math.floor(s.heat) + '（保底 ' + CONFIG.heat.floor + '）') : line('人氣', '開幕熱潮中')) +
+      line('今日因客滿流失', s.lostToFull + ' 人') +
+      line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放');
+  }
+  // 帳號區：狀態＋綁定／登入其他帳號／登出／刪除帳號
+  function acctHtml() {
+    const a = Sync.status();
+    let state, sync;
+    if (!a.uid) state = a.offline ? '尚未連線（沒有網路），進度先存在這台裝置' : '連線中…';
+    else if (a.anon) state = '訪客（進度只綁在這台裝置）';
+    else state = '已綁定 Google：' + a.email;
+    if (!a.uid || a.offline || a.error) sync = a.offline ? '離線中，恢復連線後會自動同步' : (a.error ? '同步失敗，稍後自動重試' : '');
+    else if (a.lastCloudSave) sync = '已同步雲端（' + Fmt.clock(new Date(a.lastCloudSave).getHours() * 60 + new Date(a.lastCloudSave).getMinutes()) + '）';
+    else sync = a.reconciled ? '' : '正在比對雲端進度…';
+    const btns = [];
+    if (a.uid && a.anon) btns.push('<button class="btn btn-felt px acct-main" data-act="bind">綁定 Google</button>');   // 不花錢：綠色（金色只給花錢的按鈕）
+    btns.push(`<button class="btn btn-ghost px" data-act="switch"${a.uid ? '' : ' disabled'}>登入其他帳號</button>`);
+    btns.push(`<button class="btn btn-ghost px" data-act="signout"${a.uid ? '' : ' disabled'}>登出</button>`);
+    btns.push(`<button class="btn btn-ghost px danger" data-act="delete"${a.uid ? '' : ' disabled'}>刪除帳號</button>`);
+    return `<div class="acct-h">帳號${a.mode === 'mock' ? '<span class="mock">模擬後端</span>' : ''}</div>
+      <div class="acct-s">${state}</div>${sync ? `<div class="acct-sync">${sync}</div>` : ''}
+      ${a.anon && a.uid ? '<div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
+      <div class="acct-btns">${btns.join('')}</div>`;
+  }
+
+  // ================= 點小人：顯示買入 =================
+  let guestTip = null;
+  function showGuestInfo(h) {
+    if (guestTip) guestTip.remove();
+    const tip = document.createElement('div');
+    tip.className = 'tag guest-tip';
+    tip.innerHTML = `${h.g.kind === 'whale' ? '<b class="gold">大戶</b>' : '散客'}・買入 <span class="num">${Fmt.num(h.g.buyIn)}</span>`;
+    tip.style.left = ((h.x + 6) * Scene.scale) + 'px';
+    tip.style.top = ((h.y - 14) * Scene.scale) + 'px';
+    $('#mapLayer').appendChild(tip);
+    guestTip = tip;
+    setTimeout(() => { if (guestTip === tip) { tip.remove(); guestTip = null; } }, CONFIG.proto.guestInfoSec * 1000);
+  }
+
+  // ================= 離線收益彈窗 =================
+  function showOffline(r) {
+    const s = st();
+    s.seenHints.includes('offline') || s.seenHints.push('offline');
+    const lines = [];
+    lines.push(`<div><span>共發了</span><span>${Fmt.num(r.hands)} 手牌</span></div>`);
+    if (Game.heatVisible()) lines.push(`<div><span>人氣</span><span>${Math.floor(r.heatFrom)} → ${Math.floor(r.heatTo)}</span></div>`);
+    r.perTable.forEach(p => lines.push(`<div><span>${p.name}${p.avgN < p.min ? '<span class="w">常常湊不齊人</span>' : ''}</span><span class="gold">+${Fmt.num(p.income)}</span></div>`));
+    $('#modal').innerHTML = `
+      <div class="ribbon px">歡迎回來，老闆！</div>
+      <canvas class="modal-pic" id="cashPic" width="60" height="28"></canvas>
+      <div class="away">你離開了 <b class="num">${Fmt.duration(r.awaySec)}</b></div>
+      ${r.capped ? `<div class="note">離線收益最多計算 ${CONFIG.offline.maxHours} 小時</div>` : ''}
+      <div class="big num">${coinIcon()}+${Fmt.num(r.income)}<span class="unit">金幣</span></div>
+      ${r.heatTo < 80 && Game.heatVisible() ? '<div class="note warn">客人變少了……活動系統即將開放</div>' : ''}
+      <div class="brk num px">${lines.join('')}</div>
+      <button class="btn btn-gold px" data-act="collect">收下</button>`;
+    paintIcons($('#modal'));
+    drawCashPic($('#cashPic'));
+    $('#modalScrim').classList.remove('hidden');
+    $('#modal').classList.remove('hidden');
+    closeHint(false);
+  }
+  function hideOffline() {
+    $('#modalScrim').classList.add('hidden');
+    $('#modal').classList.add('hidden');
+    Game.save();
+  }
+  const modalOpen = () => !$('#modal').classList.contains('hidden');
+
+  // ================= 進度衝突：本機與雲端各有一份，讓玩家選 =================
+  // L、R：{coins, tables, fame, when}；rec：建議的那份（'local'／'cloud'）。回傳 Promise<'local'|'cloud'>
+  function showConflict(L, R, rec) {
+    return new Promise(resolve => {
+      const when = t => {
+        if (!t) return '—';
+        const d = new Date(t);
+        return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + Fmt.clock(d.getHours() * 60 + d.getMinutes());
+      };
+      const card = (key, title, x) => `
+        <button class="pick px ${rec === key ? 'rec' : ''}" data-pick="${key}">
+          <div class="pick-t">${title}${rec === key ? '<span class="rec-tag">建議</span>' : ''}</div>
+          <div class="pick-l"><span>金幣</span><b class="num">${Fmt.num(x.coins)}</b></div>
+          <div class="pick-l"><span>桌子</span><b class="num">${x.tables} 張</b></div>
+          <div class="pick-l"><span>名氣</span><b class="num">Lv.${x.fame}</b></div>
+          <div class="pick-l"><span>最後遊玩</span><b class="num">${when(x.when)}</b></div>
+        </button>`;
+      $('#modal').innerHTML = `
+        <div class="ribbon px">找到兩份進度</div>
+        <div class="away">這台裝置和雲端上的進度不一樣，要留哪一份？<br><small>沒選的那份會被蓋掉。</small></div>
+        <div class="picks">${card('local', '這台裝置', L)}${card('cloud', '雲端（帳號）', R)}</div>`;
+      $('#modalScrim').classList.remove('hidden');
+      $('#modal').classList.remove('hidden');
+      closeHint(false);
+      const onClick = e => {
+        const b = e.target.closest('[data-pick]');
+        if (!b) return;
+        $('#modal').removeEventListener('click', onClick);
+        $('#modalScrim').classList.add('hidden');
+        $('#modal').classList.add('hidden');
+        resolve(b.dataset.pick);
+      };
+      $('#modal').addEventListener('click', onClick);
+    });
+  }
+
+  // ================= 詢問彈窗（像素風，取代瀏覽器的 confirm）=================
+  // o：{title, text, err, okText, cancelText, onOk, onCancel}
+  // onOk 會在玩家點按鈕的「當下」同步呼叫：要開 Google 登入彈窗的動作一定要放在這裡直接做，瀏覽器才不會擋
+  function showAsk(o) {
+    $('#modal').innerHTML = `
+      <div class="ribbon px">${o.title}</div>
+      <div class="away">${o.text}</div>
+      ${o.err ? `<div class="note warn">${o.err}</div>` : ''}
+      <div class="ask-btns">
+        <button class="btn btn-gold px" data-ask="ok">${o.okText || '確定'}</button>
+        <button class="btn btn-ghost px" data-ask="cancel">${o.cancelText || '取消'}</button>
+      </div>`;
+    $('#modalScrim').classList.remove('hidden');
+    $('#modal').classList.remove('hidden');
+    closeHint(false);
+    const onClick = e => {
+      const b = e.target.closest('[data-ask]');
+      if (!b) return;
+      $('#modal').removeEventListener('click', onClick);
+      $('#modalScrim').classList.add('hidden');
+      $('#modal').classList.add('hidden');
+      if (b.dataset.ask === 'ok') { if (o.onOk) o.onOk(); } else if (o.onCancel) o.onCancel();
+    };
+    $('#modal').addEventListener('click', onClick);
+  }
+
+  // ================= 綁定提示（有進度後出現一次，可關閉）=================
+  function checkBindPrompt() {
+    const s = st();
+    const card = $('#bindCard');
+    if (!card.classList.contains('hidden')) return;
+    if (s.seenHints.includes('bindPrompt') || hintNow || modalOpen() || sheetKind) return;
+    const a = Sync.status();
+    if (!a.uid || !a.anon || !a.reconciled) return;
+    const A = CONFIG.account;
+    const play = s.playSec || 0;
+    if (!((s.tables.length >= A.bindPromptTables && play >= A.bindPromptMinPlayMin * 60) || play >= A.bindPromptPlayMin * 60)) return;
+    card.classList.remove('hidden');
+  }
+  function closeBindCard(bind) {
+    $('#bindCard').classList.add('hidden');
+    if (!st().seenHints.includes('bindPrompt')) st().seenHints.push('bindPrompt');
+    Game.save();
+    if (bind) Sync.bindGoogle();
+  }
+  function drawCashPic(cv) {
+    const c = cv.getContext('2d'), OUT = Px.OUT;
+    const stack = (x, n, col, hi) => { for (let i = 0; i < n; i++) { const y = 24 - i * 3; c.fillStyle = OUT; c.fillRect(x - 1, y - 1, 14, 5); c.fillStyle = col; c.fillRect(x, y, 12, 3); c.fillStyle = hi; c.fillRect(x, y, 12, 1); c.fillStyle = '#FFF1D6'; c.fillRect(x + 2, y + 1, 2, 1); c.fillRect(x + 8, y + 1, 2, 1); } };
+    stack(4, 5, '#D9483A', '#F08A7A'); stack(18, 7, '#3D7BE0', '#7FB0FF'); stack(32, 4, '#4CAF50', '#8FE08A');
+    const coin = (x, y) => { c.fillStyle = OUT; c.fillRect(x + 1, y, 7, 9); c.fillRect(x, y + 1, 9, 7); c.fillStyle = '#FFC23D'; c.fillRect(x + 1, y + 1, 7, 7); c.fillStyle = '#FFE08A'; c.fillRect(x + 2, y + 2, 2, 3); c.fillStyle = '#D98A1E'; c.fillRect(x + 5, y + 3, 1, 4); };
+    coin(47, 18); coin(50, 10); coin(44, 8);
+  }
+
+  // ================= 新手提示（一次只教一件事）=================
+  const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+  const firstTableWhere = f => Math.max(0, st().tables.findIndex(f));
+  const HINTS = [
+    { id: 'start', when: () => true, text: () => CONFIG.hints.start, target: () => ({ map: Scene.tablePoint(0) }) },
+    { id: 'firstRake', when: () => st().flags.firstRake, text: () => CONFIG.hints.firstRake, target: () => ({ map: Scene.tablePoint(0) }) },
+    { id: 'dealer', when: () => Game.dealerVisible(), text: () => CONFIG.hints.dealer, target: () => ({ el: '[data-row="dealer"]', map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) }) },
+    { id: 'milestone', when: () => st().tables.some(t => t.tableLevel >= 10), text: () => fill(CONFIG.hints.milestone, { lv: 10, next: 25 }), target: () => ({ map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= 10)) }) },
+    { id: 'newTable', when: () => st().tables.length === 1 && (st().coins >= CONFIG.unlocks.newTableHintCoins || st().flags.firstFull), text: () => CONFIG.hints.newTable, target: () => ({ map: Scene.emptyPoint(), scrollEmpty: true }) },
+    { id: 'service', when: () => Game.serviceVisible(), text: () => CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
+    { id: 'heat', when: () => Game.heatVisible(), text: () => CONFIG.hints.heat, target: () => ({ el: '#heatWrap' }) },
+    { id: 'tierUp', when: () => Game.tierUpVisible(), text: () => { const t = CONFIG.tiers[1]; return fill(CONFIG.hints.tierUp, { name: t.name, sb: t.sb, bb: t.bb }); }, target: () => ({ el: '[data-row="blind"]', map: Scene.tablePoint(0) }) },
+    { id: 'fivePlayer', when: () => st().tables.some(t => Game.tierOf(t).minPlayers >= 5), text: () => CONFIG.hints.fivePlayer, target: () => ({ map: Scene.tablePoint(firstTableWhere(t => Game.tierOf(t).minPlayers >= 5)) }) },
+    { id: 'timeSlots', when: () => Game.timeSlotsUnlocked(), text: () => CONFIG.hints.timeSlots, target: () => ({ el: '#clockBox' }) },
+  ];
+  let hintNow = null, hintWaitUntil = 0;
+  function checkHints() {
+    if (hintNow || modalOpen() || performance.now() < hintWaitUntil || !$('#bindCard').classList.contains('hidden')) return;
+    const s = st();
+    const h = HINTS.find(x => !s.seenHints.includes(x.id) && x.when());
+    if (!h) return;
+    // 面板打開時，只出「指向面板裡按鈕」的提示；指向地圖的等面板關掉再出
+    if (sheetKind) {
+      const sel = h.target().el;
+      if (!sel || !$('#sheet').querySelector(sel)) return;
+    }
+    hintNow = h;
+    const el = $('#hint');
+    el.querySelector('.hint-text').textContent = h.text();
+    el.classList.remove('hidden');
+    const tg = h.target();
+    if (tg.scrollEmpty) Scene.scrollToEmptySlot();
+    placeHint();
+  }
+  function placeHint() {
+    if (!hintNow) return;
+    const el = $('#hint');
+    const app = $('#app').getBoundingClientRect();
+    const tg = hintNow.target();
+    const bw = Math.min(300, app.width - 24);
+    el.style.width = bw + 'px';
+    const h = el.offsetHeight;
+    let px, py, below;
+    const target = tg.el && document.querySelector(tg.el);
+    if (target && target.offsetParent !== null && !target.closest('.hidden')) {
+      const r = target.getBoundingClientRect();
+      px = r.left + r.width / 2;
+      below = r.top + r.height / 2 < app.top + app.height / 2;
+      py = below ? r.bottom : r.top;
+    } else if (tg.map) {
+      // 優先把泡泡放在目標「上方」（桌子上面是牆，蓋住也不擋東西）；
+      // 上方放不下才放下方、指著桌子下緣。這樣不會蓋到下面的「開新桌」按鈕和下一桌標籤。
+      const mapTop = $('#map').getBoundingClientRect().top;
+      const top = Scene.toScreen(tg.map.x, tg.map.y);
+      if (top.y - h - 12 >= mapTop - 8 || tg.map.y2 == null) {
+        below = false; px = top.x; py = top.y;
+      } else {
+        const p = Scene.toScreen(tg.map.x, tg.map.y2);
+        below = true; px = p.x; py = p.y;
+      }
+      py = Math.max(app.top + 20, Math.min(app.top + app.height - 20, py));
+    } else {
+      px = app.left + app.width / 2; py = app.top + app.height / 2; below = false;
+    }
+    px -= app.left; py -= app.top;
+    const left = Math.max(12, Math.min(app.width - bw - 12, px - bw / 2));
+    el.style.left = left + 'px';
+    el.style.top = (below ? py + 12 : py - h - 12) + 'px';
+    el.classList.toggle('below', below);
+    const arrow = el.querySelector('.hint-arrow');
+    arrow.style.left = Math.max(12, Math.min(bw - 24, px - left - 6)) + 'px';
+  }
+  function closeHint(markSeen) {
+    if (!hintNow) return;
+    if (markSeen !== false) {
+      st().seenHints.push(hintNow.id);
+      Game.save();
+    }
+    hintNow = null;
+    $('#hint').classList.add('hidden');
+    hintWaitUntil = performance.now() + CONFIG.proto.hintGapSec * 1000;
+  }
+
+  // ================= 小提示訊息 =================
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 1800);
+  }
+
+  // ================= 初始化 =================
+  function init() {
+    paintIcons(document);
+    $('#sheet').addEventListener('click', onSheetClick);
+    // 面板剛打開 400ms 內不理遮罩的點擊（擋掉觸控補發的 click，不然面板一開就被關掉）
+    $('#scrim').addEventListener('click', () => { if (performance.now() - sheetOpenedAt > 400) closeSheet(); });
+    $('#modal').addEventListener('click', e => { if (e.target.closest('[data-act="collect"]')) hideOffline(); });
+    $('#hint').addEventListener('click', () => closeHint(true));
+    $('#bindCard').addEventListener('click', e => { const b = e.target.closest('[data-bind]'); if (b) closeBindCard(b.dataset.bind === 'yes'); });
+    document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
+      const n = tab.dataset.tab;
+      if (n === 'tables') closeSheet();
+      else if (sheetKind === n) closeSheet();
+      else { if (sheetKind) closeSheet(); openSheet(n); }
+    }));
+  }
+
+  // 每幀更新
+  let slowAcc = 0;
+  function frame(dtMs) {
+    updateHud();
+    if (hintNow) placeHint();
+    slowAcc += dtMs;
+    if (slowAcc >= 200) {
+      slowAcc = 0;
+      if (sheetKind) renderSheet();
+      checkHints();
+      checkBindPrompt();
+    }
+  }
+
+  return {
+    init, frame, openTable: i => openSheet('table', i), closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
+    refreshSheet: () => { if (sheetKind) renderSheet(true); },
+    get sheetOpen() { return !!sheetKind; },
+  };
+})();
