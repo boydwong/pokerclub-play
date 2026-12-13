@@ -33,7 +33,7 @@ const Sync = (() => {
       Scene.render();
       if (r.income > 0) UI.showOffline(r);
     } else {
-      Sim.fastForward(awaySec);
+      Sim.fastForward(awaySec, true);
     }
   }
   // 用伺服器時間結算離開的時間
@@ -59,6 +59,8 @@ const Sync = (() => {
     return {
       coins: d.coins || 0, tables: d.tables ? d.tables.length : 0,
       fame: Game.fameLevel(d.totalHands || 0), life: d.lifetimeEarned || 0, when: when || 0,
+      // P4：顯示名氣段位名稱（美術規範 11-1：一律顯示段位名）
+      tier: Game.p4On() ? CONFIG_P4.fameTiers[Math.max(1, Math.min(CONFIG_P4.fameTiers.length, Number.isInteger(d.fameTierLv) ? d.fameTierLv : Game.qualifiedTier(d.tables ? d.tables.length : 0, d.totalHands || 0))) - 1].name : null,
     };
   }
 
@@ -189,6 +191,8 @@ const Sync = (() => {
   function start(loadedRev) {
     if (started) return;
     started = true;
+    // 開機時頁面就已經在背景（例如背景分頁重新整理）：從現在開始算「背景多久」，切回前景才會正確判斷要不要重新比對雲端
+    if (document.hidden) { hiddenAt = Date.now(); hiddenPerf = performance.now(); }
     // 開機時 main.js 已經存過一次（rev +1）。這一次不算新進度：上次送出後沒動過，就還是「沒新進度」
     const s = st();
     if (loadedRev != null && s.saveId && s.sentRev === loadedRev) s.sentRev = s.rev;

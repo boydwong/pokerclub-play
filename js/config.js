@@ -125,6 +125,7 @@ const CONFIG = {
     dealerAtTableLevel: 5,    // 牌桌等級到 5 出現荷官升級
     serviceAtTables: 2,       // 擁有第 2 張桌出現桌邊服務
     heatBarAtTables: 3,       // 擁有第 3 張桌出現人氣條
+    casinoAtTables: 6,        // 俱樂部分頁「娛樂桌區」寫的開放條件：擁有 6 張撲克桌（老闆要求顯示條件與進度）
     eventsTeaserAtTables: 3,  // 擁有第 3 張桌出現「活動（即將開放）」
     newTableHintCoins: 1500,  // 金幣到這個數（或第一次客滿）提示開新桌
   },
@@ -185,4 +186,274 @@ CONFIG.account = {
   mockLatencyMs: [50, 150],   // 每次雲端動作的假延遲（毫秒，隨機）
   mockCloudKey: 'pokerclub_mock_cloud',     // 假雲端資料
   mockSessionKey: 'pokerclub_mock_session', // 假的「這台裝置目前登入誰」
+};
+
+// 撲克俱樂部｜P4 留存四項數值（企劃 Strange，2026-12-12，對應 docs/企劃.md 第 13～20 節）
+// M ＝ 目前每分鐘收入（最近 5 分鐘平均，最少 baseM）。事件的花費與獎勵都用 M 的倍數。
+const CONFIG_P4 = {
+  enabled: true,                 // 總開關；false 時回到第 1～12 節的原始規格
+
+  // ===== 共用 =====
+  M: {
+    windowMin: 5,                // 用最近 5 分鐘平均
+    baseM: 100,                  // 最低 100 金幣/分
+  },
+
+  // ===== 名氣段位 =====
+  fameTiers: [
+    { lv: 1, name: '巷口小牌室',       needTables: 0, needHands: 0,      unlocks: [] },
+    { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
+    { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['eventsTeaser'] },       // 活動（即將開放）
+    { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
+    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign'] }, // 娛樂桌區、開分店（即將開放）
+  ],
+  fameTierUp: {
+    heatBonus: 10,               // 升段人氣 +10
+    bannerSec: 2,                // 橫幅顯示秒數
+  },
+
+  // ===== 隨機事件卡 =====
+  events: {
+    unlockFameLv: 2,
+    firstCardId: 18,             // 解鎖後第一張固定是「感謝卡」
+    firstCardDelaySec: 30,
+    intervalMinSec: 480,         // 下一張隨機等 8～15 分鐘（畫面開著才計時）
+    intervalMaxSec: 900,
+    maxPending: 1,               // 同時最多 1 張
+    autoResolveSec: 300,         // 畫面開著累計 5 分鐘沒點開 → 套用預設選項
+    noRepeatLast: 5,             // 最近 5 張不重複
+    offline: {
+      minAwaySec: 1800,          // 離開超過 30 分鐘
+      maxCards: 1,               // 回來最多給 1 張
+      onlySafe: true,            // 只抽離線安全卡
+    },
+    // 人氣條出現前，人氣增減改成暫時來客 buff
+    preHeatBarBuffMin: 20,
+    belowFloorRecover: true,     // 人氣被扣到保底以下時，以同樣半衰期回升到保底
+    resultFlipSec: 1.5,
+    // effects 用法：{ t:'coins', m:-2 }、{ t:'heat', v:5 }、{ t:'buff', kind:'stay', mult:1.2, min:30, scope:'all'|'table' }
+    // { t:'noRake', hands:2 }、{ t:'leave', n:1 }、{ t:'spawn', guest:'techie', n:1, to:'table'|'queue'|'bestOpen'|'highest', patienceSec:300 }
+    // { t:'sight', guest:'target', n:3 }、{ t:'pauseTable', min:10 }、{ t:'guestWeight', guest:'student', mult:3, min:60 }（某類客人出現權重暫時加倍）
+    // chance：這個效果發生的機率（沒寫＝一定發生）；else：沒發生時的效果
+    // isDefault：沒處理時自動套用的選項
+    cards: [
+      { id: 1, title: '大戶上門', weight: 10, cooldownH: 6, safe: false, cond: { anyTableFull: true },
+        text: '一位手戴名錶的客人想坐 {table}，可是那桌滿了。',
+        options: [
+          { label: '請一位散客換位讓座', effects: [ { t:'leave', n:1 }, { t:'spawn', guest:'techie', n:1, to:'table' }, { t:'heat', v:-3, chance:0.3 } ] },
+          { label: '請他稍等', isDefault: true, effects: [ { t:'spawn', guest:'techie', n:1, to:'queue', patienceSec:300, chance:0.6 } ] },
+          { label: '請他到吧台喝一杯等位', effects: [ { t:'coins', m:-2 }, { t:'spawn', guest:'techie', n:1, to:'queue', patienceSec:600 }, { t:'heat', v:2 } ] },
+        ] },
+      { id: 2, title: '新手爆冷', weight: 10, cooldownH: 4, safe: true, cond: { anyTablePlaying: true },
+        text: '{guest} 用最爛的起手牌贏了大底池，全桌都在起鬨！',
+        options: [
+          { label: '送他一杯飲料', effects: [ { t:'coins', m:-1 }, { t:'sight', guest:'target', n:3 }, { t:'heat', v:3 } ] },
+          { label: '拍手恭喜', isDefault: true, effects: [ { t:'heat', v:1 } ] },
+        ] },
+      { id: 3, title: '荷官發錯牌', weight: 10, cooldownH: 6, safe: false, cond: { anyTablePlaying: true },
+        text: '{table} 的荷官多發了一張牌，客人在抗議。',
+        options: [
+          { label: '這手作廢重發', effects: [ { t:'noRake', hands:2 }, { t:'heat', v:2 } ] },
+          { label: '照規則處理', isDefault: true, effects: [ { t:'leave', n:2 }, { t:'heat', v:-4 } ] },
+        ] },
+      { id: 4, title: '冷氣壞了', weight: 8, cooldownH: 24, safe: false, cond: { minTables: 2 },
+        text: '冷氣突然不冷了，客人開始流汗。',
+        options: [
+          { label: '馬上叫師傅', effects: [ { t:'coins', m:-8 } ] },
+          { label: '打開窗戶通風', effects: [ { t:'buff', kind:'arrival', mult:0.9, min:30, scope:'all' } ] },
+          { label: '撐一下', isDefault: true, effects: [ { t:'buff', kind:'stay', mult:0.7, min:30, scope:'all' } ] },
+        ] },
+      { id: 5, title: '商圈有活動', weight: 10, cooldownH: 8, safe: true, cond: { minFameLv: 2 },
+        text: '附近商圈今天辦市集，路上人很多。',
+        options: [
+          { label: '派人去發傳單', effects: [ { t:'coins', m:-5 }, { t:'heat', v:12 } ] },
+          { label: '不用了', isDefault: true, effects: [] },
+        ] },
+      { id: 6, title: '常客生日', weight: 8, cooldownH: 24, safe: true, cond: { collectedAny: ['teacher', 'driver'] },
+        text: '今天是 {guest} 的生日，他一早就來了。',
+        options: [
+          { label: '送小蛋糕', effects: [ { t:'coins', m:-2 }, { t:'sight', guest:'target', n:5 }, { t:'heat', v:5 } ] },
+          { label: '口頭祝賀', isDefault: true, effects: [ { t:'heat', v:1 } ] },
+        ] },
+      { id: 7, title: '直播主想拍店', weight: 8, cooldownH: 12, safe: false, cond: { minFameLv: 3 },
+        text: '直播主小葵想在店裡拍一段介紹影片。',
+        options: [
+          { label: '答應，只拍環境不拍客人臉', effects: [ { t:'heat', v:15 }, { t:'buff', kind:'stay', mult:0.8, min:20, scope:'all', chance:0.2 } ] },
+          { label: '婉拒', isDefault: true, effects: [] },
+        ] },
+      { id: 8, title: '點心時間', weight: 10, cooldownH: 6, safe: true, cond: { anyTablePlaying: true },
+        text: '客人說肚子餓了。',
+        options: [
+          { label: '請全場吃點心', effects: [ { t:'coins', m:-3 }, { t:'buff', kind:'stay', mult:1.2, min:30, scope:'all' } ] },
+          { label: '不用', isDefault: true, effects: [] },
+        ] },
+      { id: 9, title: '新荷官來應徵', weight: 6, cooldownH: 24, safe: true, cond: { minFameLv: 2 },
+        text: '一位手很快的年輕荷官想來試做。',
+        options: [
+          { label: '讓他試做一小時', effects: [ { t:'coins', m:-6 }, { t:'buff', kind:'handTime', mult:0.85, min:60, scope:'table', pick:'highestTier' } ] },
+          { label: '目前不缺人', isDefault: true, effects: [] },
+        ] },
+      { id: 10, title: '椅子不舒服', weight: 8, cooldownH: 12, safe: false, cond: { tablePlayingServiceBelow: 3 },
+        text: '{table} 的客人抱怨椅子坐久了腰痛。',
+        options: [
+          { label: '先換新椅墊', effects: [ { t:'coins', m:-4 }, { t:'buff', kind:'stay', mult:1.15, min:120, scope:'table' } ] },
+          { label: '先不換', isDefault: true, effects: [ { t:'buff', kind:'stay', mult:0.9, min:60, scope:'table' } ] },
+        ] },
+      { id: 11, title: '牌友群組', weight: 12, cooldownH: 6, safe: true, cond: { heatBarShown: true, heatBelow: 75 },
+        text: '店裡好像冷清了點，要不要在牌友群組問問大家？',
+        options: [
+          { label: '發訊息邀大家來', effects: [ { t:'heat', v:8 } ] },
+          { label: '不用', isDefault: true, effects: [] },
+        ] },
+      { id: 12, title: '老 K 的教學夜', weight: 6, cooldownH: 24, safe: true, cond: { collected: 'pro' },
+        text: '老 K 想借場地，晚上教新手打牌。',
+        options: [
+          { label: '借他', effects: [ { t:'coins', m:-4 }, { t:'buff', kind:'arrival', mult:1.3, min:60, scope:'all' }, { t:'guestWeight', guest:'student', mult:3, min:60 } ] },
+          { label: '這次不行', isDefault: true, effects: [] },
+        ] },
+      { id: 13, title: '兩位客人吵起來', weight: 8, cooldownH: 8, safe: false, cond: { tableSeatedAtLeast: 6 },
+        text: '{table} 有兩位客人為了一手牌吵起來。',
+        options: [
+          { label: '請場務勸開，各送一杯飲料', effects: [ { t:'coins', m:-2 } ] },
+          { label: '請先拍桌的那位先離開', effects: [ { t:'leave', n:1 }, { t:'heat', v:-2 } ] },
+          { label: '不管它', isDefault: true, effects: [ { t:'leave', n:2, chance:0.5, alsoHeat:-5 } ] },
+        ] },
+      { id: 14, title: '觀光團路過', weight: 8, cooldownH: 8, safe: true, cond: { minFameLv: 3 },
+        text: '一群外地觀光客在門口張望，想體驗一下。',
+        options: [
+          { label: '熱情招待', effects: [ { t:'coins', m:-3 }, { t:'spawn', guest:'tourist', n:3, to:'bestOpen' } ] },
+          { label: '婉拒', isDefault: true, effects: [] },
+        ] },
+      { id: 15, title: '陳董派人訂位', weight: 6, cooldownH: 24, safe: true, cond: { minFameLv: 4, minTierOwned: 3 },
+        text: '陳董的助理打電話來，問今晚能不能留個位子。',
+        options: [
+          { label: '保留一個位子', effects: [ { t:'spawn', guest:'tycoon', n:1, to:'highest', delaySecMax:600, patienceSec:1800 } ] },
+          { label: '抱歉，今晚客滿', isDefault: true, effects: [] },
+        ] },
+      { id: 16, title: '下雨天', weight: 8, cooldownH: 12, safe: false, cond: {},
+        text: '外面下起大雨。',
+        options: [
+          { label: '門口放傘架、送熱茶', effects: [ { t:'coins', m:-2 } ] },
+          { label: '不處理', isDefault: true, effects: [ { t:'buff', kind:'arrival', mult:0.8, min:40, scope:'all' } ] },
+        ] },
+      { id: 17, title: '客人想辦小比賽', weight: 8, cooldownH: 12, safe: true, cond: { minFameLv: 3 },
+        text: '幾位常客想今晚辦個小比賽，報名費交給店裡。',
+        options: [
+          { label: '好啊', effects: [ { t:'pauseTable', min:10, pick:'lowestTier' }, { t:'coins', m:6 }, { t:'heat', v:5 } ] },
+          { label: '今天不方便', isDefault: true, effects: [] },
+        ] },
+      { id: 18, title: '感謝卡', weight: 6, cooldownH: 12, safe: true, cond: {},
+        text: '有位客人在櫃台留了一張卡片：「謝謝你們，這裡很舒服。」',
+        options: [
+          { label: '貼在牆上', isDefault: true, effects: [ { t:'heat', v:4 } ] },
+          { label: '收進抽屜', effects: [ { t:'coins', m:3 } ] },
+        ] },
+    ],
+  },
+
+  // ===== 客人圖鑑 =====
+  guests: {
+    collectNeed: { common: 5, uncommon: 3, rare: 2 }, // 見過幾次算收錄
+    reward: {
+      perCollectM: 10,           // 每收錄一位，一次性 +10M
+      perCollectRake: 0.002,     // 每收錄一位，永久抽水 +0.2%
+      set6Rake: 0.01,            // 收錄 6 位，再 +1%（頭銜「熟面孔」）
+      set12Rake: 0.02,           // 全收錄，再 +2%（頭銜「閱人無數」）
+    },
+    // P4 開啟後，大戶由類型決定（whale:true），不再用 CONFIG.guest.whale.chance
+    // 時段偏好 slotMult 用時段名稱；時段機制沒解鎖前不套用
+    types: [
+      { id:'clerk',    name:'上班族小陳',     rarity:'common',   fameLv:1, weight:20, slotMult:{ '晚間':2 },
+        mods:{} },
+      { id:'student',  name:'大學生阿哲',     rarity:'common',   fameLv:1, weight:18, slotMult:{ '深夜':1.5 },
+        mods:{ buyIn:0.6, bigPotChance:1.5 } },
+      { id:'teacher',  name:'退休老師林伯',   rarity:'common',   fameLv:1, weight:15, slotMult:{ '午後':2, '早上':2 },
+        mods:{ patience:1.5 } },
+      { id:'driver',   name:'計程車司機阿明', rarity:'common',   fameLv:1, weight:15, slotMult:{ '凌晨':2 },
+        mods:{ stay:1.2 } },
+      { id:'owl',      name:'夜貓設計師 Momo', rarity:'common',  fameLv:2, weight:8,  slotMult:{ '深夜':3, '_other':0.3 },
+        mods:{ stay:1.3 } },
+      { id:'mom',      name:'家管美玲',       rarity:'common',   fameLv:2, weight:10, slotMult:{ '午後':2 },
+        mods:{ stay:0.7, patience:1.3 } },
+      { id:'prof',     name:'數學教授',       rarity:'uncommon', fameLv:2, weight:5,  slotMult:{},
+        mods:{ stay:1.5, potBonus:-0.05 } },
+      { id:'streamer', name:'直播主小葵',     rarity:'uncommon', fameLv:3, weight:3,  slotMult:{ '晚間':2 },
+        mods:{ heatOnArrive:2 } },
+      { id:'pro',      name:'退役牌手老 K',   rarity:'uncommon', fameLv:3, weight:3,  slotMult:{ '深夜':1.5 },
+        mods:{ tableStayTick:0.9 } },   // 他在桌上時，同桌其他人停留倒數 ×0.9 速度
+      { id:'tourist',  name:'外地觀光客',     rarity:'uncommon', fameLv:3, weight:4,  slotMult:{ '午後':1.5 },
+        mods:{ buyIn:2, stay:0.6, potBonus:0.10 } },
+      { id:'techie',   name:'科技新貴',       rarity:'rare',     fameLv:1, weight:4,  slotMult:{ '深夜':1.5 },
+        whale:true, mods:{ potBonus:0.30, stay:1.5 } },
+      { id:'tycoon',   name:'神秘大亨陳董',   rarity:'rare',     fameLv:4, weight:1,  slotMult:{ '深夜':2 },
+        whale:true, minTier:3, mods:{ potBonus:0.60, stay:2, bigPotChance:2 } },
+    ],
+  },
+
+  // ===== 大底池高潮 =====
+  bigPot: {
+    chance: 0.01,                // 每手 1%
+    perWhaleAdd: 0.01,           // 同桌每位大戶 +1%
+    rakeMult: 6,                 // 這手抽水 ×6（封頂一起 ×6）
+    animSec: 2.5,
+    royalChance: 0.0005,         // 皇家同花順 0.05%（先判斷）
+    royalRakeMult: 30,
+    royalAnimSec: 4,
+    guaranteedAtHand: 40,        // 全遊戲第 40 手保證一次大底池
+    countOffline: false,         // 離線不算
+  },
+
+  // ===== 提示文字（新增／取代）=====
+  hints: {
+    bigPot:        '大底池！這手抽水 ×6。大戶在桌上時更容易出現。',
+    fameUp:        '名氣提升！現在是「{name}」。',
+    eventsUnlock:  '店裡開始有些狀況要你決定了，點右上角的信封看看。',
+    codexUnlock:   '{guest} 已經來第 {n} 次了，他成了你的常客！打開圖鑑看看。',
+    heatOnly:      '開幕熱潮過了，熱度會慢慢下降。',                                   // 取代 CONFIG.hints.heat
+    eventsTeaser:  '名氣傳開了！之後可以辦活動把客人找回來——活動系統即將開放。',
+    tournamentTeaser: '業界都知道你的店了，錦標賽區即將開放！',
+    lateTeaser:    '你的俱樂部成了全國聯賽指定場地！娛樂桌區與分店即將開放。',
+    autoResolved:  '你沒空處理，店員照平常方式處理了。',
+    hintQueueGapSec: 5,          // 兩個提示撞在一起時，間隔 5 秒再出下一個
+  },
+};
+
+// ===== P4 實作需要、但企劃沒有規定的數字與文字（Stark 自訂，可以調）=====
+CONFIG_P4.proto = {
+  mMinCoverSec: 60,           // 收入紀錄少於 60 秒（剛開機、剛從離線回來）時，M 先用上次記下的 M
+  celebrateAutoCloseSec: 12,  // 升段慶祝畫面沒按「太好了！」也會在 12 秒後自己關掉（不會一直擋住畫面）
+  noticeSec: 3,               // 畫面下方小字（收錄、店員代為處理）顯示幾秒
+  queueShowMax: 3,            // 門口紅繩最多畫幾位等位客人
+  bestOpenPatienceSec: 300,   // 事件叫來的客人沒有空位時，在門口等位的耐心（秒）
+  buffIconsMax: 3,            // 地圖左上最多顯示幾個「全店」暫時效果
+  debugHands: [150, 1000, 25000], // 除錯面板「加手數」按鈕
+  // 升段慶祝的那句白話（第 1 段不會用到）
+  tierLines: ['', '附近的牌友開始聽說你的店了', '名氣傳開了，附近的人都在聊你的店', '業界都知道你的店了，大場面要來了', '全國的牌友都想來你的店朝聖'],
+};
+
+// 事件卡的類別小標（卡片左上）
+CONFIG_P4.cardKinds = {
+  1: '客人狀況', 2: '客人狀況', 3: '店裡狀況', 4: '店裡狀況', 5: '好消息', 6: '客人狀況', 7: '好消息', 8: '客人狀況', 9: '好消息',
+  10: '客人狀況', 11: '好消息', 12: '好消息', 13: '客人狀況', 14: '好消息', 15: '好消息', 16: '店裡狀況', 17: '好消息', 18: '好消息',
+};
+// 選完後卡片翻面顯示的結果（企劃 15-4）。鍵＝「卡號-選項（從 0 算）」；有機率的選項：-ok 發生、-no 沒發生
+CONFIG_P4.resultText = {
+  '1-0': '散客讓了座，大戶馬上坐下。', '1-1-ok': '他願意等，先在門口排隊。', '1-1-no': '他看了看手錶，先走了。', '1-2': '他在吧台喝一杯，願意多等一下。',
+  '2-0': '{guest}很開心，說下次還要來。', '2-1': '全桌一起鼓掌。',
+  '3-0': '這手重發，客人都很滿意。', '3-1': '兩位客人氣呼呼地走了。',
+  '4-0': '師傅修好了，冷氣又涼了。', '4-1': '涼快一點了，但路過的人變少了。', '4-2': '客人熱得坐不住，比較早走。',
+  '5-0': '傳單發出去了，路上的人都往店裡看。', '5-1': '今天就照平常營業。',
+  '6-0': '{guest}吹熄蠟燭，笑得很開心。', '6-1': '{guest}說了聲謝謝。',
+  '7-0': '影片拍好了，很多人看到你的店！', '7-1': '小葵說下次再來。',
+  '8-0': '點心送上桌，客人吃飽繼續打。', '8-1': '客人自己去買了點東西。',
+  '9-0': '新荷官手很快，這桌發牌變快了。', '9-1': '他留下電話就走了。',
+  '10-0': '換了新椅墊，客人坐得更久。', '10-1': '客人揉著腰，打一陣子就想走。',
+  '11-0': '群組裡好幾個人說今晚會來！', '11-1': '今天就照平常營業。',
+  '12-0': '教學夜開始了，來了好多新面孔。', '12-1': '老 K 說沒關係，下次再約。',
+  '13-0': '兩位客人喝了飲料，握手和好。', '13-1': '拍桌的那位先離開了。', '13-2-ok': '兩位客人越吵越兇，一起走了。', '13-2-no': '吵了幾句，兩人自己和好了。',
+  '14-0': '觀光客開心地走進來找位子。', '14-1': '觀光客往下一站走了。',
+  '15-0': '位子留好了，陳董晚點會到。', '15-1': '助理說下次再約。',
+  '16-0': '客人進門有熱茶，大家都很高興。', '16-1': '下雨天，來的人變少了。',
+  '17-0': '小比賽開打，報名費交進櫃台。', '17-1': '常客們說改天再辦。',
+  '18-0': '卡片貼在牆上，大家都看得到。', '18-1': '卡片收好了，櫃台多了一筆小收入。',
 };

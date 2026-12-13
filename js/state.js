@@ -21,15 +21,23 @@ const DeviceClock = {
 const Game = (() => {
   let S = null; // 目前的存檔狀態
 
-  // ---- 倍率加成掛勾：P4 的事件卡可以往這裡丟「暫時效果」 ----
-  // 每個效果：{ id, until(俱樂部秒數), arrivalMult, rakeMult, stayMult }，沒寫的視為 1
+  // P4 留存四項（名氣段位、事件卡、圖鑑、大底池）總開關：CONFIG_P4.enabled
+  const p4On = () => typeof CONFIG_P4 !== 'undefined' && !!CONFIG_P4.enabled;
+
+  // ---- 暫時效果（P4 事件卡的 buff）----
+  // 每個效果：{ id, until(俱樂部秒數，含離線時間＝現實時間), table(第幾張桌，從 0 算；null＝全店),
+  //            arrivalMult 來客、rakeMult 抽水、stayMult 停留、patienceMult 耐心、handTimeMult 發牌時間、guestWeight{客人id:倍率} }
+  // 沒寫的倍率視為 1。離線計算不套用（企劃 P4 實作備註）。
+  const MOD_KEYS = ['arrivalMult', 'rakeMult', 'stayMult', 'patienceMult', 'handTimeMult'];
   function activeMods() {
     if (!S.mods) S.mods = [];
-    S.mods = S.mods.filter(m => m.until == null || m.until > S.clubAgeSec);
+    if (S.mods.some(m => m.until != null && m.until <= S.clubAgeSec)) S.mods = S.mods.filter(m => m.until == null || m.until > S.clubAgeSec);
     return S.mods;
   }
-  function modMult(key) {
-    return activeMods().reduce((m, x) => m * (x[key] == null ? 1 : x[key]), 1);
+  // t：只算全店的效果＋這張桌的效果；不給 t：只算全店的
+  function modMult(key, t) {
+    const ti = t ? S.tables.indexOf(t) : -2;
+    return activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
   }
 
   // ---- 新存檔 ----
@@ -47,9 +55,16 @@ const Game = (() => {
       hands: 0,               // 這桌累計手數
       dealerName: names[idx % names.length],
       dealerSeed: 3 + idx * 4,
+      noRake: 0,              // P4 事件：接下來幾手不抽水
+      pausedUntil: 0,         // P4 事件：暫停發牌到俱樂部第幾秒（客人不會因此流失）
     };
   }
 
+  function newEvents() {
+    // pending：目前的事件卡（同時最多 1 張）；nextAt：畫面開著累計到第幾秒出下一張（null＝還沒排）
+    // recent：最近抽過的卡號（新的在前）；cooldown：{卡號: 俱樂部秒數，在這之前不再出現}
+    return { pending: null, nextAt: null, recent: [], cooldown: {}, firstDone: false };
+  }
   function newState() {
     const now = DeviceClock.now();
     return {
@@ -84,6 +99,16 @@ const Game = (() => {
       roots: [],              // 這條進度線從雲端接過來的版本代號（換裝置接續時記下）
       simServerTime: null,    // 模擬已經跑到的「伺服器時間」（毫秒）；離線收益＝伺服器現在 − 這個
       playSec: 0,             // 實際在畫面前玩了幾秒（綁定提示用）
+      // ---- P4 留存四項 ----
+      fameTierLv: 1,          // 名氣段位 1～5（巷口小牌室 → 全國聯賽指定場地）
+      events: newEvents(),    // 隨機事件卡
+      codex: {},              // 客人圖鑑：{ 客人id: { seen 見過次數, got 已收錄, isNew 還沒在圖鑑裡看過, tc[] 每張桌坐過幾次 } }
+      bigPotCount: 0,         // 大底池次數
+      royalCount: 0,          // 皇家同花順次數
+      bestHandRake: 0,        // 單手最高抽水
+      waitlist: [],           // 事件叫來、在門口等位的客人：{ typeId, table, notBefore, until }（俱樂部秒數）
+      onSec: 0,               // 畫面開著的累計秒數（事件卡計時只在畫面開著時跑）
+      lastM: 0,               // 上次算出的 M（每分鐘收入），剛開機時先用它
     };
   }
 
@@ -91,8 +116,8 @@ const Game = (() => {
   const tierOf = t => CONFIG.tiers[t.tierId - 1];
   const nextTierOf = t => CONFIG.tiers[t.tierId] || null;
 
-  // 發牌秒數 = 12 × 0.92^荷官等級
-  const handSec = t => CONFIG.time.baseHandSec * Math.pow(CONFIG.upgrades.dealer.handTimeMult, t.dealerLv);
+  // 發牌秒數 = 12 × 0.92^荷官等級（× P4 事件的發牌時間效果）
+  const handSec = t => CONFIG.time.baseHandSec * Math.pow(CONFIG.upgrades.dealer.handTimeMult, t.dealerLv) * modMult('handTimeMult', t);
 
   // 牌桌等級倍率 = (1 + 0.1 ×(等級−1)) × 2^(已達里程碑數)
   function levelMult(lv) {
@@ -108,13 +133,24 @@ const Game = (() => {
   const stayBonus = t => 1 + CONFIG.upgrades.service.stayBonus * t.serviceLv;
   const patienceBonus = t => 1 + CONFIG.upgrades.service.patienceBonus * t.serviceLv;
 
-  // 每手抽水（n 在座人數，whales 在座大戶數）
-  function rakeFor(t, n, whales) {
+  // 每手抽水（n 在座人數，whales 在座大戶數；potAdd：P4 依客人種類加總的底池加成，有給就用它取代 whales × 30%）
+  function rakeFor(t, n, whales, potAdd) {
     const tier = tierOf(t), c = CONFIG.table;
-    const pot = tier.bb * c.potPerPlayerBB * n * (1 + CONFIG.guest.whale.potBonus * (whales || 0));
+    const add = potAdd != null ? potAdd : CONFIG.guest.whale.potBonus * (whales || 0);
+    const pot = tier.bb * c.potPerPlayerBB * n * Math.max(0, 1 + add);
     const base = Math.min(pot * c.rakeRate, tier.bb * c.rakeCapBB);
-    return base * levelMult(t.tableLevel) * modMult('rakeMult');
+    return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult();
   }
+  // ---- P4 客人圖鑑 ----
+  const codexGotCount = () => p4On() ? Object.keys(S.codex || {}).filter(k => S.codex[k] && S.codex[k].got).length : 0;
+  // 圖鑑的永久抽水加成：每收錄 1 位 +0.2%；收錄 6 位再 +1%；全收錄再 +2%
+  function codexRakeBonus(n) {
+    if (!p4On()) return 0;
+    const R = CONFIG_P4.guests.reward, total = CONFIG_P4.guests.types.length;
+    if (n == null) n = codexGotCount();
+    return n * R.perCollectRake + (n >= 6 ? R.set6Rake : 0) + (n >= total ? R.set12Rake : 0);
+  }
+  const codexRakeMult = () => 1 + codexRakeBonus();
 
   // 名氣等級 = floor(√(累計手數 ÷ 200))，最高 20
   function fameLevel(hands) {
@@ -140,13 +176,15 @@ const Game = (() => {
 
   // 每桌來客率（人/分）
   function arrivalPerMin(t) {
-    return tierOf(t).arrivalPerMin * heatMult() * fameMult() * slotMult() * openingMult() * modMult('arrivalMult');
+    return tierOf(t).arrivalPerMin * heatMult() * fameMult() * slotMult() * openingMult() * modMult('arrivalMult', t);
   }
 
   // 人氣自然下降（dtSec 秒）
+  // P4：被事件扣到保底以下時，用同樣的半衰期慢慢回升到保底（企劃 15-6）
   function decayHeat(dtSec) {
     const h = CONFIG.heat;
-    if (!heatDecays() || S.heat <= h.floor) return;
+    if (!heatDecays() || S.heat === h.floor) return;
+    if (S.heat < h.floor && !(p4On() && CONFIG_P4.events.belowFloorRecover)) return;
     S.heat = h.floor + (S.heat - h.floor) * Math.pow(0.5, dtSec / 60 / h.halfLifeMin);
   }
   // 預留給活動系統：增加人氣
@@ -195,7 +233,8 @@ const Game = (() => {
   const serviceVisible = () => S.tables.length >= CONFIG.unlocks.serviceAtTables;
   const tierUpVisible = () => S.lifetimeEarned >= CONFIG.tiers[1].unlockLifetime || S.tables.some(t => t.tierId > 1);
   const heatVisible = () => S.tables.length >= CONFIG.unlocks.heatBarAtTables;
-  const eventsTeaser = () => S.tables.length >= CONFIG.unlocks.eventsTeaserAtTables;
+  // 「活動（即將開放）」：P4 開啟時改成名氣段位 3（企劃第 18 節）
+  const eventsTeaser = () => p4On() ? S.fameTierLv >= 3 : S.tables.length >= CONFIG.unlocks.eventsTeaserAtTables;
 
   // ---- 收錢 ----
   function earn(amount) {
@@ -301,6 +340,14 @@ const Game = (() => {
   };
   const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
   function sanitizeGuest(g, used) {
+    const o = sanitizeGuest0(g, used);
+    if (o && o.typeId && typeof CONFIG_P4 !== 'undefined') {   // 大戶由種類決定（P4）
+      const ty = CONFIG_P4.guests.types.find(x => x.id === o.typeId);
+      o.kind = ty && ty.whale ? 'whale' : 'normal';
+    }
+    return o;
+  }
+  function sanitizeGuest0(g, used) {
     if (!g || typeof g !== 'object') return null;
     const seat = int(g.seat, -1, -1, CONFIG.table.seats - 1);
     if (seat < 0 || used.has(seat)) return null;  // 座位不合法或重複就丟掉
@@ -309,7 +356,7 @@ const Game = (() => {
     return {
       id: int(g.id, 0, 0),
       kind: g.kind === 'whale' ? 'whale' : 'normal',
-      typeId: typeof g.typeId === 'string' ? g.typeId : null,
+      typeId: guestTypeIds().includes(g.typeId) ? g.typeId : null,   // 圖鑑種類（P4）；不認得的種類當一般散客
       seed: int(g.seed, Math.floor(Math.random() * 1e9), 0),
       seat,
       buyIn: num(g.buyIn, 0, 0),
@@ -332,6 +379,8 @@ const Game = (() => {
     base.hands = num(t.hands, 0, 0);
     base.state = t.state === 'playing' ? 'playing' : 'waiting';
     base.handTimer = num(t.handTimer, 0, 0, CONFIG.time.baseHandSec);
+    base.noRake = int(t.noRake, 0, 0, 100);
+    base.pausedUntil = num(t.pausedUntil, 0, 0);
     if (typeof t.dealerName === 'string' && t.dealerName) base.dealerName = t.dealerName.slice(0, 8);
     base.dealerSeed = int(t.dealerSeed, base.dealerSeed, 0);
     const used = new Set();
@@ -369,19 +418,78 @@ const Game = (() => {
     s.seenHints = Array.isArray(d.seenHints) ? d.seenHints.filter(x => typeof x === 'string') : [];
     s.flags = {};
     if (d.flags && typeof d.flags === 'object') Object.keys(d.flags).forEach(k => { s.flags[k] = !!d.flags[k]; });
-    // 暫時效果（P4 事件卡）：倍率只收正數，結束時間要是數字
-    s.mods = (Array.isArray(d.mods) ? d.mods : []).filter(m => m && typeof m === 'object').map(m => {
-      const o = { id: typeof m.id === 'string' ? m.id : 'mod', until: m.until == null ? null : num(m.until, 0, 0) };
-      ['arrivalMult', 'rakeMult', 'stayMult'].forEach(k => { if (m[k] != null) o[k] = num(m[k], 1, 0, 100); });
+    s.tables = d.tables.slice(0, CONFIG.table.maxTables).map(sanitizeTable);
+    // 暫時效果（P4 事件卡）：倍率只收 0.01～100 的數字，結束時間要是數字，桌號要是存在的桌；壞掉的整筆丟掉
+    s.mods = (Array.isArray(d.mods) ? d.mods : []).filter(m => m && typeof m === 'object').slice(0, 50).map(m => {
+      const o = { id: typeof m.id === 'string' ? m.id.slice(0, 40) : 'mod', until: m.until == null ? null : num(m.until, 0, 0) };
+      if (o.until == null && o.id !== 'mod') o.until = 0;                 // 事件的效果一定有結束時間；沒有就當已結束
+      MOD_KEYS.forEach(k => { if (m[k] != null) o[k] = num(m[k], 1, 0.01, 100); });
+      o.table = Number.isInteger(m.table) && m.table >= 0 && m.table < s.tables.length ? m.table : null;
+      if (m.guestWeight && typeof m.guestWeight === 'object') {
+        o.guestWeight = {};
+        Object.keys(m.guestWeight).forEach(k => { if (guestTypeIds().includes(k)) o.guestWeight[k] = num(m.guestWeight[k], 1, 0.01, 100); });
+      }
+      if (typeof m.kind === 'string') o.kind = m.kind.slice(0, 20);
       return o;
     });
-    s.tables = d.tables.slice(0, CONFIG.table.maxTables).map(sanitizeTable);
+    sanitizeP4(d, s);
     // 客人 id 不能跟已有的重複
     const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);
     s.isNew = false;
     s.tutorialSpawnAt = null;
     return s;
+  }
+
+  // ---- P4 欄位清洗：舊存檔沒有這些欄位 → 補預設值 ----
+  function guestTypeIds() { return typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.guests.types.map(x => x.id) : []; }
+  // 依桌數、手數算出「應該到哪一段」
+  function qualifiedTier(tables, hands) {
+    if (typeof CONFIG_P4 === 'undefined') return 1;
+    let lv = 1;
+    CONFIG_P4.fameTiers.forEach(f => { if (tables >= f.needTables && hands >= f.needHands) lv = Math.max(lv, f.lv); });
+    return lv;
+  }
+  function sanitizeP4(d, s) {
+    const maxTier = typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.fameTiers.length : 5;
+    // 舊存檔（P4 之前）沒有段位：直接算到該有的段位，不補放慶祝與獎勵
+    s.fameTierLv = Number.isInteger(d.fameTierLv) ? int(d.fameTierLv, 1, 1, maxTier) : qualifiedTier(s.tables.length, s.totalHands);
+    const ids = guestTypeIds();
+    const cardIds = typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.events.cards.map(c => c.id) : [];
+    const e = d.events && typeof d.events === 'object' ? d.events : {};
+    s.events = newEvents();
+    s.events.nextAt = e.nextAt == null ? null : num(e.nextAt, null, 0);
+    s.events.firstDone = e.firstDone === true;
+    s.events.recent = (Array.isArray(e.recent) ? e.recent : []).filter(x => cardIds.includes(x)).slice(0, 10);
+    if (e.cooldown && typeof e.cooldown === 'object') Object.keys(e.cooldown).forEach(k => { if (cardIds.includes(Number(k))) s.events.cooldown[k] = num(e.cooldown[k], 0, 0); });
+    const p = e.pending;
+    if (p && typeof p === 'object' && cardIds.includes(p.id)) {
+      s.events.pending = {
+        id: p.id,
+        table: Number.isInteger(p.table) && p.table >= 0 && p.table < s.tables.length ? p.table : null,
+        guest: ids.includes(p.guest) ? p.guest : null,
+        m: num(p.m, 0, 0),
+        shown: num(p.shown, 0, 0),
+        offline: p.offline === true,
+      };
+    }
+    s.codex = {};
+    if (d.codex && typeof d.codex === 'object') ids.forEach(id => {
+      const c = d.codex[id];
+      if (!c || typeof c !== 'object') return;
+      s.codex[id] = { seen: int(c.seen, 0, 0, 1e9), got: c.got === true, isNew: c.isNew === true,
+        tc: (Array.isArray(c.tc) ? c.tc : []).slice(0, CONFIG.table.maxTables).map(v => int(v, 0, 0, 1e9)) };
+    });
+    s.bigPotCount = int(d.bigPotCount, 0, 0);
+    s.royalCount = int(d.royalCount, 0, 0);
+    s.bestHandRake = num(d.bestHandRake, 0, 0);
+    s.waitlist = (Array.isArray(d.waitlist) ? d.waitlist : []).filter(w => w && ids.includes(w.typeId)).slice(0, 12).map(w => ({
+      typeId: w.typeId,
+      table: Number.isInteger(w.table) && w.table >= 0 && w.table < s.tables.length ? w.table : null,
+      notBefore: num(w.notBefore, 0, 0), until: num(w.until, 0, 0),
+    }));
+    s.onSec = num(d.onSec, 0, 0);
+    s.lastM = num(d.lastM, 0, 0);
   }
 
   const BACKUP_KEY = () => CONFIG.save.key + '_broken';
@@ -414,7 +522,7 @@ const Game = (() => {
     get S() { return S; }, set S(v) { S = v; },
     newState, newTable, tierOf, nextTierOf, handSec, levelMult, nextMilestone, stayBonus, patienceBonus,
     rakeFor, fameLevel, fameMult, gameMinutes, timeSlotsUnlocked, slotAt, slotMult, heatMult, openingMult,
-    heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods,
+    heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods, p4On, codexGotCount, codexRakeBonus, qualifiedTier, newEvents,
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, dealerCost, serviceCost, newTableCost, canAddTable,
     dealerVisible, serviceVisible, tierUpVisible, heatVisible, eventsTeaser,
     earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,

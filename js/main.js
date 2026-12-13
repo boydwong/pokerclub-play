@@ -46,7 +46,7 @@
     }
 
     // 遊戲事件 → 畫面效果
-    Bus.on('hand', e => Scene.rakeFloat(e.index, e.rake));
+    Bus.on('hand', e => { if (!e.bigPot) Scene.rakeFloat(e.index, e.rake); });   // 大底池另外有大字動畫（js/p4ui.js）
     Bus.on('full', () => Scene.fullFloat());
     Bus.on('milestone', e => Scene.bigText(Game.S.tables.indexOf(e.table), '底池翻倍！'));
     Bus.on('buyTable', () => { Scene.render(); });

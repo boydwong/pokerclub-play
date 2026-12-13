@@ -93,12 +93,64 @@ const Scene = (() => {
   function look(g) {
     let L = lookCache.get(g.id);
     if (!L) {
-      L = Px.makeGuest(g.seed % 100000);
-      if (g.kind === 'whale') { L.c = '#FFC23D'; L.p = '#1E1A22'; L.a = '#D98A1E'; } // 大戶：金色小人
+      if (g.typeId && Px.GUEST_LOOKS[g.typeId]) L = Px.typedLook(g.typeId, g.seed % 100000);   // P4：圖鑑 12 種客人固定造型
+      else {
+        L = Px.makeGuest(g.seed % 100000);
+        if (g.kind === 'whale') { L.c = '#FFC23D'; L.p = '#1E1A22'; L.a = '#D98A1E'; } // 大戶：金色小人
+      }
       lookCache.set(g.id, L);
       if (lookCache.size > 400) lookCache.delete(lookCache.keys().next().value);
     }
     return L;
+  }
+  // 大底池時同桌客人站起來歡呼（另外存一份 cheer 版的長相，不改到原本的）
+  const cheerCache = new Map();
+  function cheerLook(g) {
+    let L = cheerCache.get(g.id);
+    if (!L) { L = Object.assign({}, look(g), { cheer: true }); cheerCache.set(g.id, L); if (cheerCache.size > 60) cheerCache.delete(cheerCache.keys().next().value); }
+    return L;
+  }
+  // ---- P4 大底池／皇家同花順動畫狀態：{ ti, kind, tick0, endAt(performance.now 毫秒) } ----
+  let fx = null;
+  const cheering = i => fx && fx.ti === i && performance.now() < fx.endAt;
+  function bigPot(ti, kind, rake) {
+    const P = CONFIG_P4.bigPot;
+    const ms = (kind === 'royal' ? P.royalAnimSec : P.animSec) * 1000;
+    fx = { ti, kind, tick0: tick, endAt: performance.now() + ms };
+    if (!layer) return;
+    const old = layer.querySelector('.bigpot'); if (old) old.remove();
+    const el = document.createElement('div');
+    el.className = 'bigpot' + (kind === 'royal' ? ' royal' : '');
+    el.innerHTML = kind === 'royal'
+      ? `<div class="bp-t pop">皇家同花順！</div><div class="bp-x num">這手抽水 ×${P.royalRakeMult}</div><div class="bp-v num">+${Fmt.round(rake)}</div>`
+      : `<div class="bp-t pop">大底池！</div><div class="bp-x num">這手抽水 ×${P.rakeMult}</div><div class="bp-v num">+${Fmt.round(rake)}</div>`;
+    el.style.left = (TABLE_CX * S) + 'px';
+    el.style.top = ((slotCy(ti) - (kind === 'royal' ? 6 : 30)) * S) + 'px';
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), ms);
+  }
+  // 大底池動畫：籌碼堆高、金幣跳出；皇家同花順再加光芒、五張大牌、全店驚嘆號
+  function drawBigPotFx(c) {
+    if (!fx || performance.now() >= fx.endAt || fx.ti >= st().tables.length) return;
+    const k = Math.max(0, tick - fx.tick0), cx = TABLE_CX, cy = slotCy(fx.ti);
+    const royal = fx.kind === 'royal';
+    if (royal) {
+      c.save(); c.globalAlpha = .20; c.fillStyle = '#FFD77A';
+      for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6 + k * 0.04; c.beginPath(); c.moveTo(cx, cy - 4); c.lineTo(cx + Math.cos(a - .12) * 180, cy - 4 + Math.sin(a - .12) * 180); c.lineTo(cx + Math.cos(a + .12) * 180, cy - 4 + Math.sin(a + .12) * 180); c.closePath(); c.fill(); }
+      c.restore();
+    }
+    const h = Math.min(7, 2 + (k >> 1));
+    Px.chipPile(c, cx - 9, cy + 6, h, '#D9483A'); Px.chipPile(c, cx - 3, cy + 7, Math.min(8, h + 1), '#FFC23D'); Px.chipPile(c, cx + 3, cy + 6, Math.max(2, h - 1), '#3D7BE0');
+    const n = royal ? 18 : 6;
+    for (let i = 0; i < n; i++) {
+      if (royal) { const L = 20, age = (k + i * 3) % L, vx = (i - 8.5) * 0.42, vy = -3.4 - (i % 3) * 0.5; const x = Math.round(cx + vx * age), y = Math.round(cy - 6 + vy * age + 0.2 * age * age); if (y <= cy + 34) Px.drawCoinPx(c, x - 2, y - 2, (age + i) % 4 === 0); }
+      else { const age = (k + i * 3) % 12; const x = Math.round(cx - 10 + i * 4 + (i - 2.5) * age * 0.6), y = Math.round(cy - 4 - 3 * age + 0.3 * age * age); if (age < 10) Px.drawCoinPx(c, x, y, (age + i) % 4 === 0); }
+    }
+    if (royal) {
+      ['10', 'J', 'Q', 'K', 'A'].forEach((r, i) => Px.drawBigCard(c, cx - 52 + i * 21, cy - 74, r, k > i * 3));
+      // 全店轉頭：其他桌客人頭上冒驚嘆號
+      st().tables.forEach((t, ti) => { if (ti === fx.ti) return; t.guests.forEach(g => { if (g.phase === 'walkIn') return; const [x, y] = seatPos(ti, g.seat); Px.drawExcl(c, x + 5, y - 9); }); });
+    }
   }
   const dealerLooks = {};
   const dealerLook = t => dealerLooks[t.dealerSeed] || (dealerLooks[t.dealerSeed] = Px.dealerOf(t.dealerSeed));
@@ -110,7 +162,7 @@ const Scene = (() => {
     t.guests.forEach(g => {
       if (g.phase === 'walkIn') return;
       v.seated.push(g.seat);
-      v.guests[g.seat] = look(g);
+      v.guests[g.seat] = cheering(i) ? cheerLook(g) : look(g);
       v.patience[g.seat] = Math.max(0, Math.min(1, g.patienceLeft / full));
       if (g.phase === 'giveup') v.leaving[g.seat] = true;
     });
@@ -168,6 +220,8 @@ const Scene = (() => {
       const p = L.path[Math.min(L.path.length - 1, Math.floor(L.d))];
       Px.drawWalker(c, { g: look(L.g), st: p }, tick);
     });
+    drawBigPotFx(c);
+    drawP4Marks(c, H);
     if (highlight >= 0) Px.strokeEllipse(c, TABLE_CX, slotCy(highlight) + 2, Px.T.rx + 16, Px.T.ry + 18, Px.PAL.brassHi, true);
 
     // 放大到螢幕＋燈光
@@ -184,7 +238,8 @@ const Scene = (() => {
     ctx.globalCompositeOperation = 'lighter';
     tables.forEach((t, i) => {
       const run = t.state === 'playing';
-      Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
+      if (cheering(i)) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
+      else Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
     });
     [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
     ctx.globalCompositeOperation = 'source-over';
@@ -194,6 +249,25 @@ const Scene = (() => {
 
     layer.style.transform = `translateY(${-cam * S}px)`;
     updateTags(H);
+  }
+
+  // ---- P4 場上記號：收錄愛心、事件驚嘆號、門口等位的客人、段位 5 金色招牌、名人牆 ----
+  function drawP4Marks(c, H) {
+    if (!Game.p4On() || typeof P4 === 'undefined') return;
+    const s = st();
+    // 收錄當下：客人頭上冒愛心 2 秒
+    s.tables.forEach((t, ti) => t.guests.forEach(g => {
+      if (g._heartAt == null || s.clubAgeSec - g._heartAt > 2.5 || g.phase === 'walkIn') return;
+      const [x, y] = seatPos(ti, g.seat); Px.drawHeart(c, x + 3, y - 10 - ((tick >> 1) % 2));
+    }));
+    // 事件卡等著處理：相關的桌上方冒驚嘆號
+    const P = s.events && s.events.pending;
+    if (P && P.table != null && P.table < s.tables.length) Px.drawAlert(c, TABLE_CX + 48, slotCy(P.table) - 44, reducedMotion ? null : tick);
+    // 門口紅繩：事件叫來、在等位的客人
+    const q = (s.waitlist || []).filter(w => s.clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
+    q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
+    if (s.fameTierLv >= 5) Px.drawGoldSign(c, DOOR_X - 15, 1);
+    if (s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, 4, 8);
   }
 
   // ---- 浮動 HTML 標籤 ----
@@ -241,9 +315,36 @@ const Scene = (() => {
       const el = setTag('empty', TABLE_CX, slotCy(st().tables.length) - 24, ok ? 'btn btn-gold num px slot-btn' : 'btn btn-off btn-col num px slot-btn', html, 'button');
       el.dataset.act = 'newTable';
     }
-    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・即將開放`);
-    setTag('lockZone', 180, 100, 'tag locked vert', `${LOCK}錦標賽區<small>即將開放</small>`);
+    // 和俱樂部分頁一致：寫開放條件（老闆要求）
+    const p4 = Game.p4On();
+    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${CONFIG.unlocks.casinoAtTables} 張撲克桌開放`);
+    setTag('lockZone', 180, 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
+    if (p4) updateBuffTags();
     tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });
+  }
+
+  // P4 暫時效果：指定桌的效果在桌名標籤右邊顯示小圖示＋倒數；全店的效果顯示在地圖左上
+  function buffLabel(m) {
+    const left = Math.max(0, Math.ceil((m.until - st().clubAgeSec) / 60)) + '分';
+    if (m.guestWeight) return '客人變多 ' + left;
+    const k = ['arrivalMult', 'stayMult', 'patienceMult', 'rakeMult', 'handTimeMult'].find(x => m[x] != null);
+    if (!k) return null;
+    const v = m[k], name = { arrivalMult: '來客', stayMult: '停留', patienceMult: '耐心', rakeMult: '抽水', handTimeMult: '發牌' }[k];
+    const good = k === 'handTimeMult' ? v < 1 : v > 1;
+    return { text: name + '×' + (Math.round(v * 100) / 100) + ' ' + left, good };
+  }
+  function updateBuffTags() {
+    const s = st(), mods = Game.activeMods();
+    s.tables.forEach((t, i) => {
+      const parts = [];
+      mods.filter(m => m.table === i).forEach(m => { const b = buffLabel(m); if (b && b.text) parts.push(`<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`); });
+      if (t.pausedUntil > s.clubAgeSec) parts.push(`<span class="bd">暫停 ${Math.ceil((t.pausedUntil - s.clubAgeSec) / 60)}分</span>`);
+      if (t.noRake > 0) parts.push(`<span class="bd">不抽水 ${t.noRake}手</span>`);
+      // 桌子右上角（錦標賽區左邊）一欄小標，最多 3 個
+      if (parts.length) setTag('bf' + i, 162, slotCy(i) - 40, 'tag buff side', parts.slice(0, 3).join('') + (parts.length > 3 ? '<span>…</span>' : ''));
+    });
+    const all = mods.filter(m => m.table == null).map(buffLabel).filter(Boolean).slice(0, CONFIG_P4.proto.buffIconsMax);
+    if (all.length) setTag('bfAll', 3, 3, 'tag buff left', all.map(b => typeof b === 'string' ? `<span class="bu">${b}</span>` : `<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`).join(''));
   }
 
   // ---- 跳字 ----
@@ -386,7 +487,7 @@ const Scene = (() => {
   }
 
   return {
-    init, frame, render, resize, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
+    init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     get reducedMotion() { return reducedMotion; },
     get scale() { return S; },

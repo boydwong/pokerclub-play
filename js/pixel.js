@@ -59,15 +59,51 @@ const LEGS_WALK=['..pppppppp..','..pp....pp..','..kk....kk..'];
 function setCh(rows,r,c,ch){rows[r]=rows[r].substring(0,c)+ch+rows[r].substring(c+1)}
 function clone(a){return a.slice()}
 
-/* 依客人的「造型」產生點陣：髮型 hair、配件 acc */
+/* 依客人的「造型」產生點陣：髮型 hair、配件 acc（可以是字串或陣列，多個疊加）。P4 起照 design/mockup-p4.html 擴充 12 種客人的服裝道具 */
+function has(g,k){return Array.isArray(g.acc)?g.acc.includes(k):g.acc===k}
 function styleRows(base,g,isBack){
-  const R=clone(base);
+  const R=clone(base);const F=!isBack;const S=(r,c,ch)=>{if(r>=0&&r<R.length&&c>=0&&c<12)setCh(R,r,c,ch)};
   if(g.hair==='long'){for(let r=4;r<=10;r++){setCh(R,r,1,'h');setCh(R,r,10,'h')}setCh(R,8,2,'h');setCh(R,8,9,'h')}
-  if(g.hair==='bald'){for(let r=0;r<=2;r++)R[r]=R[r].replace(/h/g,'s');if(!isBack){setCh(R,3,2,'s');for(let c=3;c<=8;c++)setCh(R,3,c,'s')}else{for(let r=3;r<=6;r++)for(let c=3;c<=8;c++)setCh(R,r,c,'s')}}
+  if(g.hair==='bald'){for(let r=0;r<=2;r++)R[r]=R[r].replace(/h/g,'s');if(F){setCh(R,3,2,'s');for(let c=3;c<=8;c++)setCh(R,3,c,'s')}else{for(let r=3;r<=6;r++)for(let c=3;c<=8;c++)setCh(R,r,c,'s')}}
   if(g.hair==='bun'){R[0]='....hhhh....';}
   if(g.hair==='spiky'){R[0]='..h.hh.h.h..';R[1]='..hhhhhhhh..';}
-  if(g.acc==='cap'){R[0]='...aaaaaa...';R[1]='..aaaaaaaa..';R[2]='.aaaaaaaaaa.';if(!isBack)R[3]='aaaaaaaaaaa.';}
-  if(g.acc==='glasses'&&!isBack){R[5]='.hgggsgggsh.';R[6]='.hgegsgegsh.';}
+  if(g.hair==='slick'&&F){R[3]='.hhhhhhsssh.';}
+  if(g.hair==='buzz'){R[0]='............';R[1]='...hhhhhh...';if(F)R[3]='.hssssssssh.';}
+  // 上半身服裝
+  if(has(g,'suit')){if(F){R[9]='..jjwnnwjj..';R[10]='.jjjwnnwjjj.';R[11]='.sjjjnnjjjs.';R[12]='..jjjjjjjj..'}else{R[9]='..jjjjjjjj..';R[10]='.jjjjjjjjjj.';R[11]='.sjjjjjjjjs.';R[12]='..jjjjjjjj..'}}
+  if(has(g,'vest')&&F){R[9]='..cjjjjjjc..';R[10]='.ccjjjjjjcc.';R[11]='.scjjjjjjcs.';R[12]='..jjjjjjjj..'}
+  if(has(g,'hoodie')){for(let r=3;r<=8;r++){setCh(R,r,0,'c');setCh(R,r,11,'c')}setCh(R,2,0,'c');setCh(R,2,11,'c');if(F){setCh(R,9,4,'w');setCh(R,9,7,'w');setCh(R,10,4,'w');setCh(R,10,7,'w')}}
+  if(has(g,'floral')&&F){[[10,3],[10,8],[11,5],[12,3],[12,7],[9,6]].forEach(([r,c])=>{if(R[r][c]==='c')setCh(R,r,c,'d')})}
+  // 頭部配件
+  if(has(g,'cap')){R[0]='...aaaaaa...';R[1]='..aaaaaaaa..';R[2]='.aaaaaaaaaa.';if(F)R[3]='aaaaaaaaaaa.';}
+  if(has(g,'fedora')){R[0]='...aaaaaa...';R[1]='..ayyyyyya..';R[2]='aaaaaaaaaaaa';}
+  if(has(g,'glasses')&&F){R[5]='.hgggsgggsh.';R[6]='.hgegsgegsh.';}
+  if(has(g,'sunglasses')&&F){R[5]='.hsggggggsh.';R[6]='.hsggssggsh.';}
+  // ---- P4：12 種客人需要的道具與服裝 ----
+  if(g.hair==='curly'){R[0]='..hh.hh.hh..';[2,3,4].forEach(r=>{S(r,0,'h');S(r,11,'h')});}
+  if(g.hair==='bob'){for(let r=4;r<=8;r++){S(r,1,'h');S(r,10,'h')}S(8,2,'h');S(8,9,'h');}
+  if(g.hair==='twintails'){[3,4,5,6,7].forEach(r=>{S(r,0,'h');S(r,11,'h')});S(3,0,'y');S(3,11,'y');}
+  if(has(g,'plaidJ')){for(let r=9;r<=12;r++)for(let c=0;c<12;c++)if(R[r][c]==='j'&&(c+r)%2===0)S(r,c,'d')}
+  if(has(g,'leather')){R[9]='..jjccccjj..';R[10]='.jjjccccjjj.';R[11]='.sjjjccjjjs.';R[12]='..jjjjjjjj..';if(isBack){R[9]='..jjjjjjjj..';R[10]='.jjjjjjjjjj.';R[11]='.sjjjjjjjjs.'}}
+  if(has(g,'hoodPlain')){for(let r=3;r<=8;r++){S(r,0,'c');S(r,11,'c')}S(2,0,'c');S(2,11,'c')}
+  if(!F){if(has(g,'backpack'))for(let r=9;r<=12;r++)for(let c=3;c<=8;c++)S(r,c,'z');return R}
+  if(has(g,'tieLoose')){S(9,5,'w');S(9,6,'n');S(10,6,'n');S(10,5,'n');S(11,6,'n');S(12,6,'n')}
+  if(has(g,'polo')){S(9,4,'w');S(9,7,'w');S(9,5,'s');S(9,6,'s')}
+  if(has(g,'headphones')){S(8,2,'y');S(8,9,'y');S(9,2,'y');S(9,9,'y')}
+  if(has(g,'backpack')){[10,11,12].forEach(r=>{S(r,3,'z');S(r,8,'z')})}
+  if(has(g,'brow')){S(4,4,'e');S(4,7,'e');S(4,3,'e');S(4,8,'e')}
+  if(has(g,'goldglasses')){R[5]='.hqqqsqqqsh.';R[6]='.hqeqsqeqsh.'}
+  if(has(g,'fullbeard')){R[7]='.hsmmmmmmsh.';R[8]='...smmmms...'}
+  if(has(g,'camera')){S(9,4,'g');S(9,7,'g');S(10,5,'g');S(10,6,'g');S(11,5,'g');S(11,6,'z')}
+  if(has(g,'watch')){S(11,9,'q')}
+  // 手上的東西
+  if(has(g,'briefcase')){[[12,10],[12,11],[13,10],[13,11],[14,10],[14,11]].forEach(([r,c])=>S(r,c,'z'))}
+  if(has(g,'thermos')){[8,9,10].forEach(r=>S(r,11,'z'));S(7,11,'g')}
+  if(has(g,'bag')){S(9,8,'z');S(10,7,'z');S(11,6,'z');S(12,2,'z');S(12,3,'z');S(13,1,'z');S(13,2,'z');S(13,3,'z')}
+  if(has(g,'notebook')){[10,11,12].forEach(r=>S(r,0,'x'))}
+  if(has(g,'tablet')){[10,11,12].forEach(r=>S(r,0,'z'));S(11,0,'n')}
+  if(has(g,'teacup')){S(10,11,'u');S(11,11,'u');S(9,11,'t')}
+  if(has(g,'stick')){[8,9,10].forEach(r=>S(r,11,'z'));S(6,11,'g');S(7,11,'g');S(6,10,'g');S(7,10,'g')}
   return R;
 }
 /* 待機動作：依時間切換點陣的一小部分（眨眼、張望、喝茶、玩籌碼、看牌、托腮） */
@@ -97,18 +133,23 @@ function makeGuest(seed){const r=rng(seed*7919+13);return{h:pick(r,HAIRS),s:pick
 
 /* 畫點陣＋自動外框（外框只畫在空白鄰格上） */
 function drawRows(ctx,rows,x,y,g,maxRow,outline=true){
-  const map={h:g.h,s:g.s,e:PAL.eye,b:PAL.blush,c:g.c,p:g.p,k:PAL.shoe,v:PAL.vest,w:PAL.shirtW,r:PAL.bow,a:g.a,g:'#1E1210',u:PAL.cup,t:PAL.tea,o:PAL.chip,x:PAL.card};
+  const map={h:g.h,s:g.s,e:PAL.eye,b:PAL.blush,c:g.c,p:g.p,k:PAL.shoe,v:PAL.vest,w:PAL.shirtW,r:PAL.bow,a:g.a||'#3A3A3A',g:'#1E1210',u:PAL.cup,t:PAL.tea,o:PAL.chip,x:PAL.card,
+    n:g.n||'#3D7BE0',j:g.j||'#2E3448',d:g.d||'#2E7A3A',y:g.y||'#FFC23D',m:g.m||g.h,q:'#FFC23D',z:g.z||'#7A4A28'};
+  const col=ch=>g._mode==='sil'?'#3A2A22':map[ch];
   const n=maxRow==null?rows.length:maxRow;const W=rows[0].length;
   const filled=(i,j)=>j>=0&&j<n&&i>=0&&i<W&&rows[j][i]!=='.';
   if(outline){ctx.fillStyle=OUT;
     for(let j=-1;j<=n;j++)for(let i=-1;i<=W;i++){if(filled(i,j))continue;
       if(filled(i-1,j)||filled(i+1,j)||filled(i,j-1)||(filled(i,j+1)&&j+1<n))ctx.fillRect(x+i,y+j,1,1)}}
-  for(let j=0;j<n;j++)for(let i=0;i<W;i++){const ch=rows[j][i];if(ch==='.')continue;ctx.fillStyle=map[ch];ctx.fillRect(x+i,y+j,1,1)}
+  for(let j=0;j<n;j++)for(let i=0;i<W;i++){const ch=rows[j][i];if(ch==='.')continue;ctx.fillStyle=col(ch);ctx.fillRect(x+i,y+j,1,1)}
 }
+/* g.cheer=true：站起來、雙手舉高、跳（大底池時） */
+function cheerRows(R){const P=clone(R);setCh(P,11,1,'.');setCh(P,11,10,'.');setCh(P,8,1,'s');setCh(P,8,10,'s');setCh(P,9,1,'c');setCh(P,9,10,'c');setCh(P,7,1,P[7][1]==='.'?'s':P[7][1]);setCh(P,7,10,P[7][10]==='.'?'s':P[7][10]);return P}
 function drawGuest(ctx,g,x,y,view,t,maxRow){
   const base=view==='back'?BASE_BACK:BASE_FRONT;
   let R=styleRows(base,g,view==='back');
-  if(view!=='back')R=poseRows(R,g,t,g.acc==='glasses'?'glass':'');
+  if(g.cheer){R=cheerRows(R);const jump=t!=null&&((t+g.phase)%4<2)?2:0;drawRows(ctx,R,x,y-4-jump,g,maxRow==null?null:Math.min(16,maxRow+4));return}
+  if(view!=='back')R=poseRows(R,g,t,has(g,'glasses')?'glass':'');
   drawRows(ctx,R,x,y+bob(g,t),g,maxRow);
 }
 const DEALER_ROWS=(deal)=>{const R=clone(BASE_FRONT);
@@ -336,5 +377,67 @@ const ICONS={
 };
 function paintIcon(cv,name){const I=ICONS[name];const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);
   I.r.forEach((row,j)=>{for(let i=0;i<row.length;i++){const ch=row[i];if(ch==='.'||ch===' ')continue;c.fillStyle=I.p[ch]||OUT;c.fillRect(i,j,1,1)}})}
-  return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon};
+/* ===================== P4：12 種客人造型、段位徽章、事件與大底池用的小圖（design/mockup-p4.html） ===================== */
+// 12 種客人的固定造型（膚色在遊戲裡會隨機換，其他特徵固定；美術規範 9-5）
+const GUEST_LOOKS={
+ clerk:{hair:'short',h:'#141018',s:'#F0B080',c:'#F5EBD8',n:'#3D7BE0',p:'#2E3448',z:'#7A4A28',acc:['tieLoose','briefcase']},
+ student:{hair:'spiky',h:'#2A1A12',s:'#F0B080',c:'#E04A3A',y:'#FFF1D6',z:'#2E3448',p:'#1E2840',acc:['hoodie','headphones','backpack']},
+ teacher:{hair:'short',h:'#D8D8DC',s:'#FFD3A8',c:'#F5EBD8',j:'#9C6534',p:'#5A5048',acc:['glasses','vest']},
+ driver:{hair:'short',h:'#2A1A12',s:'#D48C5A',c:'#F2C14E',a:'#2E5E9E',z:'#C8C8D0',p:'#4A3626',acc:['cap','polo','thermos']},
+ owl:{hair:'bob',h:'#9B59D0',s:'#FFD3A8',c:'#1E1A22',p:'#1E1A22',acc:['glasses']},
+ mom:{hair:'curly',h:'#6B3A1E',s:'#F0B080',c:'#E86AA0',d:'#FFF1D6',z:'#B5452E',p:'#4A3626',acc:['floral','bag']},
+ prof:{hair:'short',h:'#5A5A60',s:'#FFD3A8',c:'#F5EBD8',j:'#8A7656',d:'#6A5A40',n:'#5A2A2A',p:'#3E3226',acc:['suit','plaidJ','notebook','brow']},
+ streamer:{hair:'twintails',h:'#E0B050',s:'#FFD3A8',c:'#FF7AB6',y:'#3D7BE0',z:'#A0A0A8',p:'#2E3448',acc:['stick']},
+ pro:{hair:'buzz',h:'#C8C8D0',s:'#D48C5A',c:'#F5EBD8',j:'#1E1A22',p:'#1E1A22',acc:['leather','sunglasses','fullbeard']},
+ tourist:{hair:'short',h:'#6B3A1E',s:'#FFD3A8',c:'#2FB5A8',d:'#F2C14E',a:'#E0C070',y:'#D9483A',p:'#E8CFA6',acc:['fedora','floral','camera']},
+ techie:{hair:'short',h:'#141018',s:'#F0B080',c:'#5A6A7A',z:'#1E1A22',n:'#8FB4FF',p:'#1E2840',acc:['hoodPlain','watch','tablet']},
+ tycoon:{hair:'slick',h:'#4A4A50',s:'#F0B080',c:'#F5EBD8',j:'#1E1A22',n:'#8A2232',p:'#1E1A22',acc:['suit','goldglasses','teacup']}};
+// 某類客人的長相（seed 決定膚色、小動作、相位）
+function typedLook(typeId,seed){const base=GUEST_LOOKS[typeId];if(!base)return makeGuest(seed);const r=rng(seed*7919+13);
+  return Object.assign({},base,{s:pick(r,SKINS),habit:pick(r,['tea','chips','cards','chin']),phase:Math.floor(r()*40)})}
+
+/* ---- 小圖：驚嘆號、閃光、金幣、愛心、撲克大牌、問號泡泡 ---- */
+const ALERT=['.oooooo.','oyyyyyyo','oyyrryyo','oyyrryyo','oyyrryyo','oyyyyyyo','oyyrryyo','oyyyyyyo','.oooooo.','..oo....','..o.....'];
+function drawAlert(ctx,x,y,t){const b=(t!=null&&((t>>1)%4<2))?-2:0;
+  ALERT.forEach((row,j)=>{for(let i=0;i<8;i++){const ch=row[i];if(ch==='.')continue;ctx.fillStyle=ch==='o'?OUT:ch==='y'?'#FFC23D':'#D9483A';ctx.fillRect(x+i,y+j+b,1,1)}})}
+function drawExcl(ctx,x,y){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,5,8);ctx.fillStyle='#FFF1D6';ctx.fillRect(x,y,3,6);ctx.fillStyle='#D9483A';ctx.fillRect(x+1,y+1,1,2);ctx.fillRect(x+1,y+4,1,1)}
+function drawSpark(ctx,x,y,big){ctx.fillStyle='#FFE08A';ctx.fillRect(x,y-1,1,3);ctx.fillRect(x-1,y,3,1);if(big){ctx.fillRect(x,y-2,1,5);ctx.fillRect(x-2,y,5,1);ctx.fillStyle='#FFF6C8';ctx.fillRect(x,y,1,1)}}
+function drawCoinPx(ctx,x,y,f){ctx.fillStyle=OUT;ctx.fillRect(x+1,y,3,5);ctx.fillRect(x,y+1,5,3);ctx.fillStyle=f?'#D98A1E':'#FFC23D';ctx.fillRect(x+1,y+1,3,3);if(!f){ctx.fillStyle='#FFE08A';ctx.fillRect(x+1,y+1,1,1)}}
+const HEART=['.oo.oo.','orrorro','orwrrro','orrrrro','.orrro.','..oro..','...o...'];
+function drawHeart(ctx,x,y){HEART.forEach((row,j)=>{for(let i=0;i<7;i++){const ch=row[i];if(ch==='.')continue;ctx.fillStyle=ch==='o'?OUT:ch==='w'?'#FFB0A8':'#E04A3A';ctx.fillRect(x+i,y+j,1,1)}})}
+const GLYPH={'1':['.x.','xx.','.x.','.x.','xxx'],'0':['xxx','x.x','x.x','x.x','xxx'],J:['..x','..x','..x','x.x','.x.'],Q:['xxx','x.x','x.x','xxx','..x'],K:['x.x','x.x','xx.','x.x','x.x'],A:['.x.','x.x','xxx','x.x','x.x']};
+const SPADE=['...x...','..xxx..','.xxxxx.','xxxxxxx','xxxxxxx','.x.x.x.','...x...'];
+function drawBigCard(ctx,x,y,rank,face){ // 18×24，含金框
+  ctx.fillStyle='#FFC23D';ctx.fillRect(x-1,y-1,20,26);ctx.fillStyle=OUT;ctx.fillRect(x,y,18,24);
+  if(!face){ctx.fillStyle=PAL.cardBack;ctx.fillRect(x+1,y+1,16,22);ctx.fillStyle='#F08A7A';for(let j=3;j<22;j+=4)for(let i=3;i<16;i+=4)ctx.fillRect(x+i,y+j,2,2);return}
+  ctx.fillStyle=PAL.card;ctx.fillRect(x+1,y+1,16,22);ctx.fillStyle='#E8CFA6';ctx.fillRect(x+1,y+22,16,1);
+  ctx.fillStyle='#1E1210';let cx=x+2;rank.split('').forEach(ch=>{GLYPH[ch].forEach((row,j)=>{for(let i=0;i<3;i++)if(row[i]==='x')ctx.fillRect(cx+i,y+2+j,1,1)});cx+=4});
+  SPADE.forEach((row,j)=>{for(let i=0;i<7;i++)if(row[i]==='x')ctx.fillRect(x+6+i,y+10+j,1,1)});
+}
+function drawBubbleQ(c,x,y){c.fillStyle=OUT;c.fillRect(x,y-1,8,9);c.fillRect(x-1,y,10,7);c.fillStyle='#FFF1D6';c.fillRect(x,y,8,7);
+  c.fillStyle='#55331C';c.fillRect(x+3,y+1,2,1);c.fillRect(x+5,y+2,1,1);c.fillRect(x+4,y+3,1,1);c.fillRect(x+4,y+5,1,1)}
+function chipPile(c,x,y,n,col){for(let i=0;i<n;i++){c.fillStyle=OUT;c.fillRect(x-1,y-i*2-1,7,3);c.fillStyle=col;c.fillRect(x,y-i*2,5,1);c.fillStyle='#FFF1D6';c.fillRect(x+1,y-i*2,1,1)}}
+
+/* ---- 名氣段位徽章 12×12，5 階：木 → 銅 → 銀 → 金 → 金框紫寶石 ---- */
+const BADGE=['.oooooooooo.','olbbbbbbbbdo','olbbbggbbbdo','olbbgllgbbdo','olbbgllgbbdo','olbbbggbbbdo','olbbbbbbbbdo','.olbbbbbbdo.','.olbbbbbbdo.','..olbbbbdo..','...oddddo...','....oooo....'];
+const BADGE_TIERS=[
+  {b:'#9C6534',l:'#D08A48',d:'#5E3820',g:'#E8CFA6'},
+  {b:'#C77B30',l:'#F0A860',d:'#7A4A1E',g:'#FFF1D6'},
+  {b:'#A8B0BC',l:'#E8EEF6',d:'#5A6270',g:'#3D7BE0'},
+  {b:'#FFC23D',l:'#FFE08A',d:'#D98A1E',g:'#E04A3A'},
+  {b:'#FFC23D',l:'#FFF6C8',d:'#8A4E12',g:'#9B59D0'}];
+function paintBadge(cv,tier){const P=BADGE_TIERS[Math.max(0,Math.min(4,tier))];const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);
+  BADGE.forEach((row,j)=>{for(let i=0;i<12;i++){const ch=row[i];if(ch==='.')continue;c.fillStyle=ch==='o'?OUT:P[ch];c.fillRect(i,j,1,1)}});
+  if(tier===4){c.fillStyle='#FFF6C8';c.fillRect(2,2,1,1);c.fillRect(9,2,1,1)}}
+
+/* ---- 段位 5：店門口金色招牌；圖鑑全收錄：牆上名人牆 ---- */
+function drawGoldSign(ctx,x,y){box(ctx,x,y,30,9,'#FFC23D','#FFF6C8');ctx.fillStyle='#D98A1E';ctx.fillRect(x,y+8,30,1);
+  ctx.fillStyle='#8A4E12';[[13,2],[12,3],[13,3],[14,3],[11,4],[12,4],[13,4],[14,4],[15,4],[13,5],[13,6]].forEach(([i,j])=>ctx.fillRect(x+i+1,y+j,1,1));
+  ctx.fillStyle='#FFF6C8';ctx.fillRect(x+3,y+3,1,1);ctx.fillRect(x+26,y+3,1,1)}
+function drawFameWall(ctx,x,y){box(ctx,x,y,26,14,'#3C2414');ctx.fillStyle='#FFC23D';ctx.fillRect(x,y,26,1);ctx.fillRect(x,y+13,26,1);ctx.fillRect(x,y,1,14);ctx.fillRect(x+25,y,1,14);
+  ['#F2C14E','#E04A3A','#9B59D0','#2FB5A8'].forEach((c,k)=>{const fx=x+2+k*6;ctx.fillStyle=OUT;ctx.fillRect(fx,y+3,5,8);ctx.fillStyle='#FFD3A8';ctx.fillRect(fx+1,y+4,3,3);ctx.fillStyle=c;ctx.fillRect(fx+1,y+7,3,3)})}
+
+ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
+  return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,
+    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,drawGoldSign,drawFameWall};
 })();

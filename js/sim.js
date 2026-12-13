@@ -1,27 +1,36 @@
 // 模擬：客人來、走、等、坐、打牌、離開；每手抽水；人氣；離線收益
+// P4：客人種類（圖鑑）、事件的暫時效果、暫停發牌、不抽水、大底池；P4 的規則本身在 js/p4.js
 const Sim = (() => {
   const leavers = [];      // 正在走向門口的客人（不存檔）
   const incomeLog = [];    // 最近的收入紀錄 [俱樂部秒數, 金額]，算「每秒收入」用
+  const rakeLog = [];      // 最近 5 分鐘的抽水紀錄 [俱樂部秒數, 金額]，算 P4 的 M（每分鐘收入）用
+  let rakeLogStart = 0;    // 抽水紀錄從俱樂部第幾秒開始記（開機、離線回來時重來）
 
   const S = () => Game.S;
   const rand = (a, b) => a + Math.random() * (b - a);
+  const p4 = () => Game.p4On() && typeof P4 !== 'undefined';
 
-  // ---- 產生一位客人 ----
-  function makeGuest(t, seat) {
+  // ---- 產生一位客人（typeId：指定種類，P4 事件叫來的客人用）----
+  function makeGuest(t, seat, typeId) {
     const st = S();
     const g = CONFIG.guest;
     const tier = Game.tierOf(t);
-    const whale = Math.random() < g.whale.chance;
+    let type = null;
+    if (p4()) type = typeId ? P4.typeOf(typeId) : P4.pickType(t);
+    // P4：大戶由種類決定（科技新貴、陳董）；P4 關閉時照舊 5% 機率
+    const whale = type ? !!type.whale : Math.random() < g.whale.chance;
+    const mods = type ? type.mods : {};
     const buyBB = whale ? g.whale.buyInBB : g.buyInBB;
+    const stayType = type ? (mods.stay || 1) : (whale ? g.whale.stayMult : 1);
     return {
       id: st.nextGuestId++,
-      kind: whale ? 'whale' : 'normal',  // 客人種類（P4 圖鑑會擴充成 12 種）
-      typeId: null,                      // 預留：圖鑑種類 id
+      kind: whale ? 'whale' : 'normal',  // 散客／大戶
+      typeId: type ? type.id : null,     // 圖鑑種類 id（P4）
       seed: Math.floor(Math.random() * 1e9), // 長相（同一位客人每次長一樣）
       seat,
-      buyIn: Math.round(tier.bb * rand(buyBB[0], buyBB[1])),
-      stayLeft: rand(g.stayMinSec, g.stayMaxSec) * Game.stayBonus(t) * (whale ? g.whale.stayMult : 1) * Game.modMult('stayMult'),
-      patienceLeft: g.patienceSec * Game.patienceBonus(t),
+      buyIn: Math.round(tier.bb * rand(buyBB[0], buyBB[1]) * (mods.buyIn || 1)),
+      stayLeft: rand(g.stayMinSec, g.stayMaxSec) * Game.stayBonus(t) * stayType,
+      patienceLeft: g.patienceSec * Game.patienceBonus(t) * (mods.patience || 1),
       phase: 'walkIn',                   // walkIn 走過來 ／ seated 坐著 ／ giveup 冒「…」準備走
       isRegular: false,                  // 熟客（階段二）
       visits: 1,
@@ -36,8 +45,18 @@ const Sim = (() => {
     return out;
   };
 
+  // 讓客人坐到 target 桌的空位（呼叫前要確定有空位）
+  function seatAt(target, typeId) {
+    const seats = freeSeats(target);
+    const seat = seats[Math.floor(Math.random() * seats.length)];
+    const g = makeGuest(target, seat, typeId);
+    target.guests.push(g);
+    Bus.emit('guestArrive', { table: target, guest: g });
+    return g;
+  }
+
   // 客人想去 t 桌：滿了就找同盲注、有空位、最接近開桌人數的另一桌
-  function routeGuest(t) {
+  function routeGuest(t, typeId) {
     const st = S();
     let target = freeSeats(t).length ? t : null;
     if (!target) {
@@ -57,12 +76,7 @@ const Sim = (() => {
       Bus.emit('full', { table: t });
       return null;
     }
-    const seats = freeSeats(target);
-    const seat = seats[Math.floor(Math.random() * seats.length)];
-    const g = makeGuest(target, seat);
-    target.guests.push(g);
-    Bus.emit('guestArrive', { table: target, guest: g });
-    return g;
+    return seatAt(target, typeId);
   }
 
   // 客人離桌，變成走向門口的人
@@ -75,18 +89,32 @@ const Sim = (() => {
     Bus.emit('guestLeave', { table: t, guest: g, why });
   }
 
+  // 這桌在座客人的底池加成（P4：依客人種類；P4 關閉：每位大戶 +30%）
+  function potAddOf(seated) {
+    if (!p4()) return CONFIG.guest.whale.potBonus * seated.filter(g => g.kind === 'whale').length;
+    return seated.reduce((a, g) => { const ty = P4.typeOf(g.typeId); return a + (ty && ty.mods.potBonus ? ty.mods.potBonus : 0); }, 0);
+  }
+
   // ---- 一手牌結束 ----
   function finishHand(t, ti) {
     const seated = seatedOf(t);
     const whales = seated.filter(g => g.kind === 'whale').length;
-    const rake = Game.rakeFor(t, seated.length, whales);
     const st = S();
-    Game.earn(rake);
-    incomeLog.push([st.clubAgeSec, rake]);
+    let rake = Game.rakeFor(t, seated.length, whales, potAddOf(seated));
     st.totalHands++;
     t.hands++;
+    let bigPot = null;
+    if (t.noRake > 0) { t.noRake--; rake = 0; }          // P4 事件「這手作廢重發」：不抽水
+    else if (p4()) {
+      bigPot = P4.rollBigPot(t, seated);                  // 'big' 大底池 ／ 'royal' 皇家同花順 ／ null
+      if (bigPot) rake *= bigPot === 'royal' ? CONFIG_P4.bigPot.royalRakeMult : CONFIG_P4.bigPot.rakeMult;
+    }
+    Game.earn(rake);
+    incomeLog.push([st.clubAgeSec, rake]);
+    rakeLog.push([st.clubAgeSec, rake]);
+    if (rake > (st.bestHandRake || 0)) st.bestHandRake = rake;
     if (!st.flags.firstRake) st.flags.firstRake = true;
-    Bus.emit('hand', { table: t, index: ti, rake, players: seated.length });
+    Bus.emit('hand', { table: t, index: ti, rake, players: seated.length, bigPot });
     // 停留時間用完的人，打完這手就走
     seated.filter(g => g.stayLeft <= 0).forEach(g => leave(t, g, 'stay'));
   }
@@ -124,12 +152,19 @@ const Sim = (() => {
 
       const tier = Game.tierOf(t);
       const seated = seatedOf(t);
+      // P4 事件「客人想辦小比賽」：暫停發牌，客人不會因此流失（停留、耐心都不倒數）
+      const paused = t.pausedUntil > st.clubAgeSec;
 
-      if (t.state === 'playing') {
+      if (paused) {
+        // 什麼都不倒數
+      } else if (t.state === 'playing') {
         if (seated.length < tier.minPlayers) {
           t.state = 'waiting'; t.handTimer = 0;
         } else {
-          seated.forEach(g => { g.stayLeft -= dt; });
+          // 停留時間倒數：P4 事件的停留效果、老 K 在桌上時同桌其他人倒數變慢
+          const stayRate = 1 / Game.modMult('stayMult', t);
+          const pro = p4() ? P4.tableStayTick(seated) : null;
+          seated.forEach(g => { g.stayLeft -= dt * stayRate * (pro && pro.who !== g ? pro.mult : 1); });
           t.handTimer += dt;
           if (t.handTimer >= Game.handSec(t)) {
             t.handTimer = 0;
@@ -142,8 +177,9 @@ const Sim = (() => {
           t.state = 'playing'; t.handTimer = 0;
         } else {
           // 等人：坐著的人耐心倒數（累計不重置）
+          const patRate = 1 / Game.modMult('patienceMult', t);
           seated.forEach(g => {
-            g.patienceLeft -= dt;
+            g.patienceLeft -= dt * patRate;
             if (g.patienceLeft <= 0) { g.phase = 'giveup'; g._giveup = CONFIG.proto.giveUpBubbleSec; }
           });
         }
@@ -165,6 +201,10 @@ const Sim = (() => {
     // 收入紀錄只留最近一段
     const cut = st.clubAgeSec - CONFIG.proto.rateWindowSec;
     while (incomeLog.length && incomeLog[0][0] < cut) incomeLog.shift();
+    const cutM = st.clubAgeSec - (typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.M.windowMin * 60 : 300);
+    while (rakeLog.length && rakeLog[0][0] < cutM) rakeLog.shift();
+
+    if (p4()) P4.tick(dt);
   }
 
   // 每秒收入（最近 60 秒平均）
@@ -173,6 +213,12 @@ const Sim = (() => {
     const span = Math.min(CONFIG.proto.rateWindowSec, Math.max(1, st.clubAgeSec));
     return incomeLog.reduce((a, x) => a + x[1], 0) / span;
   }
+  // P4 的 M：最近 5 分鐘抽水總額 ÷ 5。回傳 { sum, coverSec }，由 P4.M() 決定要不要用保底
+  function rakeWindow() {
+    const st = S();
+    return { sum: rakeLog.reduce((a, x) => a + x[1], 0), coverSec: Math.max(0, st.clubAgeSec - rakeLogStart) };
+  }
+  function resetRakeLog() { rakeLog.length = 0; rakeLogStart = S() ? S().clubAgeSec : 0; }
 
   // ---- 對照表：需求 D → 平均在打牌的人數 ----
   function fillLookup(D, minPlayers) {
@@ -189,11 +235,13 @@ const Sim = (() => {
   }
 
   // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
+  // P4：事件的暫時效果、大底池、大戶都不算；圖鑑的永久抽水加成照算
   function offlineCalc(awaySec) {
     const st = S();
     const cfg = CONFIG.offline;
     const capSec = Math.min(awaySec, cfg.maxHours * 3600);
     const heatFrom = st.heat;
+    const codexM = 1 + Game.codexRakeBonus();
     const per = st.tables.map(t => ({ name: t.id + ' 號桌', income: 0, nSum: 0, min: Game.tierOf(t).minPlayers, mins: 0 }));
     let income = 0, hands = 0;
     let remain = capSec;
@@ -207,8 +255,8 @@ const Sim = (() => {
       st.tables.forEach((t, i) => {
         const tier = Game.tierOf(t);
         const n = fillLookup(demandD(t, st.heat, slotM, fameM), tier.minPlayers);
-        const hs = Game.handSec(t);
-        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate, tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel);
+        const hs = CONFIG.time.baseHandSec * Math.pow(CONFIG.upgrades.dealer.handTimeMult, t.dealerLv);   // 不套用事件的發牌效果
+        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate, tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM;
         const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
         income += inc;
         per[i].income += inc;
@@ -226,11 +274,14 @@ const Sim = (() => {
     if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
     st.clubAgeSec += awaySec;
     st.totalHands += hands;
-    st.tables.forEach(t => { t.hands = Math.round(t.hands); });
+    st.tables.forEach(t => { t.hands = Math.round(t.hands); t.noRake = 0; if (t.pausedUntil < st.clubAgeSec) t.pausedUntil = 0; });
     Game.earn(income);
+    Game.activeMods();   // 離開期間過期的暫時效果直接移除
     repopulate();
     leavers.length = 0;
     incomeLog.length = 0;
+    resetRakeLog();
+    if (p4()) P4.onOffline(awaySec);
     return {
       awaySec, capped: awaySec > capSec, income, hands: Math.round(hands),
       heatFrom, heatTo: st.heat,
@@ -238,7 +289,7 @@ const Sim = (() => {
     };
   }
 
-  // 離線回來：每張桌直接擺上對照表人數的客人
+  // 離線回來：每張桌直接擺上對照表人數的客人（P4：這些客人算「來過店裡」，圖鑑見過次數會加）
   function repopulate() {
     const st = S();
     st.tables.forEach(t => {
@@ -251,6 +302,7 @@ const Sim = (() => {
         g.phase = 'seated';
         g.stayLeft *= Math.random();   // 已經坐了一段時間
         t.guests.push(g);
+        Bus.emit('guestArrive', { table: t, guest: g, quiet: true });
       });
       t.state = n >= tier.minPlayers ? 'playing' : 'waiting';
       t.handTimer = Math.random() * Game.handSec(t);
@@ -266,15 +318,23 @@ const Sim = (() => {
       const g = makeGuest(t, seat);
       g.phase = 'seated';
       t.guests.push(g);
+      Bus.emit('guestArrive', { table: t, guest: g, quiet: true });
     });
   }
 
   // 短時間離開（少於離線門檻）：直接照常模擬補上
-  function fastForward(sec) {
+  // background：玩家其實不在畫面前（切背景回來補時間），P4 事件卡「畫面開著」的計時不算這段
+  let bgFF = false;
+  function fastForward(sec, background) {
     const stepSec = CONFIG.proto.simStepSec;
     let left = sec;
-    while (left > 0) { const d = Math.min(stepSec, left); step(d); left -= d; }
+    bgFF = !!background;
+    try { while (left > 0) { const d = Math.min(stepSec, left); step(d); left -= d; } } finally { bgFF = false; }
   }
 
-  return { step, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest };
+  return {
+    step, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest,
+    seatAt, leave, potAddOf, rakeWindow, resetRakeLog,
+    get backgroundFF() { return bgFF; },
+  };
 })();

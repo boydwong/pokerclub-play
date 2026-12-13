@@ -6,7 +6,7 @@ const Debug = (() => {
 
   function init(hooks) {
     // 主控台也能用：window.PC.Game.S 看存檔狀態
-    window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock };
+    window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock, CONFIG_P4, P4, P4UI };
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
@@ -24,6 +24,10 @@ const Debug = (() => {
       <div class="dbg-row"><button data-act="save">立即存檔</button><button data-act="reset">重置存檔</button><button data-act="restore">還原備份</button></div>
       <div class="dbg-row"><b>雲端</b><button data-act="net">模擬斷線</button><button data-act="sync">立即同步</button><button data-act="conflict">雲端放另一份</button></div>
       <div class="dbg-row"><button data-act="device">清掉本機（換裝置）</button><button data-act="clock">裝置時間 +3 小時</button><button data-act="clock0">裝置時間歸零</button></div>
+      <div class="dbg-row"><b>P4</b><button data-p4="event">觸發事件卡</button><select id="dbgCard"><option value="">隨機</option>${CONFIG_P4.events.cards.map(c => `<option value="${c.id}">#${c.id} ${c.title}</option>`).join('')}</select><button data-p4="cool">清冷卻</button></div>
+      <div class="dbg-row"><b>名氣</b><button data-p4="tier">升到下一段</button>${CONFIG_P4.proto.debugHands.map(h => `<button data-hands="${h}">+${Fmt.num(h)} 手</button>`).join('')}</div>
+      <div class="dbg-row"><b>圖鑑</b><button data-p4="dex1">收錄 1 位</button><button data-p4="dexAll">全部收錄</button></div>
+      <div class="dbg-row"><b>底池</b><button data-p4="big">下一手大底池</button><button data-p4="royal">下一手皇家同花順</button></div>
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -35,6 +39,14 @@ const Debug = (() => {
       if (b.dataset.speed) { speed = Number(b.dataset.speed); }
       if (b.dataset.coins) { Game.earn(Number(b.dataset.coins)); } // 也算進累計收入，方便測解鎖
       if (b.dataset.heat) { Game.addHeat(Number(b.dataset.heat), 'debug'); }
+      // ---- P4 工具 ----
+      if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
+      if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
+      if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }
+      if (b.dataset.p4 === 'tier') { UI.toast(P4.debug.tierUp() ? '升段！' : '已經是最高段'); }
+      if (b.dataset.p4 === 'dex1') { const n = P4.debug.codexOne(); UI.toast(n ? '收錄：' + n : '已經全部收錄'); }
+      if (b.dataset.p4 === 'dexAll') { P4.debug.codexAll(); UI.toast('圖鑑全部收錄'); }
+      if (b.dataset.p4 === 'big' || b.dataset.p4 === 'royal') { P4.debug.bigPot(b.dataset.p4); UI.toast('下一手開桌的牌局會出現' + (b.dataset.p4 === 'royal' ? '皇家同花順' : '大底池')); }
       if (b.dataset.act === 'offline') {
         const h = Number(document.getElementById('dbgHours').value) || 0;
         hooks.simulateOffline(h * 3600);
@@ -75,7 +87,7 @@ const Debug = (() => {
     const info = document.getElementById('dbgInfo');
     if (!info || !Game.S) return;
     const s = Game.S;
-    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜名氣 Lv${Game.fameLevel()}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
+    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜名氣 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
     const a = Sync.status();
     const c = document.getElementById('dbgCloud');
     if (c) c.textContent = `後端 ${a.mode === 'real' ? '真 Firebase' : '模擬'}${Cloud.why ? '（' + Cloud.why + '）' : ''}｜uid ${a.uid || '—'}｜${a.anon ? '訪客' : a.email}｜${a.offline ? '斷線中' : '連線'}｜伺服器時間差 ${a.serverDiff == null ? '未取得' : (a.serverDiff / 1000).toFixed(1) + ' 秒'}｜已比對 ${a.reconciled ? '是' : '否'}｜rev ${s.rev}/${s.syncedRev}${a.error ? '｜錯誤 ' + a.error : ''}`;

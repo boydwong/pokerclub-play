@@ -1,0 +1,421 @@
+// P4 留存四項的規則：名氣段位、隨機事件卡、客人圖鑑、大底池（docs/企劃.md 第 13～20 節）
+// 數字全部在 CONFIG_P4（js/config.js）；畫面在 js/p4ui.js
+// 會發出的 Bus 事件：fameUp {lv}、eventPending、eventResolved {card, opt, result, auto}、collect {id, guest}
+const P4 = (() => {
+  const C = () => CONFIG_P4;
+  const st = () => Game.S;
+  const on = () => Game.p4On();
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pickOne = arr => arr[Math.floor(Math.random() * arr.length)];
+
+  // ================= 客人種類 =================
+  const typeOf = id => (id && C().guests.types.find(x => x.id === id)) || null;
+  const needOf = ty => C().guests.collectNeed[ty.rarity] || 5;
+  const typeName = id => { const ty = typeOf(id); return ty ? ty.name : '一位客人'; };
+
+  // 依段位、桌子盲注、時段、事件效果，抽一位走進門的客人種類
+  function pickType(t) {
+    const s = st();
+    const slot = Game.timeSlotsUnlocked() ? Game.slotAt().name : null;
+    const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1);
+    const list = C().guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || (t && t.tierId >= ty.minTier)));
+    const w = list.map(ty => {
+      let k = 1;
+      if (slot && ty.slotMult) k = ty.slotMult[slot] != null ? ty.slotMult[slot] : (ty.slotMult._other != null ? ty.slotMult._other : 1);
+      return ty.weight * k * gw(ty.id);
+    });
+    const sum = w.reduce((a, b) => a + b, 0);
+    let r = Math.random() * sum;
+    for (let i = 0; i < list.length; i++) { r -= w[i]; if (r < 0) return list[i]; }
+    return list[list.length - 1] || null;
+  }
+  // 老 K 在桌上：同桌其他人停留倒數 ×0.9 速度
+  function tableStayTick(seated) {
+    const who = seated.find(g => { const ty = typeOf(g.typeId); return ty && ty.mods.tableStayTick; });
+    return who ? { who, mult: typeOf(who.typeId).mods.tableStayTick } : null;
+  }
+
+  // ================= M＝目前每分鐘收入 =================
+  // 最近 5 分鐘抽水 ÷ 5，最少 baseM。剛開機／剛從離線回來（紀錄不到 1 分鐘）先用上次記下的 M。
+  function M() {
+    const s = st(), w = Sim.rakeWindow(), base = C().M.baseM;
+    if (w.coverSec >= C().proto.mMinCoverSec) {
+      const mins = Math.min(C().M.windowMin, w.coverSec / 60);
+      const m = Math.max(base, w.sum / mins);
+      s.lastM = m;
+      return m;
+    }
+    return Math.max(base, s.lastM || 0);
+  }
+
+  // ================= 熱度（人氣）與暫時效果 =================
+  const KIND_KEY = { arrival: 'arrivalMult', stay: 'stayMult', patience: 'patienceMult', rake: 'rakeMult', handTime: 'handTimeMult' };
+  let modSeq = 0;
+  function addBuff(kind, mult, min, tableIdx, src) {
+    const s = st();
+    const m = { id: 'ev' + Date.now().toString(36) + (modSeq++), kind, until: s.clubAgeSec + min * 60, table: tableIdx == null ? null : tableIdx };
+    m[KIND_KEY[kind]] = mult;
+    if (src) m.src = String(src).slice(0, 20);
+    Game.activeMods().push(m);
+    return m;
+  }
+  // 熱度增減（企劃 15-6）：熱度條出現前改成「來客 ×(1 ± X/100)，20 分鐘」，避免開幕熱潮期間加的熱度永遠留著
+  function addHeat(v, src) {
+    if (!v) return;
+    if (!Game.heatVisible()) addBuff('arrival', 1 + v / 100, C().events.preHeatBarBuffMin, null, src);
+    else Game.addHeat(v, src);
+  }
+
+  // ================= 名氣段位 =================
+  const tierInfo = lv => C().fameTiers[Math.max(1, Math.min(C().fameTiers.length, lv)) - 1];
+  // 下一段還差多少：{ next, hands:[有,要], tables:[有,要], ratio（兩個條件裡完成度較低的）}
+  function nextTierProgress() {
+    const s = st();
+    const next = C().fameTiers[s.fameTierLv];   // fameTierLv 從 1 算，剛好是下一段的索引
+    if (!next) return null;
+    const h = Math.min(1, s.totalHands / Math.max(1, next.needHands)), t = Math.min(1, s.tables.length / Math.max(1, next.needTables));
+    return { next, hands: [Math.floor(s.totalHands), next.needHands], tables: [s.tables.length, next.needTables], ratio: Math.min(h, t) };
+  }
+  function checkFame() {
+    const s = st();
+    for (;;) {
+      const next = C().fameTiers[s.fameTierLv];
+      if (!next || s.tables.length < next.needTables || s.totalHands < next.needHands) return;
+      s.fameTierLv = next.lv;
+      addHeat(C().fameTierUp.heatBonus, 'fameUp');
+      if (next.lv === C().events.unlockFameLv) scheduleFirstCard();
+      Bus.emit('fameUp', { lv: next.lv });
+    }
+  }
+
+  // ================= 客人圖鑑 =================
+  function codexOf(id) {
+    const s = st();
+    if (!s.codex[id]) s.codex[id] = { seen: 0, got: false, isNew: false, tc: [] };
+    return s.codex[id];
+  }
+  const got = id => !!(st().codex[id] && st().codex[id].got);
+  // 見過次數 +n（ti：在第幾張桌；g：場上的那位客人，收錄時頭上冒愛心）
+  function seeType(id, n, ti, g) {
+    const ty = typeOf(id);
+    if (!ty) return;
+    const c = codexOf(id);
+    c.seen += n;
+    if (ti != null && ti >= 0) c.tc[ti] = (c.tc[ti] || 0) + 1;
+    if (!c.got && c.seen >= needOf(ty)) collect(id, g);
+  }
+  function collect(id, g) {
+    const c = codexOf(id);
+    c.got = true; c.isNew = true;
+    const m = M();
+    Game.earn(C().guests.reward.perCollectM * m);
+    const s = st();
+    s.flags.firstCollect = true;
+    if (g) g._heartAt = s.clubAgeSec;
+    Bus.emit('collect', { id, guest: g || null, coins: C().guests.reward.perCollectM * m, count: Game.codexGotCount() });
+  }
+  Bus.on('guestArrive', e => {
+    if (!on() || !e.guest || !e.guest.typeId) return;
+    const s = st();
+    seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);
+    // 直播主小葵走進門：熱度 +2（熱度條出現後才有）
+    const ty = typeOf(e.guest.typeId);
+    if (!e.quiet && ty && ty.mods.heatOnArrive && Game.heatVisible()) Game.addHeat(ty.mods.heatOnArrive, 'streamer');
+  });
+  Bus.on('buyTable', () => { if (on()) checkFame(); });
+
+  // ================= 大底池 =================
+  let forceBigPot = null;   // 除錯：下一手指定開出大底池／皇家同花順
+  function rollBigPot(t, seated) {
+    const bp = C().bigPot, s = st();
+    let kind = null;
+    if (forceBigPot) { kind = forceBigPot; forceBigPot = null; }
+    else if (s.totalHands - 1 < bp.guaranteedAtHand && s.totalHands >= bp.guaranteedAtHand) kind = 'big';   // 全遊戲第 40 手保證一次（離線後手數有小數，用「剛跨過」判斷）
+    else if (Math.random() < bp.royalChance) kind = 'royal';          // 先判斷皇家同花順
+    else {
+      let chance = bp.chance + bp.perWhaleAdd * seated.filter(g => g.kind === 'whale').length;
+      // 阿哲在桌 ×1.5、陳董在桌 ×2（同種類只算一次，乘在最後）
+      const seen = new Set();
+      seated.forEach(g => { const ty = typeOf(g.typeId); if (ty && ty.mods.bigPotChance && !seen.has(ty.id)) { seen.add(ty.id); chance *= ty.mods.bigPotChance; } });
+      if (Math.random() < chance) kind = 'big';
+    }
+    if (kind === 'big') s.bigPotCount++;
+    if (kind === 'royal') s.royalCount++;
+    if (kind) s.flags.firstBigPot = true;
+    return kind;
+  }
+
+  // ================= 隨機事件卡 =================
+  const E = () => st().events;
+  const cardOf = id => C().events.cards.find(c => c.id === id) || null;
+  const eventsUnlocked = () => on() && st().fameTierLv >= C().events.unlockFameLv;
+  const tableName = ti => (ti == null ? '' : (ti + 1) + ' 號桌');
+  const randInterval = () => rand(C().events.intervalMinSec, C().events.intervalMaxSec);
+  function scheduleFirstCard() { const e = E(); if (!e.pending && e.nextAt == null) e.nextAt = st().onSec + C().events.firstCardDelaySec; }
+
+  // 條件符合就回傳卡片要用的「哪張桌、哪位客人」，不符合回傳 null
+  function condCtx(card) {
+    const c = card.cond || {}, s = st(), T = s.tables;
+    const idxs = f => T.map((t, i) => f(t) ? i : -1).filter(i => i >= 0);
+    let table = null, guest = null;
+    if (c.minTables && T.length < c.minTables) return null;
+    if (c.minFameLv && s.fameTierLv < c.minFameLv) return null;
+    if (c.minTierOwned && !T.some(t => t.tierId >= c.minTierOwned)) return null;
+    if (c.heatBarShown && !Game.heatVisible()) return null;
+    if (c.heatBelow != null && s.heat >= c.heatBelow) return null;
+    if (c.collected && !got(c.collected)) return null;
+    if (c.collectedAny) { const l = c.collectedAny.filter(got); if (!l.length) return null; guest = pickOne(l); }
+    const need = (cond, f) => { if (!cond) return true; const l = idxs(f); if (!l.length) return false; table = pickOne(l); return true; };
+    if (!need(c.anyTableFull, t => t.guests.length >= CONFIG.table.seats)) return null;
+    if (!need(c.anyTablePlaying, t => t.state === 'playing')) return null;
+    if (!need(c.tableSeatedAtLeast, t => Sim.seatedOf(t).length >= c.tableSeatedAtLeast)) return null;
+    if (!need(c.tablePlayingServiceBelow != null, t => t.state === 'playing' && t.serviceLv < c.tablePlayingServiceBelow)) return null;
+    // 卡片文字有 {guest}：從那桌在座的客人挑一位
+    if (!guest && /\{guest\}/.test(card.text)) {
+      const pool = (table != null ? Sim.seatedOf(T[table]) : T.reduce((a, t) => a.concat(Sim.seatedOf(t)), [])).filter(g => g.typeId);
+      if (pool.length) guest = pickOne(pool).typeId;
+    }
+    return { table, guest };
+  }
+  // 依權重抽一張（offline：只抽離線安全卡）
+  function drawCard(offline) {
+    const e = E(), s = st();
+    const recent = e.recent.slice(0, C().events.noRepeatLast);
+    let pool = [];
+    if (!e.firstDone) {
+      const first = cardOf(C().events.firstCardId), ctx = first && condCtx(first);
+      if (ctx) pool = [{ card: first, ctx }];
+    }
+    if (!pool.length) C().events.cards.forEach(card => {
+      if (offline && C().events.offline.onlySafe && !card.safe) return;
+      if ((e.cooldown[card.id] || 0) > s.clubAgeSec || recent.includes(card.id)) return;
+      const ctx = condCtx(card);
+      if (ctx) pool.push({ card, ctx });
+    });
+    if (!pool.length) return false;
+    const sum = pool.reduce((a, x) => a + (x.card.weight || 10), 0);
+    let r = Math.random() * sum, pick = pool[pool.length - 1];
+    for (const x of pool) { r -= (x.card.weight || 10); if (r < 0) { pick = x; break; } }
+    startCard(pick.card, pick.ctx, offline);
+    return true;
+  }
+  function startCard(card, ctx, offline) {
+    const e = E(), s = st();
+    e.pending = { id: card.id, table: ctx.table, guest: ctx.guest, m: M(), shown: 0, offline: !!offline };
+    e.recent = [card.id].concat(e.recent.filter(x => x !== card.id)).slice(0, 10);
+    e.cooldown[card.id] = s.clubAgeSec + card.cooldownH * 3600;
+    e.firstDone = true;
+    e.nextAt = null;
+    Bus.emit('eventPending', { card });
+  }
+
+  // 效果要作用在哪張桌：卡片指定的桌，或依 pick（等級最高／最低的桌）
+  function effTable(eff, P) {
+    const T = st().tables;
+    if (eff.pick === 'highestTier' || eff.to === 'highest') {
+      let best = 0; T.forEach((t, i) => { const b = T[best]; if (t.tierId > b.tierId || (t.tierId === b.tierId && t.tableLevel > b.tableLevel)) best = i; }); return best;
+    }
+    if (eff.pick === 'lowestTier') { let lo = 0; T.forEach((t, i) => { if (t.tierId < T[lo].tierId) lo = i; }); return lo; }
+    return P.table != null && P.table < T.length ? P.table : null;
+  }
+  // 事件叫來的客人，優先去「還沒開桌、差最少人就能開」的桌
+  function bestOpenTable() {
+    const T = st().tables;
+    const free = T.filter(t => Sim.freeSeats(t).length);
+    if (!free.length) return null;
+    const waiting = free.filter(t => t.state !== 'playing');
+    const pool = waiting.length ? waiting : free;
+    pool.sort((a, b) => (Game.tierOf(a).minPlayers - Sim.seatedOf(a).length) - (Game.tierOf(b).minPlayers - Sim.seatedOf(b).length));
+    return pool[0];
+  }
+  function queueGuest(typeId, tableIdx, waitSec, delaySec) {
+    const s = st(), now = s.clubAgeSec + (delaySec || 0);
+    s.waitlist.push({ typeId, table: tableIdx, notBefore: now, until: now + waitSec });
+  }
+
+  // 選項的花費（金幣）
+  function costOf(opt, P) { return opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 && f.chance == null ? -f.m * P.m : 0), 0); }
+
+  // 套用一個效果；回傳畫面要顯示的效果小標
+  function applyEffect(f, P) {
+    const s = st(), T = s.tables;
+    const ti = effTable(f, P), t = ti != null ? T[ti] : null;
+    switch (f.t) {
+      case 'coins':
+        if (f.m < 0) Game.spend(-f.m * P.m); else Game.earn(f.m * P.m);
+        break;
+      case 'heat': addHeat(f.v, 'event'); break;
+      case 'buff': addBuff(f.kind, f.mult, f.min, f.scope === 'table' ? ti : null, 'event'); break;
+      case 'noRake': if (t) t.noRake = (t.noRake || 0) + f.hands; break;
+      case 'leave':
+        if (t) Sim.seatedOf(t).filter(g => g.kind !== 'whale').sort(() => Math.random() - 0.5).slice(0, f.n).forEach(g => Sim.leave(t, g, 'event'));
+        if (f.alsoHeat) addHeat(f.alsoHeat, 'event');
+        break;
+      case 'spawn':
+        for (let k = 0; k < (f.n || 1); k++) {
+          if (f.to === 'queue') queueGuest(f.guest, ti, f.patienceSec || C().proto.bestOpenPatienceSec, 0);
+          else if (f.to === 'highest') queueGuest(f.guest, ti, f.patienceSec || 1800, Math.random() * (f.delaySecMax || 0));
+          else {
+            const target = f.to === 'table' && t ? (Sim.freeSeats(t).length ? t : null) : bestOpenTable();
+            if (target) Sim.seatAt(target, f.guest);
+            else queueGuest(f.guest, f.to === 'table' ? ti : null, f.patienceSec || C().proto.bestOpenPatienceSec, 0);
+          }
+        }
+        break;
+      case 'sight': { const id = f.guest === 'target' ? P.guest : f.guest; if (id) seeType(id, f.n, null, null); break; }
+      case 'pauseTable': if (t) { t.pausedUntil = s.clubAgeSec + f.min * 60; } break;
+      case 'guestWeight': {
+        const m = { id: 'gw' + Date.now().toString(36) + (modSeq++), kind: 'guestWeight', until: s.clubAgeSec + f.min * 60, table: null, guestWeight: {} };
+        m.guestWeight[f.guest] = f.mult;
+        Game.activeMods().push(m);
+        break;
+      }
+    }
+  }
+
+  // 玩家選了第 idx 個選項（auto：沒處理、店員照預設）。回傳結果 { text, tags } 或 null（錢不夠）
+  function choose(idx, auto) {
+    const e = E(), P = e.pending;
+    if (!P) return null;
+    const card = cardOf(P.id), opt = card && card.options[idx];
+    if (!opt) return null;
+    if (!auto && st().coins + 1e-6 < costOf(opt, P)) return null;
+    let happened = null;
+    const tags = [];
+    opt.effects.forEach(f => {
+      if (f.chance != null) { const hit = Math.random() < f.chance; happened = hit; if (!hit) return; }
+      applyEffect(f, P);
+      fxTagsOf(f, P, false).forEach(x => tags.push(x));
+    });
+    const R = C().resultText, k = card.id + '-' + idx;
+    let text = R[k + (happened === false ? '-no' : '-ok')] || R[k] || '處理好了。';
+    text = text.replace(/\{guest\}/g, typeName(P.guest));
+    e.pending = null;
+    e.nextAt = st().onSec + randInterval();
+    const result = { text, tags, auto: !!auto };
+    Bus.emit('eventResolved', { card, opt, result, auto: !!auto });
+    return result;
+  }
+  function autoResolve() {
+    const P = E().pending, card = P && cardOf(P.id);
+    if (!card) { E().pending = null; return; }
+    const idx = Math.max(0, card.options.findIndex(o => o.isDefault));
+    choose(idx, true);
+  }
+
+  // ---- 效果小標（畫面用）：好處綠 fxu、壞處紅 fxd、有機會的事橘 fxr ----
+  const KIND_NAME = { arrival: '來客', stay: '停留時間', patience: '耐心', rake: '抽水', handTime: '發牌時間' };
+  const sign = v => (v > 0 ? '+' : '−') + Math.abs(v);
+  const multTxt = m => '×' + (Math.round(m * 100) / 100);
+  function fxTagsOf(f, P, preview) {
+    const ti = effTable(f, P), tn = tableName(ti);
+    const out = [];
+    const chance = preview && f.chance != null;
+    const add = (cls, text) => out.push({ cls: chance ? 'fxr' : cls, text: (chance ? '有機會 ' : '') + text });
+    const heatTag = v => Game.heatVisible() ? add(v > 0 ? 'fxu' : 'fxd', '熱度 ' + sign(v)) : add(v > 0 ? 'fxu' : 'fxd', '來客 ' + sign(v) + '%（' + C().events.preHeatBarBuffMin + ' 分）');
+    switch (f.t) {
+      case 'coins': if (f.m > 0) add('fxu', '金幣 +' + f.m + 'M'); break;
+      case 'heat': heatTag(f.v); break;
+      case 'buff': {
+        const good = f.kind === 'handTime' ? f.mult < 1 : f.mult > 1;
+        add(good ? 'fxu' : 'fxd', (f.scope === 'table' && tn ? tn + ' ' : '') + KIND_NAME[f.kind] + ' ' + multTxt(f.mult) + '（' + f.min + ' 分）');
+        break;
+      }
+      case 'noRake': add('fxd', (tn || '這桌') + ' ' + f.hands + ' 手不抽水'); break;
+      case 'leave': add('fxd', (tn || '這桌') + ' ' + f.n + ' 位客人離開'); if (f.alsoHeat) heatTag(f.alsoHeat); break;
+      case 'spawn': {
+        const nm = typeName(f.guest);
+        if (f.to === 'queue') add('fxu', nm + '等位（耐心 ' + Math.round((f.patienceSec || 300) / 60) + ' 分）');
+        else if (f.to === 'table') add('fxu', nm + '馬上入座');
+        else if (f.to === 'highest') add('fxu', nm + '晚點會到' + (tn ? '（' + tn + '）' : ''));
+        else add('fxu', (f.n || 1) + ' 位' + nm + '上門');
+        break;
+      }
+      case 'sight': add('fxu', typeName(f.guest === 'target' ? P.guest : f.guest) + ' 圖鑑 +' + f.n + ' 次'); break;
+      case 'pauseTable': add('fxd', (tn || '一張桌') + ' 暫停發牌 ' + f.min + ' 分'); break;
+      case 'guestWeight': add('fxu', typeName(f.guest) + '更常來（' + f.min + ' 分）'); break;
+    }
+    return out;
+  }
+  // 選項的預覽：{ tags, cost（金幣）, costM, afford }
+  function optionView(card, idx, P) {
+    const opt = card.options[idx];
+    const tags = [];
+    opt.effects.forEach(f => fxTagsOf(f, P, true).forEach(x => tags.push(x)));
+    const costM = opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 ? -f.m : 0), 0);
+    const cost = costOf(opt, P);
+    return { label: opt.label, isDefault: !!opt.isDefault, tags, costM, cost, afford: st().coins + 1e-6 >= cost };
+  }
+  // 卡片文字：{table}、{guest} 換成實際的桌號與客人名字
+  function cardText(card, P) {
+    return card.text.replace(/\{table\}/g, tableName(P.table) || '一張桌').replace(/\{guest\}/g, typeName(P.guest));
+  }
+
+  // ================= 每一步（Sim.step 最後呼叫）=================
+  let offlineDue = false;
+  function tick(dt) {
+    const s = st();
+    const away = Sim.backgroundFF;          // 切背景回來補時間：不算「畫面開著」
+    if (!away) s.onSec = (s.onSec || 0) + dt;
+    checkFame();
+    // 門口等位的客人：有空位就入座，等太久就走
+    if (s.waitlist.length) {
+      for (let i = s.waitlist.length - 1; i >= 0; i--) {
+        const w = s.waitlist[i];
+        if (s.clubAgeSec < w.notBefore) continue;
+        if (s.clubAgeSec > w.until) { s.waitlist.splice(i, 1); continue; }
+        let t = w.table != null ? s.tables[w.table] : null;
+        if (t && !Sim.freeSeats(t).length) t = null;
+        if (!t && w.table == null) t = s.tables.filter(x => Sim.freeSeats(x).length && (!typeOf(w.typeId).minTier || x.tierId >= typeOf(w.typeId).minTier)).sort((a, b) => b.tierId - a.tierId)[0] || null;
+        if (t) { s.waitlist.splice(i, 1); Sim.seatAt(t, w.typeId); }
+      }
+    }
+    if (!eventsUnlocked()) return;
+    const e = E();
+    const cardOpen = typeof P4UI !== 'undefined' && P4UI.cardOpen;
+    if (e.pending) {
+      if (!cardOpen && !away) e.pending.shown += dt;
+      if (e.pending.shown >= C().events.autoResolveSec && !cardOpen) { autoResolve(); Bus.emit('autoResolved', {}); }
+      return;
+    }
+    const modal = typeof UI !== 'undefined' && UI.modalOpen && UI.modalOpen();
+    if (offlineDue && !modal) { offlineDue = false; if (drawCard(true)) return; }
+    if (e.nextAt == null) { if (!e.firstDone) scheduleFirstCard(); else e.nextAt = s.onSec + randInterval(); return; }
+    if (s.onSec >= e.nextAt && !modal) { if (!drawCard(false)) e.nextAt = s.onSec + randInterval(); }
+  }
+  // 離線回來：離開超過 30 分鐘，收下離線收益後給 1 張「離線安全卡」
+  function onOffline(awaySec) {
+    if (eventsUnlocked() && awaySec >= C().events.offline.minAwaySec && !E().pending) offlineDue = true;
+  }
+
+  // ================= 除錯 =================
+  const debug = {
+    event(id) {
+      const e = E();
+      if (!eventsUnlocked()) { st().fameTierLv = Math.max(st().fameTierLv, C().events.unlockFameLv); }
+      e.pending = null;
+      if (id) { const card = cardOf(id), ctx = card && (condCtx(card) || { table: st().tables.length ? 0 : null, guest: card.cond.collectedAny ? card.cond.collectedAny[0] : (card.cond.collected || null) }); if (card) { startCard(card, ctx, false); return true; } }
+      e.firstDone = true;
+      return drawCard(false);
+    },
+    clearCooldown() { E().cooldown = {}; E().recent = []; },
+    tierUp() {
+      const s = st(), next = C().fameTiers[s.fameTierLv];
+      if (!next) return false;
+      while (s.tables.length < next.needTables && Game.canAddTable()) { Game.earn(Game.newTableCost()); Game.buyNewTable(); }
+      if (s.totalHands < next.needHands) s.totalHands = next.needHands;
+      checkFame();
+      return true;
+    },
+    codexAll() { C().guests.types.forEach(ty => { const c = codexOf(ty.id); if (!c.got) seeType(ty.id, Math.max(1, needOf(ty) - c.seen), null, null); }); },
+    codexOne() { const ty = C().guests.types.find(x => !got(x.id)); if (ty) seeType(ty.id, needOf(ty) - codexOf(ty.id).seen, null, null); return ty ? ty.name : null; },
+    bigPot(kind) { forceBigPot = kind || 'big'; },
+  };
+
+  return {
+    typeOf, typeName, needOf, pickType, tableStayTick, M, addHeat, addBuff, tierInfo, nextTierProgress, checkFame,
+    codexOf, got, seeType, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, costOf, tableName,
+    tick, onOffline, debug, KIND_NAME,
+    get offlineDue() { return offlineDue; },
+  };
+})();

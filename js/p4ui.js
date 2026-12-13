@@ -1,0 +1,500 @@
+// P4 的畫面：資訊列第二列（段位徽章＋進度條＋熱度）、事件信封與事件卡、客人圖鑑、名氣段位面板、升段慶祝、大底池
+// 照 design/mockup-p4.html 與 docs/美術規範.md 第 9、11 節。規則在 js/p4.js
+const P4UI = (() => {
+  const $ = sel => document.querySelector(sel);
+  const st = () => Game.S;
+  const on = () => Game.p4On();
+  const C = () => CONFIG_P4;
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const paintIcons = root => root.querySelectorAll('canvas[data-icon]').forEach(cv => { if (!cv._p) { Px.paintIcon(cv, cv.dataset.icon); cv._p = 1; } });
+  const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+  const SHORT = { clerk: '小陳', student: '阿哲', teacher: '林伯', driver: '阿明', owl: '夜貓設計師', mom: '家管美玲', prof: '數學教授', streamer: '直播主', pro: '老 K', tourist: '觀光客', techie: '科技新貴', tycoon: '陳董' };
+  const RARITY = { common: '普通', uncommon: '少見', rare: '稀有' };
+  const QUOTES = {
+    clerk: '主管今天又臨時開會，我需要打兩手牌冷靜一下。', student: '我這手是詐唬，你猜到了嗎？', teacher: '教了三十年數學，現在換我算你們的牌。',
+    driver: '凌晨收班，來這裡比回家看電視有趣。', owl: '白天畫圖，晚上看牌，靈感都是從這裡來的。', mom: '六點前一定要走喔，孩子要吃飯！',
+    prof: '從期望值來看，我應該棄牌……但我想看看。', streamer: '大家好～今天帶你們來看一間很有氣氛的牌館！', pro: '以前在大比賽打過決賽桌，現在只想輕鬆玩。',
+    tourist: '我們那裡沒有這樣的地方，太有趣了！', techie: '剛結束一個專案，今天全部押上也沒關係。', tycoon: '年輕人，這間店經營得不錯。',
+  };
+  const PERSONA = {
+    clerk: '下班來放鬆，話不多', student: '愛詐唬，輸了也笑嘻嘻', teacher: '慢條斯理，很有耐心', driver: '收班後來，一坐就很久',
+    owl: '只在夜裡出沒，安靜專注', mom: '開朗健談，要趕回家煮飯', prof: '打法很緊，算機率算到一半', streamer: '熱鬧外向，到哪都想拍',
+    pro: '傳奇人物，大家都想跟他過招', tourist: '好奇什麼都想試，玩一下就走', techie: '錢多、愛冒險，大戶', tycoon: '低調的老派大老闆，大戶中的大戶',
+  };
+  // 名氣段位面板：每段解鎖什麼（美術規範 h1）
+  const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '活動（即將開放）；新客人：直播主、老 K、觀光客',
+    '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區、開分店（即將開放）；名人牆'];
+
+  // ================= 資訊列第二列 =================
+  function buildHud() {
+    const row = $('.hud .heat');
+    if (!row || $('#p4Fame')) return;
+    const fame = document.createElement('button');
+    fame.className = 'fame px'; fame.id = 'p4Fame'; fame.setAttribute('aria-label', '名氣段位');
+    fame.innerHTML = '<canvas width="12" height="12"></canvas><b class="num"></b><span></span>';
+    const xp = document.createElement('div');
+    xp.className = 'meter xp'; xp.id = 'p4XpWrap'; xp.innerHTML = '<i id="p4Xp"></i>';
+    const heat = document.createElement('span');
+    heat.className = 'heatchip px hidden'; heat.id = 'p4Heat';
+    heat.innerHTML = '<canvas data-icon="flame" width="8" height="8"></canvas><span class="num"></span>';
+    row.insertBefore(fame, row.firstChild);
+    row.insertBefore(xp, fame.nextSibling);
+    row.insertBefore(heat, xp.nextSibling);
+    paintIcons(row);
+    fame.addEventListener('click', () => { if (on()) UI.openSheetKind('fame'); });
+  }
+  let lastBadge = -1;
+  function updateHud() {
+    const p4 = on();
+    ['#p4Fame', '#p4XpWrap'].forEach(s => $(s).classList.toggle('hidden', !p4));
+    if (!p4) { $('#p4Heat').classList.add('hidden'); return false; }
+    const s = st(), lv = s.fameTierLv;
+    if (lastBadge !== lv) { Px.paintBadge($('#p4Fame canvas'), lv - 1); lastBadge = lv; }
+    setText($('#p4Fame b'), 'Lv.' + lv);
+    setText($('#p4Fame span'), P4.tierInfo(lv).name);
+    const pr = P4.nextTierProgress();
+    const w = (pr ? pr.ratio * 100 : 100).toFixed(1) + '%';
+    if ($('#p4Xp').style.width !== w) $('#p4Xp').style.width = w;
+    const heatOn = Game.heatVisible();
+    $('#p4Heat').classList.toggle('hidden', !heatOn);
+    if (heatOn) setText($('#p4Heat .num'), String(Math.floor(s.heat)));
+    // 舊的人氣條、名氣 Lv、店內人數改由 P4 這一列取代
+    $('#heatWrap').classList.add('hidden'); $('#fameWrap').classList.add('hidden'); $('#guestsCount').classList.add('hidden');
+    return true;
+  }
+
+  // ================= 事件信封＋事件卡 =================
+  let cardOpen = false, flipping = false;
+  function buildEventDom() {
+    const app = $('#app');
+    const env = document.createElement('button');
+    env.className = 'env px hidden'; env.id = 'p4Env'; env.setAttribute('aria-label', '有狀況要你決定');
+    env.innerHTML = '<canvas data-icon="env" width="14" height="11"></canvas><span class="dot"></span>';
+    const tip = document.createElement('div');
+    tip.className = 'env-tip px hidden'; tip.id = 'p4EnvTip'; tip.textContent = '有狀況要你決定';
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim p4scrim hidden'; scrim.id = 'p4Scrim';
+    const card = document.createElement('div');
+    card.className = 'evcard px hidden'; card.id = 'p4Card';
+    [env, tip, scrim, card].forEach(e => app.appendChild(e));
+    paintIcons(env);
+    env.addEventListener('click', openCard);
+    card.addEventListener('click', e => {
+      const o = e.target.closest('[data-opt]');
+      if (o && !o.classList.contains('off')) pick(Number(o.dataset.opt));
+    });
+  }
+  function updateEnv() {
+    const P = on() && P4.eventsUnlocked() && st().events.pending;
+    const env = $('#p4Env');
+    const show = !!P && !cardOpen;
+    env.classList.toggle('hidden', !show);
+    env.classList.toggle('shake', show && !Scene.reducedMotion);
+    // 除錯按鈕在右上角，有開除錯模式時信封往下移一點，不重疊
+    env.classList.toggle('dbg', Debug.on);
+    const tipOn = show && !st().flags.envTipSeen;
+    $('#p4EnvTip').classList.toggle('hidden', !tipOn);
+    $('#p4EnvTip').classList.toggle('dbg', Debug.on);
+  }
+  // 事件卡插圖：150×56 邏輯像素，放大 2 倍。門口的客人＋相關的桌（有指定桌時）
+  function drawCardPic(cv, card, P) {
+    const W = 150, H = 56, K = 2;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const c = off.getContext('2d');
+    Px.drawFloor(c, W, H, 0);
+    Px.box(c, 6, H - 6, 34, 6, '#3C2414'); c.fillStyle = '#7A4A28'; for (let i = 8; i < 38; i += 4) c.fillRect(i, H - 4, 2, 4);
+    const t = P.table != null ? st().tables[P.table] : null;
+    const tb = { cx: 112, cy: 40, state: t && t.state !== 'playing' ? 'wait' : 'run', game: 'holdem', seated: [], guests: {}, dealer: Px.dealerOf(t ? t.dealerSeed : 3) };
+    const seated = t ? t.guests.filter(g => g.phase !== 'walkIn') : [];
+    (seated.length ? seated : [{ seat: 1, typeId: 'clerk', seed: 11 }, { seat: 4, typeId: 'teacher', seed: 12 }, { seat: 6, typeId: 'driver', seed: 13 }]).forEach(g => {
+      tb.seated.push(g.seat);
+      tb.guests[g.seat] = g.typeId ? Px.typedLook(g.typeId, g.seed % 100000) : Px.makeGuest(g.seed % 100000);
+    });
+    Px.drawRug(c, tb.cx, tb.cy); Px.drawTable(c, tb, null);
+    // 門口的主角：卡片指定的客人；沒有就看效果裡叫來的客人；再沒有就用一般客人
+    let who = P.guest;
+    if (!who) card.options.some(o => o.effects.some(f => { if (f.t === 'spawn' && f.guest) { who = f.guest; return true; } return false; }));
+    Px.drawGuest(c, Px.typedLook(who || 'clerk', 5), 16, 30, 'front', null);
+    Px.drawAlert(c, 18, 14, null);
+    Px.drawSpark(c, 12, 34, true); Px.drawSpark(c, 33, 40, false);
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = W * K * dpr; cv.height = H * K * dpr; cv.style.width = W * K + 'px'; cv.style.height = H * K + 'px';
+    const x = cv.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(off, 0, 0, cv.width, cv.height);
+    x.fillStyle = 'rgba(20,8,0,.22)'; x.fillRect(0, 0, cv.width, cv.height);
+    x.globalCompositeOperation = 'lighter'; Px.drawGlow(x, K * dpr, 22, 36, 30, .3); Px.drawGlow(x, K * dpr, tb.cx, tb.cy - 4, 70, .28); x.globalCompositeOperation = 'source-over';
+    return t ? `<div class="tag ev-tag"><span class="dot"${t.guests.length >= CONFIG.table.seats ? ' style="background:var(--bad)"' : ''}></span>${t.id} 號桌<span class="seat num">${t.guests.length}/${CONFIG.table.seats}${t.guests.length >= CONFIG.table.seats ? ' 滿' : ''}</span></div>` : '';
+  }
+  function cardHtml() {
+    const P = st().events.pending, card = P4.cardOf(P.id);
+    const letters = 'ABC';
+    const opts = card.options.map((o, i) => {
+      const v = P4.optionView(card, i, P);
+      const off = !v.afford;
+      const cost = v.costM ? (off ? '<div class="cost off">金幣不足<small class="num">花 ' + v.costM + 'M</small></div>'
+        : `<div class="cost pay num">花 ${v.costM}M<small>約 ${Fmt.num(v.cost)} 金幣</small></div>`) : '<div class="cost free">免費</div>';
+      const tags = v.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('') || '<span class="fx">照平常營業</span>';
+      return `<div class="opt px${v.isDefault ? ' def' : ''}${off ? ' off' : ''}" data-opt="${i}"><span class="no">${letters[i]}</span>
+        <div><div class="ot">${esc(v.label)}${v.isDefault ? ' <span class="star">★ 預設</span>' : ''}</div><div class="fxs">${tags}</div></div>${cost}</div>`;
+    }).join('');
+    const text = esc(P4.cardText(card, P)).replace(/(\d+ 號桌)/g, '<b>$1</b>');
+    return `<div class="ev-front">
+      <div class="ev-top"><span class="ev-kind">${C().cardKinds[card.id] || '店裡狀況'}</span><span class="ev-left">點選項就會馬上生效</span></div>
+      <div class="ev-picwrap"><canvas class="ev-pic"></canvas><span class="ev-tagslot"></span></div>
+      <div class="ev-title">${esc(card.title)}</div>
+      <div class="ev-desc">「${text}」</div>
+      ${opts}
+      <div class="ev-foot">${Math.round(C().events.autoResolveSec / 60)} 分鐘沒點開，店員會照 ★ 預設處理</div></div>`;
+  }
+  function openCard() {
+    const P = on() && st().events.pending;
+    if (!P || cardOpen) return;
+    UI.closeSheet(); UI.hideHint();
+    cardOpen = true; flipping = false;
+    st().flags.envTipSeen = true;
+    const card = $('#p4Card');
+    card.className = 'evcard px';
+    card.innerHTML = cardHtml();
+    card.querySelector('.ev-tagslot').outerHTML = drawCardPic(card.querySelector('.ev-pic'), P4.cardOf(P.id), P);
+    $('#p4Scrim').classList.remove('hidden');
+    updateEnv();
+  }
+  // 錢的狀態會變：卡片開著時，每 0.5 秒更新一次選項能不能點
+  let refreshAcc = 0;
+  function refreshCard(dt) {
+    if (!cardOpen || flipping) return;
+    refreshAcc += dt;
+    if (refreshAcc < 500) return;
+    refreshAcc = 0;
+    const P = st().events.pending;
+    if (!P) { closeCard(); return; }
+    const card = P4.cardOf(P.id);
+    $('#p4Card').querySelectorAll('[data-opt]').forEach(el => {
+      const v = P4.optionView(card, Number(el.dataset.opt), P);
+      if (el.classList.contains('off') === v.afford) {
+        el.classList.toggle('off', !v.afford);
+        const c = el.querySelector('.cost');
+        if (v.costM) c.outerHTML = v.afford ? `<div class="cost pay num">花 ${v.costM}M<small>約 ${Fmt.num(v.cost)} 金幣</small></div>` : `<div class="cost off">金幣不足<small class="num">花 ${v.costM}M</small></div>`;
+      }
+    });
+  }
+  function pick(i) {
+    if (flipping) return;
+    const r = P4.choose(i, false);
+    if (!r) { UI.toast('金幣不足'); return; }
+    flipping = true;
+    Game.save();
+    const card = $('#p4Card');
+    card.classList.add('flip');
+    card.innerHTML = `<div class="ev-back"><div class="ev-kind">結果</div><div class="ev-res">${esc(r.text)}</div>
+      <div class="fxs center">${r.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('')}</div></div>`;
+    setTimeout(closeCard, C().events.resultFlipSec * 1000);
+  }
+  function closeCard() {
+    cardOpen = false; flipping = false;
+    $('#p4Card').classList.add('hidden');
+    $('#p4Scrim').classList.add('hidden');
+    updateEnv();
+  }
+
+  // ================= 畫面下方的小字通知（收錄、店員代為處理）=================
+  let noteTimer = 0;
+  const noteQueue = [];
+  function notice(html) {
+    if (noteQueue.length > 4) noteQueue.splice(1, noteQueue.length - 4);   // 一次來很多則（例如一口氣收錄好幾位）：只留最新幾則，不要排太久
+    noteQueue.push(html);
+    if (noteQueue.length === 1) showNext();
+  }
+  function showNext() {
+    const el = $('#p4Note');
+    if (!noteQueue.length) { el.classList.add('hidden'); return; }
+    el.innerHTML = noteQueue[0];
+    el.querySelectorAll('canvas.nh').forEach(cv => Px.drawHeart(cv.getContext('2d'), 0, 0));
+    el.classList.remove('hidden');
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { noteQueue.shift(); showNext(); }, C().proto.noticeSec * 1000);
+  }
+
+  // ================= 升段慶祝 =================
+  const celeQueue = [];
+  let celeOpen = false, celeTimer = 0, raysTimer = 0, celeT = 0;
+  function buildCele() {
+    const el = document.createElement('div');
+    el.className = 'celebrate hidden'; el.id = 'p4Cele';
+    el.innerHTML = `<canvas class="rays" width="130" height="173"></canvas>
+      <div class="cb-title">名氣提升！</div>
+      <canvas class="cb-badge" width="12" height="12"></canvas>
+      <div class="cb-lv"></div><div class="cb-sub"></div>
+      <div class="unl px hidden"><h4>解鎖了</h4><div class="unl-row"></div></div>
+      <button class="btn btn-gold px cb-ok hidden">太好了！</button>`;
+    $('#app').appendChild(el);
+    el.querySelector('.cb-ok').addEventListener('click', closeCele);
+  }
+  function unlockCards(lv) {
+    const types = C().guests.types.filter(t => t.fameLv === lv);
+    const out = [];
+    if (types.length) out.push({ kind: 'guests', ids: types.map(t => t.id), uk: '新客人 ×' + types.length, un: types.map(t => SHORT[t.id] || t.name).join('・') });
+    if (lv === C().events.unlockFameLv) out.push({ kind: 'icon', icon: 'env', w: 14, h: 11, uk: '新功能', un: '隨機事件卡' });
+    if (lv === 3) out.push({ kind: 'lock', uk: '即將開放', un: '活動' });
+    if (lv === 4) out.push({ kind: 'lock', uk: '即將開放', un: '錦標賽區' });
+    if (lv === 5) { out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區・開分店' }); }
+    const heatTxt = Game.heatVisible() ? '熱度 +' + C().fameTierUp.heatBonus : '來客 +' + C().fameTierUp.heatBonus + '%（' + C().events.preHeatBarBuffMin + ' 分）';
+    out.push({ kind: 'flame', uk: '獎勵', un: heatTxt });
+    return out.slice(0, 3);
+  }
+  let celeLv = 0;
+  function showCele(lv) {
+    celeOpen = true; celeLv = lv;
+    UI.closeSheet(); UI.hideHint();
+    const el = $('#p4Cele');
+    Px.paintBadge(el.querySelector('.cb-badge'), lv - 1);
+    el.querySelector('.cb-lv').textContent = '現在是「' + P4.tierInfo(lv).name + '」';
+    el.querySelector('.cb-sub').textContent = C().proto.tierLines[lv - 1] || '';
+    const row = el.querySelector('.unl-row');
+    row.innerHTML = unlockCards(lv).map((u, i) => {
+      const pic = u.kind === 'guests' ? `<canvas class="ug" data-n="${i}" width="44" height="20" style="width:88px;height:40px;margin:10px auto"></canvas>`
+        : u.kind === 'lock' ? '<canvas data-icon="lock" width="14" height="14" style="width:56px;height:56px;margin:4px auto"></canvas>'
+          : u.kind === 'icon' ? `<canvas data-icon="${u.icon}" width="${u.w}" height="${u.h}" style="width:56px;height:44px;margin:10px auto"></canvas>`
+            : '<canvas data-icon="flame" width="8" height="8" style="width:48px;height:48px;margin:8px auto"></canvas>';
+      return `<div class="ucard">${pic}<span class="uk"${u.kind === 'lock' ? ' style="background:var(--brass-light)"' : ''}>${u.uk}</span><div class="un num">${esc(u.un)}</div></div>`;
+    }).join('');
+    paintIcons(row);
+    unlockCards(lv).forEach((u, i) => {
+      if (u.kind !== 'guests') return;
+      const cv = row.querySelector(`canvas.ug[data-n="${i}"]`), c = cv.getContext('2d');
+      cv.width = 15 * u.ids.length; cv.style.width = (30 * u.ids.length) + 'px';
+      u.ids.forEach((id, k) => { const g = Object.assign({}, Px.GUEST_LOOKS[id], { _mode: 'sil' }); Px.drawRows(c, Px.styleRows(Px.BASE_FRONT, g, false), 1 + k * 15, 1, g, 13); });
+    });
+    el.querySelector('.unl').classList.add('hidden');
+    el.querySelector('.cb-ok').classList.add('hidden');
+    el.classList.remove('hidden');
+    celeT = 0; drawRays();
+    clearInterval(raysTimer);
+    if (!Scene.reducedMotion) raysTimer = setInterval(() => { celeT++; drawRays(); }, 125);
+    clearTimeout(celeTimer);
+    celeTimer = setTimeout(() => {
+      el.querySelector('.unl').classList.remove('hidden');
+      el.querySelector('.cb-ok').classList.remove('hidden');
+      celeTimer = setTimeout(closeCele, C().proto.celebrateAutoCloseSec * 1000);
+    }, C().fameTierUp.bannerSec * 1000);
+  }
+  function drawRays() {
+    const cv = $('#p4Cele canvas.rays'), c = cv.getContext('2d');
+    const img = c.createImageData(130, 173), cx = 65, cy = 58, rot = celeT * 0.03;
+    for (let y = 0; y < 173; y++) for (let x = 0; x < 130; x++) {
+      const a = Math.atan2(y - cy, x - cx) + rot, band = Math.floor((a + Math.PI * 2) / (Math.PI / 9)) % 2, d = Math.hypot(x - cx, y - cy);
+      if (band === 0 && d > 12) { const p = (y * 130 + x) * 4; img.data[p] = 255; img.data[p + 1] = 194; img.data[p + 2] = 61; img.data[p + 3] = Math.max(0, 90 - d * .9); }
+    }
+    c.putImageData(img, 0, 0);
+    const cols = ['#FFC23D', '#E04A3A', '#3D7BE0', '#4CAF50', '#FFF1D6', '#9B59D0'];
+    for (let k = 0; k < 40; k++) {
+      const x = (k * 37 + Math.round(Math.sin((celeT + k) * 0.4) * 2)) % 130, y = Math.round(k * 53 + celeT * 1.5) % 173;
+      c.fillStyle = Px.OUT; c.fillRect(x - 1, y - 1, 4, 4); c.fillStyle = cols[k % 6]; c.fillRect(x, y, 2, 2);
+    }
+  }
+  function closeCele() {
+    clearTimeout(celeTimer); clearInterval(raysTimer);
+    $('#p4Cele').classList.add('hidden');
+    celeOpen = false;
+    Game.save();
+  }
+  function pumpCele() {
+    // 慶祝畫面開著時跳出離線收益彈窗：先收起慶祝、排回隊伍最前面，等彈窗收下再播
+    if (celeOpen && UI.modalOpen()) { closeCele(); celeQueue.unshift(celeLv); return; }
+    if (celeOpen || !celeQueue.length) return;
+    if (UI.modalOpen() || cardOpen) return;      // 離線彈窗、事件卡開著時先排隊
+    showCele(celeQueue.shift());
+  }
+
+  // ================= 名氣段位面板（底部面板）=================
+  function fameSheetHtml() {
+    const s = st(), lv = s.fameTierLv, pr = P4.nextTierProgress();
+    const rows = C().fameTiers.map((f, i) => {
+      const n = i + 1, cls = n < lv ? 'done' : n === lv ? 'cur' : n === lv + 1 ? '' : 'lock2';
+      let right;
+      if (n < lv) right = '<span style="color:var(--ok)">已達成</span>';
+      else if (n === lv) right = '<span style="color:var(--brass-light)">目前</span>';
+      else if (n === lv + 1 && pr) right = `<span style="color:var(--wait)">下一段</span><div class="lv-need">手數 ${Fmt.num(pr.hands[0])} / ${Fmt.num(pr.hands[1])}<br>桌子 ${pr.tables[0]} / ${pr.tables[1]}</div><div class="meter"><i style="width:${(pr.ratio * 100).toFixed(1)}%"></i></div>`;
+      else right = '<span style="color:#8A6E55">未開放</span>';
+      return `<div class="lvrow px ${cls}"><canvas class="lvb" data-t="${i}" width="12" height="12"${n > lv + 1 ? ' style="filter:grayscale(1) brightness(.6)"' : ''}></canvas>
+        <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i]}</div></div><div class="st num">${right}</div></div>`;
+    }).join('');
+    return `<div class="grab"></div>
+      <div class="sheet-head"><div><h2>名氣段位</h2><div class="sub num">大底池 ${s.bigPotCount} 次・皇家同花順 ${s.royalCount} 次・單手最高抽水 ${Fmt.num(s.bestHandRake)}</div></div>
+        <button class="x px" data-act="close" aria-label="關閉">×</button></div>
+      <div style="margin-top:12px">${rows}</div>`;
+  }
+
+  // ================= 客人圖鑑（從俱樂部分頁進入）=================
+  let dexSel = null;
+  function dexState(ty) {
+    const c = st().codex[ty.id];
+    if (c && c.got) return 'got';
+    if (c && c.seen > 0) return 'seen';
+    return 'sil';
+  }
+  function slotHint(ty) {
+    const keys = Object.keys(ty.slotMult || {}).filter(k => k !== '_other');
+    if (!keys.length) return '偶爾會出現';
+    return keys.join('、') + '比較常出現';
+  }
+  function dexCanvas(ty, W, H, K, x, y, mode, isNew) {
+    const cv = document.createElement('canvas');
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const c = off.getContext('2d');
+    Px.drawFloor(c, W, H, 0);
+    if (mode !== 'sil') { c.fillStyle = 'rgba(255,200,110,.16)'; c.fillRect(0, 0, W, H); }
+    c.fillStyle = 'rgba(22,13,8,.5)'; c.fillRect(x + 1, y + 16, 12, 2); c.fillRect(x + 3, y + 18, 8, 1);
+    const g = Object.assign({}, Px.GUEST_LOOKS[ty.id], { _mode: mode === 'sil' ? 'sil' : null, phase: 0, habit: 'tea' });
+    Px.drawRows(c, Px.styleRows(Px.BASE_FRONT, g, false), x + 1, y + 1, g);
+    if (mode === 'sil') { c.fillStyle = 'rgba(10,5,2,.45)'; c.fillRect(0, 0, W, H); Px.drawBubbleQ(c, x + 13, y); }
+    if (mode === 'got' && isNew) Px.drawHeart(c, x + 14, y);
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = W * K * dpr; cv.height = H * K * dpr; cv.style.width = W * K + 'px'; cv.style.height = H * K + 'px';
+    const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+  function codexSheetHtml() {
+    const n = Game.codexGotCount(), total = C().guests.types.length;
+    const nextTitle = n < 6 ? `收錄 6 位得頭銜「熟面孔」` : n < total ? `全收錄得頭銜「閱人無數」` : '頭銜「閱人無數」';
+    const goal = n < 6 ? 6 : total;
+    const cells = C().guests.types.map((ty, i) => {
+      const m = dexState(ty), c = st().codex[ty.id] || { seen: 0 };
+      const open = ty.fameLv <= st().fameTierLv;
+      let sub;
+      if (m === 'got') sub = `<div class="sub">${RARITY[ty.rarity]}・${esc(slotHint(ty).replace('比較常出現', '常客'))}</div>`;
+      else if (m === 'seen') sub = `<div class="cnt num">見過 ${c.seen} / ${P4.needOf(ty)} 次</div><div class="mini"><i style="width:${Math.min(100, c.seen / P4.needOf(ty) * 100)}%"></i></div>`;
+      else sub = `<div class="sub">${open ? esc(slotHint(ty)) : esc(P4.tierInfo(ty.fameLv).name) + '後出現'}</div>`;
+      return `<div class="cell px ${m}${dexSel === ty.id ? ' sel' : ''}" data-act="dex" data-id="${ty.id}" data-i="${i}">
+        ${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}<span class="dexpic"></span>
+        <div class="nm">${m === 'sil' ? '？？？' : esc(ty.name)}</div>${sub}</div>`;
+    }).join('');
+    return `<div class="page-head">
+        <div class="ph-row"><button class="back px" data-act="dexBack" aria-label="返回">‹</button><h2>客人圖鑑</h2><span class="ph-count num">收錄 ${n} / ${total}</span></div>
+        <div class="ph-bar"><div class="meter" style="flex:1"><i style="width:${Math.min(100, n / goal * 100).toFixed(1)}%"></i></div><span>${nextTitle}</span></div>
+        <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%${n >= total ? '・頭銜「閱人無數」' : n >= 6 ? '・頭銜「熟面孔」' : ''}</div>
+      </div><div class="grid">${cells}</div>`;
+  }
+  function paintDex(sh) {
+    sh.querySelectorAll('.cell[data-id]').forEach(cell => {
+      const ty = P4.typeOf(cell.dataset.id), m = dexState(ty), c = st().codex[ty.id];
+      const slot = cell.querySelector('.dexpic');
+      if (slot) slot.replaceWith(dexCanvas(ty, 34, 24, 3, 10, 3, m, c && c.isNew));
+    });
+  }
+  // 點格子：收錄的看完整資料；見過的只看頭像、名字、次數；剪影只看提示
+  function detailHtml(id) {
+    const ty = P4.typeOf(id), m = dexState(ty), c = st().codex[id] || { seen: 0, tc: [] };
+    const open = ty.fameLv <= st().fameTierLv;
+    const fx = [];
+    const M = ty.mods || {};
+    if (ty.whale) fx.push('大戶');
+    if (M.buyIn) fx.push('買入 ×' + M.buyIn);
+    if (M.stay) fx.push('停留時間 ×' + M.stay);
+    if (M.patience) fx.push('耐心 ×' + M.patience);
+    if (M.potBonus) fx.push('底池加成 ' + (M.potBonus > 0 ? '+' : '−') + Math.round(Math.abs(M.potBonus) * 100) + '%');
+    if (M.bigPotChance) fx.push('他坐的桌大底池機率 ×' + M.bigPotChance);
+    if (M.heatOnArrive) fx.push('走進門時熱度 +' + M.heatOnArrive);
+    if (M.tableStayTick) fx.push('同桌客人待得更久');
+    if (ty.minTier) fx.push('只去' + CONFIG.tiers[ty.minTier - 1].name + '以上');
+    let most = -1; (c.tc || []).forEach((v, i) => { if (v > 0 && (most < 0 || v > c.tc[most])) most = i; });
+    const chips = `<span class="chip" style="color:var(--brass-light)">${m === 'got' ? '收錄' : m === 'seen' ? '見過' : '未見過'}</span><span class="chip">${RARITY[ty.rarity]}</span>` + (m === 'got' ? `<span class="chip">${esc(slotHint(ty).replace('比較常出現', '常客'))}</span>` : '');
+    let body;
+    if (m === 'got') {
+      body = `<div class="quote">「${esc(QUOTES[id] || '')}」</div>
+        <div class="kv num">
+          <div><span>個性</span><span>${esc(PERSONA[id] || '')}</span></div>
+          <div><span>效果</span><span style="color:var(--ok)">${esc(fx.join('、') || '標準客人')}</span></div>
+          <div><span>常出現</span><span>${esc(Object.keys(ty.slotMult || {}).filter(k => k !== '_other').join('、') || '不挑時段')}</span></div>
+          <div><span>來店紀錄</span><span>見過 ${c.seen} 次${most >= 0 ? '・最常坐 ' + (most + 1) + ' 號桌' : ''}</span></div>
+        </div>`;
+    } else if (m === 'seen') {
+      body = `<div class="kv num"><div><span>來店紀錄</span><span>見過 ${c.seen} / ${P4.needOf(ty)} 次</span></div><div><span>收錄後</span><span>看得到個性、效果和小故事</span></div></div>`;
+    } else {
+      body = `<div class="kv"><div><span>提示</span><span>${open ? esc(slotHint(ty)) : esc(P4.tierInfo(ty.fameLv).name) + '後出現'}</span></div></div>`;
+    }
+    return `<button class="x px" data-act="dexClose" style="position:absolute;right:14px;top:14px;z-index:2" aria-label="關閉">×</button>
+      <span class="dtpic"></span>
+      <div class="dt-name">${m === 'sil' ? '？？？' : esc(ty.name)}</div>
+      <div class="chips">${chips}</div>${body}
+      <button class="btn btn-ghost px" data-act="dexClose" style="width:100%">關閉</button>`;
+  }
+  function openDetail(id) {
+    dexSel = id;
+    const ty = P4.typeOf(id), c = st().codex[id];
+    const d = $('#p4Detail');
+    d.innerHTML = detailHtml(id);
+    d.querySelector('.dtpic').replaceWith(Object.assign(dexCanvas(ty, 40, 26, 5, 13, 4, dexState(ty), c && c.isNew), { className: 'dt-pic' }));
+    d.classList.remove('hidden');
+    $('#p4DetailScrim').classList.remove('hidden');
+    if (c && c.isNew) { c.isNew = false; Game.save(); }
+  }
+  function closeDetail() {
+    dexSel = null;
+    $('#p4Detail').classList.add('hidden');
+    $('#p4DetailScrim').classList.add('hidden');
+    UI.refreshSheet();
+  }
+  function buildDetail() {
+    const d = document.createElement('div'); d.className = 'detail px hidden'; d.id = 'p4Detail';
+    const s = document.createElement('div'); s.className = 'scrim p4scrim hidden'; s.id = 'p4DetailScrim';
+    $('#app').appendChild(s); $('#app').appendChild(d);
+    d.addEventListener('click', e => { if (e.target.closest('[data-act="dexClose"]')) closeDetail(); });
+    s.addEventListener('click', closeDetail);
+  }
+
+  // ui.js 的面板呼叫這裡：回傳 html；afterRender 畫圖
+  function sheetHtml(kind) { return kind === 'fame' ? fameSheetHtml() : codexSheetHtml(); }
+  function afterRender(kind, sh) {
+    if (kind === 'fame') sh.querySelectorAll('canvas.lvb').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.t)));
+    else paintDex(sh);
+  }
+  // 面板裡的點擊（回傳 true＝處理掉了）
+  function onSheetAct(act, b) {
+    if (act === 'dex') { openDetail(b.dataset.id); return true; }
+    if (act === 'dexBack') { UI.openSheetKind('club'); return true; }
+    if (act === 'codex') { UI.openSheetKind('codex'); return true; }
+    if (act === 'fame') { UI.openSheetKind('fame'); return true; }
+    return false;
+  }
+
+  // ================= 初始化與每幀 =================
+  function init() {
+    buildHud();
+    buildEventDom();
+    buildCele();
+    buildDetail();
+    const note = document.createElement('div');
+    note.className = 'p4note px hidden'; note.id = 'p4Note';
+    $('#app').appendChild(note);
+
+    Bus.on('hand', e => {
+      if (!e.bigPot) return;
+      Scene.bigPot(e.index, e.bigPot, e.rake);
+    });
+    Bus.on('fameUp', e => { celeQueue.push(e.lv); Game.save(); });
+    Bus.on('collect', e => {
+      notice(`<canvas class="nh" width="7" height="7"></canvas>收錄：${esc(P4.typeName(e.id))}<span class="num">+${Fmt.num(e.coins)} 金幣</span>`);
+      Game.save();
+      UI.refreshSheet();
+    });
+    Bus.on('autoResolved', () => { notice(esc(C().hints.autoResolved)); if (cardOpen) closeCard(); });
+    Bus.on('eventPending', () => updateEnv());
+  }
+  function frame(dtMs) {
+    if (!on()) {
+      ['#p4Env', '#p4EnvTip'].forEach(s => $(s).classList.add('hidden'));
+      return;
+    }
+    updateEnv();
+    refreshCard(dtMs);
+    pumpCele();
+  }
+
+  return {
+    init, frame, updateHud, sheetHtml, afterRender, onSheetAct, openCard, closeCard, notice,
+    get cardOpen() { return cardOpen; },
+    get busy() { return cardOpen || celeOpen || !$('#p4Detail').classList.contains('hidden'); },
+    get celeOpen() { return celeOpen; },
+    get notes() { return noteQueue.slice(); },
+  };
+})();
