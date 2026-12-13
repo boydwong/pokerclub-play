@@ -317,7 +317,7 @@ const Scene = (() => {
     }
     // 和俱樂部分頁一致：寫開放條件（老闆要求）
     const p4 = Game.p4On();
-    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${CONFIG.unlocks.casinoAtTables} 張撲克桌開放`);
+    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${CONFIG.unlocks.casinoAtTables} 張撲克桌開放・現在 ${Math.min(st().tables.length, CONFIG.unlocks.casinoAtTables)}/${CONFIG.unlocks.casinoAtTables}`);
     setTag('lockZone', 180, 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
     if (p4) updateBuffTags();
     tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });

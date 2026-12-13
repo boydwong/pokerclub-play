@@ -87,7 +87,7 @@ const Debug = (() => {
     const info = document.getElementById('dbgInfo');
     if (!info || !Game.S) return;
     const s = Game.S;
-    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜名氣 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
+    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜口碑 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
     const a = Sync.status();
     const c = document.getElementById('dbgCloud');
     if (c) c.textContent = `後端 ${a.mode === 'real' ? '真 Firebase' : '模擬'}${Cloud.why ? '（' + Cloud.why + '）' : ''}｜uid ${a.uid || '—'}｜${a.anon ? '訪客' : a.email}｜${a.offline ? '斷線中' : '連線'}｜伺服器時間差 ${a.serverDiff == null ? '未取得' : (a.serverDiff / 1000).toFixed(1) + ' 秒'}｜已比對 ${a.reconciled ? '是' : '否'}｜rev ${s.rev}/${s.syncedRev}${a.error ? '｜錯誤 ' + a.error : ''}`;

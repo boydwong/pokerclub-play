@@ -52,7 +52,7 @@ const UI = (() => {
         bar.classList.toggle('hot', clockOn && Game.slotAt().mult >= 1.5);
         setText($('#heatVal'), String(Math.floor(s.heat)));
       } else {
-        setText($('#fameVal'), '名氣 Lv.' + Game.fameLevel());
+        setText($('#fameVal'), '口碑 ×' + Game.fameMult().toFixed(2));
       }
       const inStore = s.tables.reduce((a, t) => a + t.guests.length, 0);
       setText($('#guestsCount'), '店內 ' + inStore + ' 人');
@@ -277,6 +277,7 @@ const UI = (() => {
     const act = b.dataset.act;
     if (act === 'close') { closeSheet(); return; }
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
+    if (act === 'news') { showNews(true); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
     // 帳號區按鈕
     if (act === 'bind') { Sync.bindGoogle(); return; }
@@ -331,6 +332,8 @@ const UI = (() => {
       </div>
       <div class="brk num px" data-k="stats"></div>
       <div class="ups" data-k="p4rows"></div>
+      ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
+        <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
       <div class="ups">
         <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
           <div class="up-mid"><div class="nm">娛樂桌區</div><div class="ef">21 點、百家樂（客人玩，你當店家）</div></div><span class="lock-cond" data-k="lockC"></span></div>
@@ -364,9 +367,9 @@ const UI = (() => {
     return line('桌子', s.tables.length + ' / ' + CONFIG.table.maxTables) +
       line('累計收入', Fmt.num(s.lifetimeEarned)) +
       line('總手數', Fmt.num(s.totalHands)) +
-      line('名氣', 'Lv.' + fl + '（來客 ×' + Game.fameMult().toFixed(2) + '）') +
-      (nextHands ? line('下一級名氣', '累計 ' + Fmt.num(nextHands) + ' 手') : '') +
       (Game.p4On() ? line('名氣段位', 'Lv.' + s.fameTierLv + ' ' + P4.tierInfo(s.fameTierLv).name) : '') +
+      line('口碑', '來客 ×' + Game.fameMult().toFixed(2)) +
+      (nextHands ? line('口碑下次提升', '累計 ' + Fmt.num(nextHands) + ' 手（來客 +5%）') : '') +
       (Game.heatVisible() ? line(heatWord(), Math.floor(s.heat) + '（保底 ' + CONFIG.heat.floor + '）') : line(heatWord(), '開幕熱潮中')) +
       line('今日因客滿流失', s.lostToFull + ' 人') +
       line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放');
@@ -436,6 +439,51 @@ const UI = (() => {
   }
   const modalOpen = () => !$('#modal').classList.contains('hidden');
 
+  // ================= 更新公告（資料在 js/changelog.js）=================
+  // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
+  // 「看過哪一則」只存在這台裝置的 localStorage（不進雲端存檔）
+  const NEWS_KEY = 'pokerclub_news_seen';
+  const newsList = () => (typeof CHANGELOG !== 'undefined' && Array.isArray(CHANGELOG)) ? CHANGELOG : [];
+  const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function newsSeen() { try { return localStorage.getItem(NEWS_KEY); } catch (e) { return null; } }
+  function markNewsSeen() {
+    const n = newsList()[0];
+    if (!n) return;
+    try { localStorage.setItem(NEWS_KEY, n.id); } catch (e) { /* 忽略 */ }
+  }
+  const newsOpen = () => modalOpen() && !!$('#modal').querySelector('[data-act="newsOk"]');
+  // all：俱樂部分頁點進來，看歷次公告（最新在上）；否則只顯示最新一則
+  function showNews(all) {
+    const list = all ? newsList() : newsList().slice(0, 1);
+    if (!list.length) return;
+    const items = list.map(n => `<div class="nw"><div class="nw-t"><span>${esc(n.title)}</span><small class="num">${esc(n.date || '')}</small></div>
+      <ul>${(n.items || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('');
+    $('#modal').innerHTML = `
+      <div class="ribbon px">${all ? '更新公告' : '遊戲更新了！'}</div>
+      <div class="brk news px">${items}</div>
+      <button class="btn btn-gold px" data-act="newsOk">知道了</button>`;
+    $('#modalScrim').classList.remove('hidden');
+    $('#modal').classList.remove('hidden');
+    $('#modal').querySelector('.news').scrollTop = 0;
+    closeHint(false);
+  }
+  function hideNews() {
+    markNewsSeen();          // 按「知道了」才算看過（被別的彈窗蓋掉的話，之後還會再出）
+    $('#modalScrim').classList.add('hidden');
+    $('#modal').classList.add('hidden');
+  }
+  const bootAt = performance.now();
+  function checkNews() {
+    const n = newsList()[0];
+    if (!n || newsSeen() === n.id) return;
+    if (modalOpen() || !$('#bindCard').classList.contains('hidden')) return;
+    if (typeof P4UI !== 'undefined' && P4UI.busy) return;    // 升段慶祝、事件卡開著時先等
+    // 等雲端比對、上傳完，用伺服器時間結算過離線收益（該跳的彈窗那時都已經跳了）；沒網路就等 5 秒、最多等 30 秒後直接出
+    const a = Sync.status(), wait = performance.now() - bootAt;
+    if (!a.settled && !(a.offline && wait > 5000) && wait < 30000) return;
+    showNews(false);
+  }
+
   // ================= 進度衝突：本機與雲端各有一份，讓玩家選 =================
   // L、R：{coins, tables, fame, when}；rec：建議的那份（'local'／'cloud'）。回傳 Promise<'local'|'cloud'>
   function showConflict(L, R, rec) {
@@ -450,7 +498,7 @@ const UI = (() => {
           <div class="pick-t">${title}${rec === key ? '<span class="rec-tag">建議</span>' : ''}</div>
           <div class="pick-l"><span>金幣</span><b class="num">${Fmt.num(x.coins)}</b></div>
           <div class="pick-l"><span>桌子</span><b class="num">${x.tables} 張</b></div>
-          <div class="pick-l"><span>名氣</span><b class="num">${x.tier || 'Lv.' + x.fame}</b></div>
+          <div class="pick-l"><span>${x.tier ? '名氣' : '口碑'}</span><b class="num">${x.tier || '×' + (x.fameMult || 1).toFixed(2)}</b></div>
           <div class="pick-l"><span>最後遊玩</span><b class="num">${when(x.when)}</b></div>
         </button>`;
       $('#modal').innerHTML = `
@@ -607,9 +655,24 @@ const UI = (() => {
     let w = bw, hh = h;
     let left = Math.max(12, Math.min(app.width - w - 12, px - w / 2));
     let topPx = below ? py + 12 : py - hh - 12;
+    // 蓋到畫面左上的「來客效果」標籤時：泡泡改成從標籤右邊開始、變窄一點（往上長高），兩者就不重疊
+    const bf = document.querySelector('#mapLayer .tag.buff.left');
+    if (bf) {
+      const r = bf.getBoundingClientRect();
+      if (!(left + app.left >= r.right || left + app.left + w <= r.left || topPx + app.top >= r.bottom || topPx + app.top + hh <= r.top)) {
+        left = Math.round(r.right - app.left + 6);
+        let rightLim = app.width - 12;
+        const env = document.querySelector('#p4Env:not(.hidden)');
+        if (env) { const tr = env.getBoundingClientRect(); if (tr.left - app.left - 6 - left >= 160) rightLim = Math.min(rightLim, tr.left - app.left - 6); }   // 右上角有事件信封時，不要蓋到它
+        w = Math.max(160, rightLim - left);
+        el.style.width = w + 'px';
+        hh = el.offsetHeight;
+        topPx = below ? py + 12 : py - hh - 12;
+      }
+    }
     // 提示泡泡蓋到牆上「娛樂桌區・即將開放」這類鎖住區域標籤時：那個標籤先隱藏，提示關掉再出現（不會疊在一起看不清楚）
     const box = { l: left + app.left, t: topPx + app.top, r: left + app.left + w, b: topPx + app.top + hh };
-    document.querySelectorAll('#mapLayer .tag.locked').forEach(e => {
+    document.querySelectorAll('#mapLayer .tag.locked, #mapLayer .tag.buff.left').forEach(e => {
       e.classList.remove('hint-covered');
       const r = e.getBoundingClientRect();
       e.classList.toggle('hint-covered', !(r.right <= box.l || box.r <= r.left || r.bottom <= box.t || box.b <= r.top));
@@ -651,7 +714,10 @@ const UI = (() => {
     $('#sheet').addEventListener('click', onSheetClick);
     // 面板剛打開 400ms 內不理遮罩的點擊（擋掉觸控補發的 click，不然面板一開就被關掉）
     $('#scrim').addEventListener('click', () => { if (performance.now() - sheetOpenedAt > 400) closeSheet(); });
-    $('#modal').addEventListener('click', e => { if (e.target.closest('[data-act="collect"]')) hideOffline(); });
+    $('#modal').addEventListener('click', e => {
+      if (e.target.closest('[data-act="collect"]')) hideOffline();
+      else if (e.target.closest('[data-act="newsOk"]')) hideNews();
+    });
     $('#hint').addEventListener('click', () => closeHint(true));
     $('#bindCard').addEventListener('click', e => { const b = e.target.closest('[data-bind]'); if (b) closeBindCard(b.dataset.bind === 'yes'); });
     document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
@@ -685,6 +751,7 @@ const UI = (() => {
     if (slowAcc >= 200) {
       slowAcc = 0;
       if (sheetKind) renderSheet();
+      checkNews();
       checkHints();
       checkBindPrompt();
     }
@@ -693,7 +760,8 @@ const UI = (() => {
   return {
     init, frame, openTable: i => openSheet('table', i), closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
-    openSheetKind, modalOpen, hideHint,
+    openSheetKind, modalOpen, hideHint, showNews, markNewsSeen,
+    get newsOpen() { return newsOpen(); },
     get sheetOpen() { return !!sheetKind; },
   };
 })();

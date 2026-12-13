@@ -396,5 +396,14 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .kv span:last-child{text-align:right}
 @media (prefers-reduced-motion:reduce){.pop,.shake,.evcard.flip,.unl{animation:none}}
 .tag.buff.side{transform:translateX(-100%);flex-direction:column;align-items:flex-end;gap:2px}
-.tag.locked.hint-covered{visibility:hidden}
+.tag.locked.hint-covered,.tag.buff.left.hint-covered{visibility:hidden}
 .lock-cond[data-k="lockC"],.lock-cond[data-k="lockT"]{white-space:normal;max-width:112px;text-align:center;line-height:1.35}
+
+/* ====== 更新公告彈窗（沿用離線收益彈窗的樣式）====== */
+.modal .news{max-height:min(52vh,420px);overflow-y:auto;padding:2px 12px 6px}
+.modal .news .nw{display:block;border-bottom:2px dotted var(--panel-3);padding:8px 0}
+.modal .news .nw:last-child{border-bottom:none}
+.modal .news .nw-t{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;font-weight:900;color:var(--brass-light);padding:0;border:none}
+.modal .news .nw-t small{font-size:11px;color:var(--muted);font-weight:700;white-space:nowrap}
+.modal .news ul{margin:6px 0 0;padding-left:16px}
+.modal .news li{font-size:13px;line-height:1.5;color:var(--cream-2);margin:3px 0}

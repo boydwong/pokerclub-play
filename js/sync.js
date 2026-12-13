@@ -22,6 +22,7 @@ const Sync = (() => {
   let cloudError = '';
   let retryTimer = null;
   let started = false;
+  let settledOnce = false;     // 這次開遊戲已經用伺服器時間結算過離線收益（更新公告要等這個，才不會被「歡迎回來」蓋掉又跳回來）
   let hiddenAt = 0, hiddenPerf = 0;   // 切到背景的時間（判斷要不要重新比對雲端）
 
   // ---- 離開一段時間後結算：超過門檻用離線算法（會跳彈窗），太短就直接照常模擬補上 ----
@@ -41,6 +42,7 @@ const Sync = (() => {
     const now = Cloud.serverEstimate();
     if (now == null) return;               // 還沒拿到伺服器時間：先不結算
     const s = st();
+    settledOnce = true;                    // 下面同步跑完（要跳的離線收益彈窗會在這裡就跳出來）
     if (s.simServerTime == null) { s.simServerTime = now; return; }  // 新遊戲或舊存檔：從現在開始算
     const away = (now - s.simServerTime) / 1000;
     s.simServerTime = now;
@@ -58,7 +60,7 @@ const Sync = (() => {
   function summary(d, when) {
     return {
       coins: d.coins || 0, tables: d.tables ? d.tables.length : 0,
-      fame: Game.fameLevel(d.totalHands || 0), life: d.lifetimeEarned || 0, when: when || 0,
+      fame: Game.fameLevel(d.totalHands || 0), fameMult: Game.fameMult(d.totalHands || 0), life: d.lifetimeEarned || 0, when: when || 0,
       // P4：顯示名氣段位名稱（美術規範 11-1：一律顯示段位名）
       tier: Game.p4On() ? CONFIG_P4.fameTiers[Math.max(1, Math.min(CONFIG_P4.fameTiers.length, Number.isInteger(d.fameTierLv) ? d.fameTierLv : Game.qualifiedTier(d.tables ? d.tables.length : 0, d.totalHands || 0))) - 1].name : null,
     };
@@ -383,7 +385,7 @@ const Sync = (() => {
     return {
       mode: Cloud.mode, fallback: Cloud.fallback, uid: u ? u.uid : null, anon: u ? u.isAnonymous : true,
       email: u ? maskEmail(u.email) : '', offline: Cloud.offline, synced: Cloud.synced, reconciled, deleting,
-      lastCloudSave, error: cloudError,
+      lastCloudSave, error: cloudError, settled: settledOnce,
       serverDiff: Cloud.synced ? Cloud.serverEstimate() - DeviceClock.now() : null,
     };
   }

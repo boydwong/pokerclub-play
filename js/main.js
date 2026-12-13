@@ -43,6 +43,7 @@
     } else {
       Game.S = Game.newState();
       Sim.setupNewGame();
+      UI.markNewsSeen();   // 新玩家第一次開：更新公告直接記成已看過（不和新手教學搶畫面）
     }
 
     // 遊戲事件 → 畫面效果
