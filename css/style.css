@@ -626,3 +626,105 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .v-bot{flex:none;height:calc(var(--nav-h) + var(--safe-b));background:var(--visit-bg);box-shadow:inset 0 3px 0 var(--visit-dk);display:flex;align-items:center;gap:8px;padding:6px 10px calc(8px + var(--safe-b))}
 .v-info{flex:1;font-size:11.5px;color:#B8C8F0;font-weight:800;line-height:1.5;min-width:0}
 .v-home{min-height:48px;font-size:14px;padding:0 10px;flex:none}
+
+/* ===================== P8 壞牌彩池 BBJ・餐飲區（照 design/mockup-p5.html）===================== */
+/* BBJ 色：深酒紅＋金 */
+:root{--bbj-bg:#3A0606;--bbj-deep:#1A0404;--bbj-gold:#FFE27A;--bbj-shadow:#A8650A}
+/* 資訊列中間的 BBJ 小看板；出現時金幣與時鐘縮一點 */
+.bbj-chip{height:46px;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:0 7px;background:var(--bbj-bg);white-space:nowrap;flex:none;
+  box-shadow:inset 0 0 0 2px var(--brass),inset 0 0 0 4px var(--bbj-deep)}
+.bbj-chip .k{font-size:10px;font-weight:900;color:var(--brass-light);letter-spacing:1px;line-height:1.1;white-space:nowrap}
+.bbj-chip .v{font-size:16px;font-weight:900;color:var(--bbj-gold);line-height:1.1;text-shadow:0 2px 0 var(--bbj-shadow)}
+.bbj-chip.hit{animation:chipHit .3s steps(1) infinite}
+@keyframes chipHit{50%{background:var(--gold);box-shadow:inset 0 0 0 2px #FFF6C8,inset 0 0 0 4px var(--gold-dark)}}
+.bbj-chip.hit .v{animation:chipHitV .3s steps(1) infinite}
+@keyframes chipHitV{50%{color:var(--bbj-bg);text-shadow:none}}
+.hud-row.p5{gap:6px}.hud-row.p5 .coin-pill{padding-right:10px;flex:1 1 auto}.hud-row.p5 .coin-pill .amt{font-size:22px}.hud-row.p5 .clock{padding:0 8px 0 6px;gap:6px}
+/* 開出畫面（j2）*/
+.bbj-over{position:absolute;left:0;right:0;top:calc(var(--hud-h) + var(--safe-t));bottom:0;z-index:8;display:flex;flex-direction:column;align-items:center;overflow:hidden;
+  background:linear-gradient(180deg,rgba(40,4,4,.95) 0,rgba(40,4,4,.9) 52%,rgba(40,4,4,0) 70%)}
+.bbj-rays{position:absolute;left:50%;top:0;width:390px;height:440px;transform:translateX(-50%);image-rendering:pixelated;pointer-events:none}
+.bbj-flash{position:absolute;inset:0;pointer-events:none;animation:bbjFl .5s steps(1) infinite}
+@keyframes bbjFl{0%{background:rgba(255,226,122,.14)}50%{background:rgba(255,226,122,0)}}
+.bbj-kick{position:relative;margin-top:14px;font-size:13px;font-weight:900;letter-spacing:6px;color:var(--brass-light);text-shadow:2px 2px 0 var(--outline)}
+.bbj-title{position:relative;margin-top:2px;font-size:38px;font-weight:900;color:var(--bbj-gold);letter-spacing:2px;white-space:nowrap;
+  text-shadow:3px 0 0 var(--outline),-3px 0 0 var(--outline),0 3px 0 var(--outline),0 -3px 0 var(--outline),3px 3px 0 var(--outline),-3px 3px 0 var(--outline),5px 6px 0 #7A1010}
+.bbj-title.pop{animation:pop .5s steps(2) infinite alternate}
+.bbj-big{position:relative;margin-top:8px;width:304px;height:120px;image-rendering:pixelated}
+.bbj-off{position:relative;margin-top:4px;font-size:12px;font-weight:900;color:var(--cream-2)}
+.hands{position:relative;width:354px;max-width:calc(100% - 16px);margin-top:10px;background:rgba(22,13,8,.94);box-shadow:inset 0 0 0 2px var(--brass),inset 0 0 0 4px var(--outline);padding:10px 12px}
+.hrow{display:flex;align-items:center;gap:10px}
+.hrow+.hrow{margin-top:8px}
+.hrow .lb{font-size:12px;font-weight:900;color:var(--muted);width:30px}
+.hrow canvas{image-rendering:pixelated;display:block}
+.hrow.two{justify-content:space-between}
+.hand{display:flex;align-items:center;gap:7px}
+.hand .hn{font-size:15px;font-weight:900;margin-top:3px;white-space:nowrap}
+.vs{font-size:12px;font-weight:900;color:var(--bad)}
+.who{display:inline-block;font-size:11px;font-weight:900;padding:1px 5px;color:var(--outline);margin-right:5px}
+.who.lose{background:var(--gold)}.who.win{background:var(--ok)}.who.tbl{background:var(--cold)}
+.bbj-go{position:absolute;left:18px;right:18px;bottom:calc(22px + var(--safe-b));min-height:54px;font-size:18px}
+.rain{position:absolute;left:0;top:calc(var(--hud-h) + var(--safe-t));width:100%;bottom:0;z-index:9;pointer-events:none;image-rendering:pixelated}
+@keyframes pop{from{transform:scale(1)}to{transform:scale(1.06)}}
+/* 分配畫面（j3）*/
+.split{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:354px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow-y:auto;z-index:9;background:var(--panel);padding:16px 14px 14px;
+  box-shadow:inset 0 0 0 3px var(--gold),inset 0 0 0 6px var(--outline),inset 0 0 0 8px #7A1010}
+.sp-head{text-align:center;font-size:14px;font-weight:900;color:var(--brass-light);letter-spacing:4px}
+.sp-total{text-align:center;font-size:40px;font-weight:900;color:var(--bbj-gold);text-shadow:0 3px 0 var(--bbj-shadow),3px 5px 0 var(--outline);line-height:1.15}
+.sp-bar{display:flex;height:16px;background:var(--outline);padding:2px;gap:2px;margin-top:8px}
+.sp-bar i{display:block;height:100%}
+.sp-legend{display:flex;justify-content:space-between;font-size:11px;font-weight:900;margin:4px 2px 8px}
+.sp-row{display:flex;align-items:center;gap:10px;background:var(--panel-2);padding:6px 10px 6px 6px;margin-bottom:6px;min-height:62px;box-shadow:inset 0 -3px 0 var(--wood-700)}
+.sp-row canvas{image-rendering:pixelated;display:block;background:var(--outline);flex:none}
+.sp-mid{flex:1;min-width:0}
+.sp-nm{font-size:14px;font-weight:900;white-space:nowrap}
+.sp-why{font-size:11.5px;color:var(--cream-2);margin-top:3px}
+.sp-amt{font-size:17px;font-weight:900;white-space:nowrap}
+.sp-seed{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--cream-2);background:var(--outline);padding:7px 10px;margin-bottom:6px;box-shadow:inset 3px 0 0 #B5452E}
+.sp-seed b{color:#E07A6A;font-size:15px}
+.gain{background:var(--outline);padding:8px 10px;margin-top:4px}
+.gain h4{font-size:12px;color:var(--brass-light);margin-bottom:6px}
+.gain .fxs{display:flex;flex-wrap:wrap;gap:4px;margin-top:0}
+.sp-note{font-size:11px;color:var(--muted);text-align:center;line-height:1.5;margin:8px 0 10px}
+.split .btn{width:100%;min-height:52px;font-size:17px}
+/* 彩池面板（j4）*/
+.pot{display:flex;align-items:center;gap:10px;margin-top:12px}
+.pot canvas{image-rendering:pixelated;display:block;width:228px;height:90px;flex:none}
+.pot-st{flex:1;display:flex;flex-direction:column;gap:6px;min-width:0}
+.pot-st div{display:flex;flex-direction:column;font-size:11px;color:var(--muted);font-weight:800}
+.pot-st b{font-size:14px;color:var(--cream)}
+.sheet .sec,.split .sec{font-size:13px;font-weight:900;color:var(--brass-light);margin:12px 0 6px}
+.seg{display:flex;gap:6px}
+.sg{flex:1;min-height:48px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--panel-2);font-size:17px;font-weight:900;color:var(--cream-2);box-shadow:inset 0 -3px 0 var(--wood-700);line-height:1.1}
+.sg small{font-size:10.5px;color:var(--muted);font-weight:800;margin-top:2px}
+.sg.on{background:#4A2E14;color:var(--brass-light);box-shadow:inset 0 0 0 2px var(--brass-light),inset 0 -3px 0 var(--wood-700)}
+.sg.on small{color:var(--cream-2)}
+.sg:disabled{opacity:.45}
+.seg4 .sg{font-size:16px}
+.rules{background:var(--outline);padding:6px 10px}
+.rules div{font-size:13px;padding:4px 0;display:flex;align-items:center;gap:7px}
+.rules i{width:6px;height:6px;background:var(--brass);flex:none}
+.rules b{color:var(--bbj-gold)}
+.hist{background:var(--outline);padding:2px 10px}
+.hist .hr{display:flex;align-items:center;gap:8px;font-size:12px;padding:7px 0;border-bottom:2px dotted var(--panel-3);width:100%;text-align:left}
+.hist .hr:last-child{border:none}
+.hist .hd{color:var(--muted);white-space:nowrap}
+.hist .hh{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.hist b{color:var(--bbj-gold)}
+.hist .rp{width:26px;height:26px;display:flex;align-items:center;justify-content:center;background:var(--panel-2);color:var(--brass-light);font-size:10px;flex:none}
+.hist .empty{font-size:12px;color:var(--muted);padding:8px 0}
+/* 餐飲面板（k2）*/
+.up.fac .ic canvas{width:32px;height:38px;image-rendering:pixelated}
+.up.fac .ef b{color:var(--ok)}
+.up.locked{background:#2A1A10}.up.locked .nm{color:#8A6E55}.up.locked .ef{color:#7A6450}.up.locked .ic canvas{filter:grayscale(1) brightness(.6)}
+.menu{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.menu div{display:flex;align-items:center;gap:6px;background:var(--panel-2);padding:4px 8px 4px 4px;min-height:36px;min-width:0}
+.menu canvas{width:28px;height:28px;image-rendering:pixelated;background:var(--outline);flex:none}
+.menu .mn{font-size:13px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu .mp{margin-left:auto;font-size:10.5px;color:var(--ok);font-weight:800;white-space:nowrap}
+.menu .off{background:#2A1A10}.menu .off .mn{color:#8A6E55}.menu .off .mp{color:#8A6E55}.menu .off canvas{filter:grayscale(1) brightness(.6)}
+.sec .sec-s{color:var(--muted);font-weight:800}
+/* 地圖：擴建區標籤、餐飲綠色跳字 */
+.tag.annex .dot{background:var(--gold)}
+.float.food{color:var(--ok);font-size:13px}
+@media (prefers-reduced-motion:reduce){.bbj-chip.hit,.bbj-chip.hit .v,.bbj-flash,.bbj-title.pop{animation:none}}

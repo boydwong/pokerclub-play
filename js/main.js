@@ -66,6 +66,9 @@
         }
       },
       onGuestTap: h => UI.showGuestInfo(h),
+      // P8：點牆上的 BBJ 看板 → 彩池面板；點餐飲擴建區 → 餐飲面板
+      onBoardTap: () => { if (!P8UI.busy) UI.openSheetKind('bbj'); },
+      onAnnexTap: () => UI.openSheetKind('food'),
       // P6 娛樂桌：點開著的桌子 → 娛樂桌面板；點「開 21 點桌／開百家樂桌」→ 付開桌費
       onCasinoTap: k => { if (Casino.isOpen(k)) UI.openCasino(k); },
       onCasinoOpen: k => {

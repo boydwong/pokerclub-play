@@ -146,8 +146,14 @@ const UI = (() => {
       if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); }
       // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
       setHTML(q('casRows'), casinoClubRows());
+      if (typeof P8UI !== 'undefined' && q('p8rows')._html !== P8UI.clubRows()) { setHTML(q('p8rows'), P8UI.clubRows()); P8UI.paintClubRows(q('p8rows')); }   // P8 餐飲區、壞牌彩池
       setText(q('lockT'), '之後的版本推出');
       setHTML(q('branch'), p4 && lv >= 5 ? '<div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div><div class="up-mid"><div class="nm">開分店</div><div class="ef">在別的城市開第二間俱樂部</div></div><span class="lock-cond">即將開放</span></div>' : '');
+    } else if (typeof P8UI !== 'undefined' && P8UI.KINDS.includes(sheetKind)) {
+      // P8 壞牌彩池、餐飲區面板（內容在 js/p8ui.js；結構變了才重建，數字每次更新）
+      const key = P8UI.sheetKey(sheetKind);
+      if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = P8UI.build(sheetKind); paintIcons(sh); P8UI.afterRender(sheetKind, sh); sh.scrollTop = top; }
+      P8UI.update(sheetKind, sh);
     } else if (sheetKind === 'rank') {
       // P7 排行榜（內容在 js/socialui.js，資料變了才重畫）
       if (typeof SocialUI !== 'undefined') SocialUI.render(sh, force);
@@ -293,6 +299,7 @@ const UI = (() => {
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
+    if (typeof P8UI !== 'undefined') { const r = P8UI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P8 彩池、餐飲
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
@@ -353,6 +360,7 @@ const UI = (() => {
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
       <div class="ups">
+        <div data-k="p8rows" style="display:contents"></div>
         <div data-k="casRows" style="display:contents"></div>
         <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
           <div class="up-mid"><div class="nm">錦標賽區</div><div class="ef">更多撲克玩法</div></div><span class="lock-cond" data-k="lockT">即將開放</span></div>
@@ -419,6 +427,8 @@ const UI = (() => {
       line('今日因客滿流失', s.lostToFull + ' 人') +
       // P6（企劃 32-3）：娛樂桌開張後，用期望值算佔收入多少（不會是負的）
       (typeof Casino !== 'undefined' && Casino.anyOpen() ? line('收入來源（開張後）', '抽水 ' + Math.round((1 - Casino.share()) * 100) + '%｜娛樂桌 ' + Math.round(Casino.share() * 100) + '%') : '') +
+      // P8（企劃 22-4）：蓋了吧台後顯示「抽水 X%｜餐飲 Y%」（最近 10 分鐘）
+      (typeof Food !== 'undefined' && Food.built('bar') ? line('收入比例', '抽水 ' + (100 - Math.round(Food.ratio() * 100)) + '%｜餐飲 ' + Math.round(Food.ratio() * 100) + '%') : '') +
       line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放');
   }
   // 帳號區：狀態＋綁定／登入其他帳號／登出／刪除帳號
@@ -466,6 +476,7 @@ const UI = (() => {
     if (Game.heatVisible()) lines.push(`<div><span>${heatWord()}</span><span>${Math.floor(r.heatFrom)} → ${Math.floor(r.heatTo)}</span></div>`);
     r.perTable.forEach(p => lines.push(`<div><span>${p.name}${p.avgN < p.min ? '<span class="w">常常湊不齊人</span>' : ''}</span><span class="gold">+${Fmt.num(p.income)}</span></div>`));
     if (r.casino > 0) lines.push(`<div><span>娛樂桌<span class="w2">（離線照平均計算）</span></span><span class="gold">+${Fmt.num(r.casino)}</span></div>`);
+    if (typeof P8UI !== 'undefined') { lines.push(...P8UI.offlineLines(r)); P8UI.setOffline(r); }   // P8 餐飲、離線開出的彩池
     $('#modal').innerHTML = `
       <div class="ribbon px">歡迎回來，老闆！</div>
       <canvas class="modal-pic" id="cashPic" width="60" height="28"></canvas>
@@ -654,14 +665,24 @@ const UI = (() => {
     { id: 'casinoBigWin', when: () => casinoOn() && !!st().flags.casinoBigWin, text: () => CONFIG_CASINO.hints.bigWin, target: () => ({ el: '#sheet .pl', bottom: true }) },
     // 第一次 10 分鐘結算是負的：面板開著時放在資訊列下方（不蓋住選中的桌子）
     { id: 'casinoFirstLoss', when: () => casinoOn() && !!(st().casino && st().casino.lossDue), text: () => CONFIG_CASINO.hints.firstLoss, target: () => (sheetKind ? { el: '#sheet .pl', top: true } : { bottom: true }) },
+    // ---- P8 壞牌彩池、餐飲（文字在 CONFIG_P5.hints）----
+    { id: 'bbj', when: () => p8jp() && Jackpot.unlocked() && Jackpot.running(), text: () => CONFIG_P5.hints.bbj, target: () => ({ el: '#bbjChip' }) },
+    { id: 'bbjHit', when: () => p8jp() && st().bbj.hits > 0 && !st().bbj.hist.every(r => r.offline), text: () => CONFIG_P5.hints.bbjHit, target: () => ({ el: '#bbjChip' }) },
+    { id: 'bbjOffline', when: () => p8jp() && st().bbj.hist.some(r => r.offline) && !modalOpen(), text: () => CONFIG_P5.hints.bbjOffline, target: () => ({ el: '#bbjChip' }) },
+    { id: 'bar', when: () => p8food() && Food.barUnlocked() && !Food.built('bar'), text: () => CONFIG_P5.hints.bar, target: () => ({ el: sheetKind === 'club' ? '#sheet [data-act="food"]' : '.tab[data-tab="club"]' }) },
+    { id: 'kitchen', when: () => p8food() && Food.kitchenUnlocked() && !Food.built('kitchen') && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.kitchen, target: () => ({ map: Scene.annexPoint() }) },
+    { id: 'lateNight', when: () => p8food() && Food.lateOn() && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.lateNight, target: () => ({ map: Scene.annexPoint() }) },
   ];
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  const p8jp = () => typeof Jackpot !== 'undefined' && Jackpot.on();
+  const p8food = () => typeof Food !== 'undefined' && Food.on();
   const casinoReady = () => !casinoOn() || !Casino.areaOpen() || Scene.casinoAnimDone();   // 開張動畫播完才出提示
   const eligible = x => !st().seenHints.includes(x.id) && (!x.p4 || Game.p4On()) && x.when();
   let hintNow = null, hintWaitUntil = 0;
   function checkHints() {
     if (hintNow || modalOpen() || performance.now() < hintWaitUntil || !$('#bindCard').classList.contains('hidden')) return;
     if (typeof P4UI !== 'undefined' && P4UI.busy) return;   // 升段慶祝、事件卡、圖鑑詳細卡開著時不出提示
+    if (typeof P8UI !== 'undefined' && P8UI.busy) return;   // P8 彩池開出、分配畫面開著時不出提示
     const s = st();
     const h = HINTS.find(eligible);
     if (!h) return;
@@ -780,6 +801,7 @@ const UI = (() => {
     $('#scrim').addEventListener('click', () => { if (performance.now() - sheetOpenedAt > 400) closeSheet(); });
     $('#modal').addEventListener('click', e => {
       if (e.target.closest('[data-act="collect"]')) hideOffline();
+      else if (e.target.closest('[data-act="bbjReplayOff"]')) { hideOffline(); if (typeof P8UI !== 'undefined') P8UI.replayOffline(); }
       else if (e.target.closest('[data-act="newsOk"]')) hideNews();
     });
     $('#hint').addEventListener('click', () => closeHint(true));
@@ -792,6 +814,7 @@ const UI = (() => {
       else { if (sheetKind) closeSheet(); openSheet(n); }
     }));
     if (typeof P4UI !== 'undefined') P4UI.init();
+    if (typeof P8UI !== 'undefined') P8UI.init();
   }
   // 換面板內容（例如俱樂部 → 圖鑑），面板開著就直接換，不重播滑入動畫
   function openSheetKind(kind, ti) {
@@ -813,6 +836,7 @@ const UI = (() => {
   function frame(dtMs) {
     updateHud();
     if (typeof P4UI !== 'undefined') P4UI.frame(dtMs);
+    if (typeof P8UI !== 'undefined') P8UI.frame(dtMs);
     if (hintNow) placeHint();
     slowAcc += dtMs;
     if (slowAcc >= 200) {

@@ -22,10 +22,16 @@ const Scene = (() => {
   const st = () => Game.S;
   // ---- P6 娛樂桌區：開放後在整個撲克大廳上面插進一條（沒做 P5：上面一面 34 高的牆＋96 高的娛樂區，美術規範 12-1）----
   // OY＝撲克大廳整個往下移多少（0＝還沒開放）；BAND＝娛樂區上緣
+  // P8 餐飲擴建區（美術規範 11-4、12-1）：蓋好飲料吧台後，最上面多一塊 116 高的擴建區（ANNEX），
+  // 由上到下：餐飲區 0～116 →（娛樂區 116～212）→ 撲克大廳。沒有擴建區時照 P6：娛樂區上面是一面 34 高的牆
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  const foodOn = () => typeof Food !== 'undefined' && Food.on();
+  const annexShown = () => foodOn() && !!st().food && st().food.annexShown;
+  const ANNEX = () => annexShown() ? CONFIG_P5.proto.annexH : 0;
   const bandShown = () => casinoOn() && Casino.areaOpen() && st().casino && st().casino.areaShown;
-  const OY = () => bandShown() ? CONFIG_CASINO.proto.topWallH + CONFIG_CASINO.proto.bandH : 0;
-  const BAND = () => CONFIG_CASINO.proto.topWallH;
+  const BAND = () => ANNEX() || CONFIG_CASINO.proto.topWallH;
+  const OY = () => bandShown() ? BAND() + CONFIG_CASINO.proto.bandH : ANNEX();
+  const jpOn = () => typeof Jackpot !== 'undefined' && Jackpot.on() && Jackpot.unlocked();
   const ARCH = { x: 106, w: 46 };
   const BJ_CX = 147, BAC_X = 2;
   const casTop = () => BAND() + 30;          // 21 點檯面上緣、百家樂桌上緣（y）
@@ -86,27 +92,59 @@ const Scene = (() => {
   const fameWallOn = () => { const s = st(); return !!s && Game.p4On() && s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length; };
   const SIGN = { get x() { return fameWallOn() ? 33 : 6; }, y: 4 };
   const signW = () => (st() && st().fameTierLv >= 5 ? 72 : 84) - SIGN.x;
+  // P8：牆上 BBJ 看板（x4、y2，美術規範 10-2）會佔掉左邊牆 → 招牌搬家（Stark 決定，記在 DECISIONS）：
+  //   有餐飲擴建區：掛到擴建區後牆中間（取代展示架）；還沒擴建：縮小掛在右邊酒櫃上
+  //   回傳 { x, y（整個場景的 y）, w }
+  function signRect() {
+    if (!jpOn()) return { x: SIGN.x, y: OY() + SIGN.y, w: signW() };
+    if (ANNEX()) return { x: 102, y: 4, w: 56 };
+    return { x: 157, y: OY() + 4, w: 36 };
+  }
+  // 名人牆（段位 5＋圖鑑全收錄）：有看板時改掛到右邊酒櫃上（招牌在擴建區時才放得下）
+  function fameWallSpot() {
+    if (!jpOn()) return { x: 4, y: OY() + 8 };
+    return ANNEX() ? { x: 162, y: OY() + 8 } : null;
+  }
+  const BOARD = () => ({ x: CONFIG_P5.proto.board.x, y: OY() + CONFIG_P5.proto.board.y });
   // ---- 靜態背景（地板、牆、地毯、鎖住區域、植物）：版面變了才重畫 ----
   function buildBg(H) {
     const n = st().tables.length;
-    const oy = OY();
-    const key = H + '|' + n + '|' + oy + '|' + SIGN.x + '|' + signW();
+    const oy = OY(), an = ANNEX(), jp = jpOn(), sg = signRect();
+    const key = H + '|' + n + '|' + oy + '|' + an + '|' + jp + '|' + sg.x + '|' + sg.y + '|' + sg.w;
     if (key === bgKey && bg) return;
     bgKey = key;
     const HX = H + 400; // 下面多畫一段地板：開面板時鏡頭可以往下移
     bg = document.createElement('canvas'); bg.width = W; bg.height = HX;
     const c = bg.getContext('2d');
     Px.drawFloor(c, W, HX, oy + 34);
-    if (oy) {
-      // 娛樂區：上面一面牆（不放拱門）＋地毯
-      Px.drawWall(c, W, { wallH: 34, shelfX: 4, artX: 150, lamps: [60, 130], arch: null });
+    if (an) {
+      // P8 餐飲擴建區：焦糖色格子磚＋後牆（菜單板、飲料櫃；出菜口與吧台會動，在 render 畫）
+      P5Px.drawTiles(c, 34, an);
+      Px.drawWall(c, W, { wallH: 34, shelfX: 161, artX: 66, lamps: [], arch: null });
+      P5Px.drawMenuBoard(c, 62, 5); P5Px.drawFridge(c, 161, 2);
+      if (!(jp && typeof SocialPx !== 'undefined')) P5Px.drawShelf(c, 104, 6, 50);   // 招牌搬來擴建區時，展示架讓位
+      [12, 30, 48, 66].forEach(x => P5Px.drawStool(c, x, 62));
+    }
+    if (bandShown()) {
+      // 娛樂區：有擴建區時上緣是矮隔板（開口 x83～101）；沒有時是一面牆（不放拱門）
       Px.drawCarpet(c, 0, BAND(), W, CONFIG_CASINO.proto.bandH);
-      c.fillStyle = 'rgba(10,6,4,.35)'; c.fillRect(0, BAND(), W, 3);   // 牆下的影子
+      if (an) Px.drawPartition(c, BAND(), 83, 19, W);
+      else {
+        Px.drawWall(c, W, { wallH: 34, shelfX: 4, artX: 150, lamps: [60, 130], arch: null });
+        c.fillStyle = 'rgba(10,6,4,.35)'; c.fillRect(0, BAND(), W, 3);   // 牆下的影子
+      }
     }
     c.save(); c.translate(0, oy);
     Px.drawWall(c, W, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: ARCH });
-    if (typeof SocialPx !== 'undefined') SocialPx.drawSign(c, SIGN.x, SIGN.y, signW());   // P7 牆上招牌（取代掛畫，美術規範 13-2 選項 A）
     c.restore();
+    if (an) {
+      // 舊後牆打通一道門（x83～101）：兩邊黃銅柱，門內鋪擴建區的地磚（中間有娛樂區時鋪地毯）
+      c.save(); c.beginPath(); c.rect(83, oy - 2, 19, 36); c.clip();
+      if (bandShown()) Px.drawCarpet(c, 0, oy - 2, W, 36); else P5Px.drawTiles(c, oy - 2, oy + 34);
+      c.restore();
+      [80, 102].forEach(x => Px.box(c, x, oy - 4, 3, 38, Px.PAL.brass, Px.PAL.brassHi));
+    }
+    if (typeof SocialPx !== 'undefined') SocialPx.drawSign(c, sg.x, sg.y, sg.w);   // P7 牆上招牌（取代掛畫，美術規範 13-2 選項 A）
     for (let i = 0; i < n; i++) Px.drawRug(c, TABLE_CX, slotCy(i));
     Px.drawLockedZone(c, 164, oy + 80, 31, H - 134 - oy);
     Px.drawPlant(c, 182, H - 30); Px.drawPlant(c, 138, H - 12);
@@ -136,7 +174,10 @@ const Scene = (() => {
   }
   // ---- P4 大底池／皇家同花順動畫狀態：{ ti, kind, tick0, endAt(performance.now 毫秒) } ----
   let fx = null;
-  const cheering = i => fx && fx.ti === i && performance.now() < fx.endAt;
+  // P8 壞牌彩池開出：全店小人起立歡呼（bbjFx：{ ti, tick0, endAt, amount }）
+  let bbjFx = null;
+  const bbjActive = () => !!bbjFx && performance.now() < bbjFx.endAt;
+  const cheering = i => (fx && fx.ti === i && performance.now() < fx.endAt) || bbjActive();
   function bigPot(ti, kind, rake) {
     const P = CONFIG_P4.bigPot;
     const ms = (kind === 'royal' ? P.royalAnimSec : P.animSec) * 1000;
@@ -204,10 +245,10 @@ const Scene = (() => {
   // 店裡的工作人員與閒晃的客人（裝飾，跟著畫面格數走）
   let ambient = null, ambientKey = '';
   function buildAmbient(H) {
-    const key = H + '|' + st().tables.length + '|' + OY();
+    const key = H + '|' + st().tables.length + '|' + OY() + '|' + ANNEX();
     if (key === ambientKey) return;
     ambientKey = key;
-    const oy = OY();
+    const oy = OY(), an = ANNEX();
     const rowA = slotCy(0) + 34;
     const rowB = st().tables.length > 1 ? slotCy(1) + 34 : rowA;
     const Wk = (seed, offT, pts, staff) => ({ g: staff ? { h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'bun' } : Px.makeGuest(seed), off: offT, staff, path: Px.buildPath(pts) });
@@ -218,7 +259,19 @@ const Scene = (() => {
       Wk(104, 60, [{ x: 150, y: oy + 62 }, { x: 150, y: rowB }, { x: 14, y: rowB, w: 20 }, { x: 150, y: rowB }, { x: 150, y: oy + 62, w: 16 }]),
     ];
     // P6：娛樂區開了以後，一位客人走進拱門、站在走道上看熱鬧（美術規範 12-1：中間 x84～100 是走道）
-    if (oy) ambient.push(Wk(211, 40, [{ x: 123, y: oy + 40, w: 6 }, { x: 123, y: oy - 14 }, { x: 86, y: oy - 14 }, { x: 86, y: BAND() + 44, w: 30, face: 'up' }, { x: 86, y: oy - 14 }, { x: 123, y: oy - 14 }, { x: 123, y: oy + 40, w: 10 }]));
+    if (bandShown()) ambient.push(Wk(211, 40, [{ x: 123, y: oy + 40, w: 6 }, { x: 123, y: oy - 14 }, { x: 86, y: oy - 14 }, { x: 86, y: BAND() + 44, w: 30, face: 'up' }, { x: 86, y: oy - 14 }, { x: 123, y: oy - 14 }, { x: 123, y: oy + 40, w: 10 }]));
+    if (an) {
+      // P8：服務生端托盤從餐飲區穿過那道門送到牌桌（每 3 張桌 1 位，至少 1 位，美術規範 11-4）
+      const n = st().tables.length, k = Math.max(1, Math.floor(n / CONFIG_P5.food.servedPerTables));
+      for (let i = 0; i < k; i++) {
+        const ti = Math.min(n - 1, i * CONFIG_P5.food.servedPerTables);
+        const ry = slotCy(ti) - 40, tx = 132 - (i % 2) * 70;
+        ambient.push(Wk(0, i * 37, [{ x: 104, y: 44, w: 10 }, { x: 104, y: 45, c: 'tray' }, { x: 104, y: an - 16, c: 'tray' }, { x: 92, y: an - 16, c: 'tray' }, { x: 92, y: ry, c: 'tray' },
+          { x: tx, y: ry, w: 16, c: 'tray' }, { x: 92, y: ry }, { x: 92, y: an - 16 }, { x: 104, y: an - 16 }, { x: 104, y: 44 }], true));
+      }
+      // 客人自己走去吧台買紅茶再拿回來
+      ambient.push(Wk(311, 40, [{ x: 150, y: oy + 50, w: 10 }, { x: 96, y: oy + 50 }, { x: 96, y: an - 20 }, { x: 84, y: an - 20 }, { x: 84, y: 62, w: 16, face: 'up' }, { x: 84, y: 63, c: 'cup' }, { x: 84, y: an - 20, c: 'cup' }, { x: 96, y: an - 20, c: 'cup' }, { x: 96, y: oy + 50, c: 'cup' }]));
+    }
   }
 
   // ---- 畫一格 ----
@@ -229,8 +282,12 @@ const Scene = (() => {
     const c = offCtx;
     const tt = tick >> 1; // 待機動作、發牌每 250ms 換一格
     c.drawImage(bg, 0, 0);
+    checkAnnexOpen();
+    drawAnnex(c, tt);
+    drawBoardFx(c);
     const tables = st().tables;
     tables.forEach((t, i) => Px.drawTable(c, tableView(t, i), tt));
+    drawFoodItems(c);
     if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
     Px.drawBar(c, tt, 164, OY() + 48);
     drawCasino(c, tt);
@@ -249,6 +306,9 @@ const Scene = (() => {
       Px.drawWalker(c, { g: look(L.g), st: p }, tick);
     });
     drawBigPotFx(c);
+    drawBbjHitFx(c);
+    drawFoodBubbles(c);
+    drawCoinFlights(c);
     drawP4Marks(c, H);
     if (highlight >= 0) Px.strokeEllipse(c, TABLE_CX, slotCy(highlight) + 2, Px.T.rx + 16, Px.T.ry + 18, Px.PAL.brassHi, true);
     if (casHighlight === 'bj') Px.strokeEllipse(c, BJ_CX, casTop() + 14, 58, 42, Px.PAL.brassHi, true);
@@ -266,15 +326,22 @@ const Scene = (() => {
     ctx.fillStyle = 'rgba(0,0,0,.35)';
     const oy = OY();
     ctx.fillRect(164 * SS, (oy + 80 - cam) * SS, 31 * SS, (H - 134 - oy) * SS);   // 鎖住區域再暗
-    if (oy && !Casino.isOpen('bac') && !Casino.canOpen('bac')) ctx.fillRect(0, (BAND() + 8 - cam) * SS, 88 * SS, (CONFIG_CASINO.proto.bandH - 8) * SS);   // 百家樂還沒開放：那半邊再暗
+    if (bandShown() && !Casino.isOpen('bac') && !Casino.canOpen('bac')) ctx.fillRect(0, (BAND() + 8 - cam) * SS, 88 * SS, (CONFIG_CASINO.proto.bandH - 8) * SS);   // 百家樂還沒開放：那半邊再暗
     ctx.globalCompositeOperation = 'lighter';
-    if (oy) casinoGlows(ctx, SS, cam);
+    if (bandShown()) casinoGlows(ctx, SS, cam);
     tables.forEach((t, i) => {
       const run = t.state === 'playing';
-      if (cheering(i)) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
+      const bp = fx && fx.ti === i && performance.now() < fx.endAt;
+      if (bbjActive() && bbjFx.ti === i) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, 110, .5);   // 彩池開出那桌
+      else if (bp) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
       else Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
     });
-    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14], [SIGN.x + signW() * .78, 7, 18, .3]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
+    const sg = signRect(), jp = jpOn();
+    // 牆上的燈：有 BBJ 看板時左邊壁燈被蓋掉，改成看板的暖光（美術規範 10-2：半徑 40、強度 .32；開出時放大）
+    const glows = [[jp ? 42 : 22, jp ? 16 : 10, jp ? (bbjActive() ? 70 : 40) : 18, jp ? (bbjActive() ? .5 : .32) : .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]];
+    glows.forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
+    Px.drawGlow(ctx, SS, sg.x + sg.w * .78, sg.y + 3 - cam, 18, .3);   // 招牌上的小燈
+    if (ANNEX()) [[30, 14, 26, .3], [177, 16, 22, .15], [52, 50, 40, .18], [140, 70, 34, .22], [92, ANNEX() + 16, 22, .3]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
     ctx.globalCompositeOperation = 'source-over';
     const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
@@ -282,8 +349,136 @@ const Scene = (() => {
 
     layer.style.transform = `translateY(${-cam * S}px)`;
     updateTags(H);
-    if (typeof SocialUI !== 'undefined') SocialUI.placeSign(layer, S, SIGN.x, oy + SIGN.y, signW());   // 招牌上的店名（textContent）
+    if (typeof SocialUI !== 'undefined') SocialUI.placeSign(layer, S, sg.x, sg.y, sg.w);   // 招牌上的店名（textContent）
   }
+
+  // ================= P8 餐飲擴建區、BBJ 看板 =================
+  let annexFx = false;
+  // 蓋好飲料吧台：最上面插進擴建區（鏡頭往下補 116，畫面不跳），再往上捲到餐飲區
+  function checkAnnexOpen() {
+    if (!foodOn() || !st().food || st().food.annexShown || !st().food.bar.built) return;
+    const before = OY();
+    st().food.annexShown = true;
+    st().tables.forEach(t => t.guests.forEach(g => { g._path = null; }));
+    camY += OY() - before;
+    annexFx = true;
+    setTimeout(() => { animateCam(0, reducedMotion ? 1 : CONFIG_P5.proto.annexScrollMs); annexFx = false; }, reducedMotion ? 0 : 250);
+    Bus.emit('annexOpen', {});
+  }
+  const annexAnimDone = () => !annexFx && !camAnim;
+  const annexLooks = [201, 202, 203, 204, 205, 206].map(n => Px.makeGuest(n));
+  function drawAnnex(c, tt) {
+    const an = ANNEX();
+    if (!an) return;
+    const motion = reducedMotion ? null : tt;
+    const f = st().food;
+    P5Px.drawPass(c, motion, 4, 4, f.kitchen.built);
+    P5Px.drawCounter(c, motion, 4, 44, 98);
+    Px.drawGuest(c, annexLooks[0], 10, 48, 'back', motion, 13); Px.drawGuest(c, annexLooks[1], 46, 48, 'back', motion, 13);
+    if (motion == null || (tick >> 3) % 3 !== 2) P5Px.drawFoodBubble(c, 22, 32, f.kitchen.built ? 'rice' : 'tea');
+    P5Px.drawCafeTable(c, motion, 118, 64, annexLooks[2], annexLooks[3], 'rice', 'tea');
+    P5Px.drawCafeTable(c, motion, 148, 64, annexLooks[4], annexLooks[5], 'tea', 'rice');
+  }
+  // 擴建區的地圖標籤：區名＋設施等級；廚房還沒蓋時鐵捲門上寫開放條件
+  function annexTags() {
+    if (!ANNEX()) return;
+    const f = st().food;
+    setTag('annex', 60, 84, 'tag annex', `<span class="dot"></span>擴建：餐飲區<span class="seat num">吧台 Lv.${f.bar.lv}` + (f.kitchen.built ? `・廚房 Lv.${f.kitchen.lv}` : '') + '</span>');
+    if (!f.kitchen.built) {
+      const need = CONFIG_P5.food.kitchen.unlockLifetime;
+      setTag('lockKitchen', 54, 13, 'tag locked', Food.kitchenUnlocked() ? '簡餐廚房・可以蓋了' : `${LOCK}簡餐廚房・累計 ${Fmt.num(need)}`);
+    }
+  }
+  // 桌邊小物：點過餐的客人右手邊放紅茶杯或滷肉飯碗（美術規範 11-4）
+  function drawFoodItems(c) {
+    if (!foodOn()) return;
+    const s = st(), keep = CONFIG_P5.proto.itemKeepSec;
+    s.tables.forEach((t, ti) => t.guests.forEach(g => {
+      if (!g._order || g.phase === 'walkIn' || s.clubAgeSec - g._order.at > keep) return;
+      const [x, y] = P5Px.itemPos({ cx: TABLE_CX, cy: slotCy(ti) }, g.seat);
+      P5Px.drawItem(c, x, y, g._order.icon);
+    }));
+  }
+  // 點餐泡泡：客人頭上冒米白泡泡（裡面畫紅茶或滷肉飯）
+  function drawFoodBubbles(c) {
+    if (!foodOn()) return;
+    const s = st(), sec = CONFIG_P5.proto.orderBubbleSec;
+    s.tables.forEach((t, ti) => t.guests.forEach(g => {
+      if (!g._order || g.phase === 'walkIn' || s.clubAgeSec - g._order.at > sec) return;
+      const [x, y] = seatPos(ti, g.seat);
+      P5Px.drawFoodBubble(c, x + 1, y - 11, g._order.icon);
+    }));
+  }
+  // 賣出一份：在客人旁邊跳綠色「+12」（和抽水的金色分開）
+  function foodFloat(ti, seat, amt) {
+    if (ti < 0 || ti >= st().tables.length) return;
+    const [x, y] = seatPos(ti, seat);
+    floatText(x + 6, y - 8, '+' + Fmt.round(amt), 'food');
+  }
+
+  // ---- BBJ 看板：每手一枚小金幣從桌上飛進看板；飛到時看板閃兩下、數字往上跳；金額「跳動數字」慢慢靠近目標 ----
+  const flights = [];
+  let boardFlashUntil = -1, shownPool = null, lastPerf = 0, lastShown = 0;
+  function coinFly(ti) {
+    if (!jpOn() || reducedMotion || flights.length >= 10) return;
+    flights.push({ ti, t0: tick });
+  }
+  function boardValue() {
+    const b = st().bbj;
+    if (!b) return 0;
+    const now = performance.now(), dt = lastPerf ? Math.min(1, (now - lastPerf) / 1000) : 1;
+    lastPerf = now;
+    if (bbjActive()) return (lastShown = bbjFx.amount);
+    if (shownPool == null || reducedMotion || shownPool > b.pool) shownPool = b.pool;
+    else shownPool += (b.pool - shownPool) * Math.min(1, dt / CONFIG_P5.proto.boardEaseSec);
+    if (Math.abs(b.pool - shownPool) < 1) shownPool = b.pool;
+    return (lastShown = shownPool);
+  }
+  function drawBoardFx(c) {
+    if (!jpOn()) return;
+    const B = BOARD();
+    const flash = bbjActive() || tick < boardFlashUntil;
+    P5Px.drawBoard(c, B.x, B.y, boardValue(), bbjActive() ? tick : (reducedMotion ? 0 : tick >> 1), flash);
+  }
+  function drawCoinFlights(c) {
+    if (!flights.length) return;
+    const B = BOARD(), N = CONFIG_P5.proto.coinFlyFrames;
+    for (let i = flights.length - 1; i >= 0; i--) {
+      const fl = flights[i], k = tick - fl.t0;
+      if (fl.ti >= st().tables.length || k > N + 4) { flights.splice(i, 1); continue; }
+      if (k >= N) {   // 飛到了：看板閃兩下、旁邊冒閃光
+        if (k === N && boardFlashUntil < tick) boardFlashUntil = tick + 3;
+        Px.drawSpark(c, B.x + 8, B.y + 14, true); Px.drawSpark(c, B.x + 68, B.y + 12, k % 2 === 0);
+        continue;
+      }
+      const f = k / N, x0 = TABLE_CX, y0 = slotCy(fl.ti) - 6, x1 = B.x + 38, y1 = B.y + 28;
+      const x = Math.round(x0 + (x1 - x0) * f), y = Math.round(y0 + (y1 - y0) * f - Math.sin(f * Math.PI) * 14);
+      Px.drawCoinPx(c, x - 2, y - 2, k % 4 === 0);
+    }
+  }
+  // 彩池開出：全店起立歡呼、那桌一直噴金幣、看板爆閃（6 秒，動畫期間不暫停發牌）
+  function bbjHit(ti, amount) {
+    bbjFx = { ti, tick0: tick, endAt: performance.now() + CONFIG_P5.bbj.onHit.animSec * 1000, amount };
+    shownPool = null;
+  }
+  function drawBbjHitFx(c) {
+    if (!bbjActive() || bbjFx.ti >= st().tables.length) return;
+    const k = Math.max(0, tick - bbjFx.tick0), cx = TABLE_CX, cy = slotCy(bbjFx.ti);
+    for (let i = 0; i < 10; i++) {
+      const age = (k + i * 2) % 14;
+      const x = Math.round(cx - 12 + i * 3 + (i - 4.5) * age * .7), y = Math.round(cy - 6 - 4 * age + .35 * age * age);
+      if (age < 12) Px.drawCoinPx(c, x, y, (age + i) % 4 === 0);
+    }
+  }
+  // 點到看板、擴建區
+  function hitBoard(lx, ly) {
+    if (!jpOn()) return false;
+    const B = BOARD();
+    return lx >= B.x - 2 && lx <= B.x + 78 && ly >= B.y - 2 && ly <= B.y + 32;
+  }
+  const hitAnnex = (lx, ly) => ANNEX() > 0 && ly >= 0 && ly < ANNEX() - 4;
+  const boardPoint = () => { const B = BOARD(); return { x: B.x + 38, y: B.y + 30, y2: B.y + 32 }; };
+  const annexPoint = () => ({ x: 52, y: 34, y2: 70 });
 
   // ---- P4 場上記號：收錄愛心、事件驚嘆號、門口等位的客人、段位 5 金色招牌、名人牆 ----
   function drawP4Marks(c, H) {
@@ -301,7 +496,8 @@ const Scene = (() => {
     const q = (s.waitlist || []).filter(w => s.clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
     q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
     if (s.fameTierLv >= 5) Px.drawGoldSign(c, DOOR_X - 15, OY() + 1);
-    if (s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, 4, OY() + 8);
+    const fw = fameWallSpot();
+    if (fw && s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, fw.x, fw.y);
   }
 
   // ================= P6 娛樂桌區 =================
@@ -343,11 +539,12 @@ const Scene = (() => {
   // 第 6 張撲克桌開了：插進娛樂區（鏡頭往下補同樣的距離，畫面不跳）→ 布簾拉開 → 黃銅光 → 鏡頭往上捲到娛樂區
   function checkCasinoOpen() {
     if (!casinoOn() || !Casino.areaOpen() || !st().casino || st().casino.areaShown) return;
+    const before = OY();
     st().casino.areaShown = true;
     // OY 變了：走路中的客人事先算好的路徑作廢，讓 sim.js 重算
     st().tables.forEach(t => t.guests.forEach(g => { g._path = null; }));
     const P = CONFIG_CASINO.proto;
-    camY += P.topWallH + P.bandH;
+    camY += OY() - before;   // 插進來多少高度，鏡頭就往下補多少（沒擴建區 130、有擴建區 96）
     openFx = { t0: performance.now() };
     if (layer) {
       const fl = document.createElement('div');
@@ -356,7 +553,7 @@ const Scene = (() => {
       layer.appendChild(fl);
       setTimeout(() => fl.remove(), P.openCurtainMs + P.openFlashMs + 50);
     }
-    setTimeout(() => { if (!camAnim) animateCam(0, P.openScrollMs); }, reducedMotion ? 0 : P.openCurtainMs + P.openFlashMs);
+    setTimeout(() => { if (!camAnim) animateCam(ANNEX() ? Math.max(0, BAND() - 32) : 0, P.openScrollMs); }, reducedMotion ? 0 : P.openCurtainMs + P.openFlashMs);
     setTimeout(() => { openFx = null; }, P.openCurtainMs + P.openFlashMs + 50);
     Bus.emit('casinoArea', {});
   }
@@ -365,7 +562,7 @@ const Scene = (() => {
     if (!casinoOn()) return;
     checkCasinoOpen();
     const oy = OY();
-    if (!oy) return;
+    if (!bandShown()) return;
     const o = openState();
     CasinoPx.drawArchOpen(c, o.open, o.flash, true, ARCH, oy);
     const top = casTop();
@@ -387,11 +584,13 @@ const Scene = (() => {
   // 地圖標籤、開桌按鈕（每次 updateTags 呼叫）
   function casinoTags() {
     const oy = OY();
-    if (!oy) {
+    if (!bandShown()) {
       // 還沒開放：牆上拱門寫開放條件與進度（和俱樂部分頁一致）
       const need = casinoOn() ? Casino.areaNeed() : CONFIG.unlocks.casinoAtTables;
       // P7：y 9 → 20，讓出左邊牆上的招牌（招牌在 y4～18）
-      setTag('lockArch', 129, 20, 'tag locked', `${LOCK}娛樂桌區・擁有 ${need} 張撲克桌開放・現在 ${Math.min(st().tables.length, need)}/${need}`);
+      // P8：牆左邊有 BBJ 看板時，標籤往右靠、字縮短一點（條件與進度照寫），才不會蓋到看板
+      if (jpOn()) setTag('lockArch', 139, oy + 20, 'tag locked', `${LOCK}娛樂桌區・${need} 張桌開放 ${Math.min(st().tables.length, need)}/${need}`);
+      else setTag('lockArch', 129, oy + 20, 'tag locked', `${LOCK}娛樂桌區・擁有 ${need} 張撲克桌開放・現在 ${Math.min(st().tables.length, need)}/${need}`);
       return;
     }
     const y = BAND() + 8;
@@ -417,7 +616,7 @@ const Scene = (() => {
   }
   // 每局結算跳字（美術規範 12-6）：店贏金色、店輸珊瑚色（全形負號）；特殊結果多一行小標；客人大贏是熱度徽章
   function casinoFloat(k, e) {
-    if (!layer || !OY()) return;
+    if (!layer || !bandShown()) return;
     if (e.R === 0 && !e.bigWin) return;          // 平手、和局沒人押：不跳字
     const x = k === 'bj' ? BJ_CX : BAC_X + 40, y = k === 'bj' ? casTop() + 8 : casTop() + 2;
     const neg = e.amt < 0;
@@ -442,7 +641,7 @@ const Scene = (() => {
     animateCam(Math.max(0, Math.min(maxCam(), target)), 220);
   }
   function hitCasino(lx, ly) {
-    if (!OY()) return null;
+    if (!bandShown()) return null;
     const top = casTop();
     if (ly < top - 26 || ly > top + 48) return null;
     if (lx >= 102 && lx <= 193) return 'bj';
@@ -501,6 +700,7 @@ const Scene = (() => {
     casinoTags();
     setTag('lockZone', 180, OY() + 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
     if (p4) updateBuffTags();
+    annexTags();
     tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });
   }
 
@@ -525,7 +725,8 @@ const Scene = (() => {
       if (parts.length) setTag('bf' + i, 162, slotCy(i) - 40, 'tag buff side', parts.slice(0, 3).join('') + (parts.length > 3 ? '<span>…</span>' : ''));
     });
     const all = mods.filter(m => m.table == null).map(buffLabel).filter(Boolean).slice(0, CONFIG_P4.proto.buffIconsMax);
-    if (all.length) setTag('bfAll', 3, 3, 'tag buff left', all.map(b => typeof b === 'string' ? `<span class="bu">${b}</span>` : `<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`).join(''));
+    // P8：牆上有 BBJ 看板時，全店效果的小標改放在看板正下方（不蓋住看板）
+    if (all.length) setTag('bfAll', 3, jpOn() ? OY() + 34 : 3, 'tag buff left', all.map(b => typeof b === 'string' ? `<span class="bu">${b}</span>` : `<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`).join(''));
   }
 
   // ---- 跳字 ----
@@ -608,6 +809,8 @@ const Scene = (() => {
   function onTap(clientX, clientY) {
     const r = mapEl.getBoundingClientRect();
     const lx = (clientX - r.left) / S, ly = (clientY - r.top) / S + camY;
+    if (hitBoard(lx, ly) && onBoardTap) { onBoardTap(); return; }
+    if (hitAnnex(lx, ly) && onAnnexTap) { onAnnexTap(); return; }
     const gh = hitGuest(lx, ly);
     const ti = hitTable(lx, ly);
     if (gh && onGuestTap) onGuestTap(gh);
@@ -615,7 +818,7 @@ const Scene = (() => {
     const ck = ti < 0 ? hitCasino(lx, ly) : null;
     if (ck && onCasinoTap) onCasinoTap(ck);
   }
-  let onGuestTap = null, onCasinoTap = null, onCasinoOpen = null;
+  let onGuestTap = null, onCasinoTap = null, onCasinoOpen = null, onBoardTap = null, onAnnexTap = null;
   function bindInput() {
     let down = null;
     mapEl.addEventListener('pointerdown', e => {
@@ -651,6 +854,7 @@ const Scene = (() => {
     layer = document.getElementById('mapLayer');
     ctx = canvas.getContext('2d');
     onTableTap = opts.onTableTap; onEmptyTap = opts.onEmptyTap; onGuestTap = opts.onGuestTap; onCasinoTap = opts.onCasinoTap; onCasinoOpen = opts.onCasinoOpen;
+    onBoardTap = opts.onBoardTap; onAnnexTap = opts.onAnnexTap;
     bindInput();
     window.addEventListener('resize', resize);
     resize();
@@ -673,6 +877,8 @@ const Scene = (() => {
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
+    ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect,   // P8
+    get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },
     get reducedMotion() { return reducedMotion; },
     get scale() { return S; },
   };

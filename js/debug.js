@@ -10,6 +10,7 @@ const Debug = (() => {
     // P6 娛樂桌（測試頁沒載入時略過）
     if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
     if (typeof Casino !== 'undefined') Object.assign(window.PC, { CONFIG_CASINO, Casino, CasinoUI: typeof CasinoUI !== 'undefined' ? CasinoUI : null, CasinoPx: typeof CasinoPx !== 'undefined' ? CasinoPx : null });
+    if (typeof Jackpot !== 'undefined') Object.assign(window.PC, { CONFIG_P5, Jackpot, Food, HandEval, P5Px, P8UI: typeof P8UI !== 'undefined' ? P8UI : null });   // P8
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
@@ -31,6 +32,8 @@ const Debug = (() => {
       <div class="dbg-row"><b>名氣</b><button data-p4="tier">升到下一段</button>${CONFIG_P4.proto.debugHands.map(h => `<button data-hands="${h}">+${Fmt.num(h)} 手</button>`).join('')}</div>
       <div class="dbg-row"><b>圖鑑</b><button data-p4="dex1">收錄 1 位</button><button data-p4="dexAll">全部收錄</button></div>
       <div class="dbg-row"><b>底池</b><button data-p4="big">下一手大底池</button><button data-p4="royal">下一手皇家同花順</button></div>
+      ${typeof Jackpot !== 'undefined' ? `<div class="dbg-row"><b>P8</b><button data-p8="hit">下一手彩池開出</button>${CONFIG_P5.proto.debugPool.map(v => `<button data-pool="${v}">彩池 +${Fmt.num(v)}</button>`).join('')}</div>
+      <div class="dbg-row"><b>餐飲</b><button data-p8="bar">蓋吧台</button><button data-p8="kitchen">蓋廚房</button><button data-p8="lv10">兩邊 +10 級</button></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -43,6 +46,11 @@ const Debug = (() => {
       if (b.dataset.coins) { Game.earn(Number(b.dataset.coins)); } // 也算進累計收入，方便測解鎖
       if (b.dataset.heat) { Game.addHeat(Number(b.dataset.heat), 'debug'); }
       // ---- P4 工具 ----
+      // ---- P8 工具 ----
+      if (b.dataset.pool) { Jackpot.S.pool += Number(b.dataset.pool); }
+      if (b.dataset.p8 === 'hit') { Jackpot.debug.forceNext(Math.floor(Math.random() * CONFIG_P5.bbj.showcases.length)); UI.toast('下一手打牌的桌會開出彩池（要先有第 4 張桌）'); }
+      if (b.dataset.p8 === 'bar' || b.dataset.p8 === 'kitchen') { const F = Food.S, k = b.dataset.p8; if (k === 'kitchen') F.bar.built = true; F[k].built = true; UI.toast(CONFIG_P5.food[k].name + '蓋好了'); }
+      if (b.dataset.p8 === 'lv10') { const F = Food.S; ['bar', 'kitchen'].forEach(k => { if (F[k].built) F[k].lv = Math.min(CONFIG_P5.food.level.max, F[k].lv + 10); }); }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }

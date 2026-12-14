@@ -111,6 +111,9 @@ const Game = (() => {
       lastM: 0,               // 上次算出的 M（每分鐘收入），剛開機時先用它
       // ---- P6 娛樂桌（21 點、百家樂；內容見 js/casino.js 的 newCasino）----
       casino: typeof Casino !== 'undefined' ? Casino.newCasino() : null,
+      // ---- P8 壞牌彩池、餐飲（內容見 js/jackpot.js、js/food.js）----
+      bbj: typeof Jackpot !== 'undefined' ? Jackpot.newState() : null,
+      food: typeof Food !== 'undefined' ? Food.newState() : null,
       // ---- P7 俱樂部名稱、遊戲 ID（js/social.js）----
       ownerTag: String(Math.floor(Math.random() * 10000)).padStart(4, '0'),   // 老闆暱稱「老闆 3721」的 4 位數字（開新局時抽一次，之後固定）
       clubName: null,         // 自己取的店名；null＝用預設「老闆 3721 的俱樂部」
@@ -138,8 +141,9 @@ const Game = (() => {
   }
 
   // 桌邊服務加成
-  const stayBonus = t => 1 + CONFIG.upgrades.service.stayBonus * t.serviceLv;
-  const patienceBonus = t => 1 + CONFIG.upgrades.service.patienceBonus * t.serviceLv;
+  // P8：彩池提撥讓客人坐得比較短（Jackpot.stayMult）；飲料吧台讓等開桌的客人更有耐心（Food.patienceMult）
+  const stayBonus = t => (1 + CONFIG.upgrades.service.stayBonus * t.serviceLv) * (typeof Jackpot !== 'undefined' ? Jackpot.stayMult() : 1);
+  const patienceBonus = t => (1 + CONFIG.upgrades.service.patienceBonus * t.serviceLv) * (typeof Food !== 'undefined' ? Food.patienceMult() : 1);
 
   // 每手抽水（n 在座人數，whales 在座大戶數；potAdd：P4 依客人種類加總的底池加成，有給就用它取代 whales × 30%）
   function rakeFor(t, n, whales, potAdd) {
@@ -184,7 +188,8 @@ const Game = (() => {
 
   // 每桌來客率（人/分）
   function arrivalPerMin(t) {
-    return tierOf(t).arrivalPerMin * heatMult() * fameMult() * slotMult() * openingMult() * modMult('arrivalMult', t);
+    // P8：牆上的彩池看板吸客（Jackpot.attractMult）
+    return tierOf(t).arrivalPerMin * heatMult() * fameMult() * slotMult() * openingMult() * modMult('arrivalMult', t) * (typeof Jackpot !== 'undefined' ? Jackpot.attractMult() : 1);
   }
 
   // 人氣自然下降（dtSec 秒）
@@ -443,6 +448,8 @@ const Game = (() => {
     sanitizeP4(d, s);
     if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
+    if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
+    if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值
     // 客人 id 不能跟已有的重複
     const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);

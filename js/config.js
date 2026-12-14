@@ -636,3 +636,125 @@ CONFIG.social = {
   friendCacheMin: 10,         // 好友清單最多每 10 分鐘重新讀一次（加／移除好友後立刻重讀）
   visitFrameMs: 250,          // 參觀畫面多久換一格（待機動作）
 };
+
+// 撲克俱樂部｜P8 壞牌彩池、餐飲（企劃 Strange，2026-12-12，對應 docs/企劃/3_彩池餐飲荷官.md 第 21、22、24、26 節）
+// 註：企劃第 26 節 CONFIG_P5 的「荷官角色、其他店員、座椅舒適、改名、事件卡調整」屬於 P9，這次先不放（P9 再補進這個物件）
+const CONFIG_P5 = {
+  enabled: true,                 // 總開關
+
+  // ===== 壞牌彩池 =====
+  bbj: {
+    unlockAtTables: 4,           // 擁有第 4 張桌解鎖
+    // 觸發門檻：在座 4～9 人時，平均幾手開一次（2,000 萬手模擬，輸家兩張手牌都要用到，只有能玩的牌比到攤牌）
+    // 註：遊戲裡「畫面開著」時是真的發牌、比牌型（js/handeval.js），這張表只給離線計算與面板說明用
+    rules: {
+      AAATT: { name: 'A 葫蘆帶 T 以上', handsPerHit: { 4: 33600, 5: 20000, 6: 13400, 7: 9900, 8: 7800, 9: 6100 }, attractRefBB: 20000 },
+      QUADS: { name: '任何四條以上',    handsPerHit: { 4: 400000, 5: 294000, 6: 211000, 7: 141000, 8: 104000, 9: 83000 }, attractRefBB: 150000 },
+      QUAD8: { name: '四條 8 以上',     handsPerHit: { 4: 769000, 5: 541000, 6: 435000, 7: 312000, 8: 238000, 9: 194000 }, attractRefBB: 300000 },
+    },
+    defaultRule: 'AAATT',        // 老闆店裡的規則
+    ruleChangeFameLv: 4,         // 名氣段位 4 起可改門檻
+    dropOptionsBB: [0, 0.25, 0.5, 1],   // 每手提撥幾個大盲（0＝不辦）
+    defaultDropBB: 0.5,
+    stayPenaltyPerBB: 0.12,      // 每提撥 1 個大盲，客人停留 −12%（0.5 → −6%）
+    attractMax: 0.30,            // 看板吸客最多 +30%
+    // 吸客 = 1 + attractMax × min(1, 彩池 ÷ (店內最高大盲 × attractRefBB))
+    split: { loser: 0.50, winner: 0.25, table: 0.15, seed: 0.10 },  // 分配比例（可調）
+    onHit: {
+      heat: 30,                  // 熱度 +30
+      arrivalMult: 1.5,          // 全城話題：來客 ×1.5
+      buzzMin: 30,               // 持續 30 分鐘
+      sightBonus: 5,             // 輸家、贏家圖鑑見過次數 +5
+      animSec: 6,
+    },
+    // 動畫範例牌局（離線開出時沒有真的牌，從這裡挑；牌：點數+花色，s 黑桃 h 紅心 d 方塊 c 梅花，T＝10）
+    showcases: [
+      { loser: ['Ah','Th'], board: ['Ac','Ad','Ts','6c','6d'], loserHand: 'A 葫蘆帶 T', winner: ['6h','6s'], winnerHand: '四條 6', quads: false },
+      { loser: ['As','Ad'], board: ['Ac','Ks','Kd','7c','2h'], loserHand: 'A 葫蘆帶 K', winner: ['Kc','Kh'], winnerHand: '四條 K', quads: false },
+      { loser: ['Ac','As'], board: ['Ad','Jh','Js','4c','9d'], loserHand: 'A 葫蘆帶 J', winner: ['Jc','Jd'], winnerHand: '四條 J', quads: false },
+      { loser: ['Qs','Qc'], board: ['Qd','Qh','8s','9s','Ts'], loserHand: '四條 Q', winner: ['Js','7s'], winnerHand: '同花順', quads: true },
+      { loser: ['8d','8c'], board: ['8s','8h','5d','6d','7d'], loserHand: '四條 8', winner: ['3d','4d'], winnerHand: '同花順', quads: true },
+      { loser: ['9s','9h'], board: ['9d','9c','Kh','Qh','Jh'], loserHand: '四條 9', winner: ['Ah','Th'], winnerHand: '皇家同花順', quads: true },
+    ],
+  },
+
+  // ===== 餐飲 =====
+  food: {
+    bar: {
+      name: '飲料吧台', staff: '小麥',
+      unlockLifetime: 150000, unlockFameLv: 3,
+      buildCost: 50000,
+      costFactor: 1.0,           // 升級費 = 最高盲注的 levelBase × costFactor × 1.15^(等級-1)
+      waitPatienceBase: 0.20,    // 等開桌耐心 +20%
+      waitPatiencePerLv: 0.01,   // 每級再 +1%
+      waitPatienceMax: 0.60,
+      menu: [
+        { id: 'tea',    name: '招牌紅茶',   priceBB: 0.4, atLv: 1 },
+        { id: 'lemon',  name: '檸檬氣泡飲', priceBB: 0.5, atLv: 10 },
+        { id: 'cocoa',  name: '熱可可',     priceBB: 0.6, atLv: 25 },
+      ],
+      ordersPerMin: 0.15,        // 每位客人（打牌中或等開桌）每分鐘點飲料的次數
+    },
+    kitchen: {
+      name: '簡餐廚房', staff: '胖叔',
+      unlockLifetime: 50000000,
+      buildCost: 20000000,
+      costFactor: 1.5,
+      menu: [
+        { id: 'braised',  name: '滷肉飯',     priceBB: 1.0, atLv: 1 },
+        { id: 'sandwich', name: '總匯三明治', priceBB: 1.2, atLv: 10 },
+        { id: 'noodle',   name: '牛肉麵',     priceBB: 1.5, atLv: 25 },
+      ],
+      ordersPerMin: 0.06,        // 只有打牌中的客人點
+    },
+    lateNight: {
+      name: '宵夜菜單',
+      unlockKitchenLv: 10, needTimeSlots: true,
+      slots: ['晚間', '深夜', '凌晨'],
+      menu: [
+        { id: 'chicken', name: '鹽酥雞拼盤', priceBB: 1.5, atKitchenLv: 10 },
+        { id: 'pot',     name: '鍋燒意麵',   priceBB: 1.8, atKitchenLv: 25 },
+      ],
+      ordersPerMin: 0.04,
+      guestWeightMult: { owl: 1.5, driver: 1.5 },  // 夜貓設計師、計程車司機阿明更常來
+    },
+    level: {
+      max: 40,
+      step: 0.15,                // 每級 +15%
+      milestones: [10, 25, 40],  // 各再 ×1.5
+      milestoneMult: 1.5,
+      costGrowth: 1.15,
+    },
+    servedPerTables: 3,          // 每 3 張桌自動 1 位服務生（只是畫面）
+    countOffline: true,          // 離線也算餐飲收入
+    giveawayCostRate: 0.4,       // 階段二「早到獎勵」送飲料的成本 = 售價 40%（活動系統才用）
+  },
+
+  // ===== 提示文字（P8 用得到的部分）=====
+  hints: {
+    bar:        '客人口渴了！蓋一座飲料吧台，多一份收入，等開桌的客人也比較有耐心。',
+    bbj:        '店裡開始辦壞牌彩池了！每手提撥一點進彩池，有人拿 A 葫蘆帶 T 以上還輸掉，彩池就分給客人。金額越大越吸客。',
+    bbjHit:     '壞牌彩池開出！全城都在討論你的店！',
+    bbjOffline: '你不在的時候，壞牌彩池開出了！',
+    kitchen:    '客人坐久了會餓。蓋一間簡餐廚房，讓胖叔掌廚！',
+    lateNight:  '深夜的客人想吃宵夜，宵夜菜單上線！',
+  },
+};
+
+// ===== P8 實作需要、但企劃沒有規定的數字（Stark 自訂，可以調）=====
+CONFIG_P5.proto = {
+  annexH: 116,                // 餐飲擴建區高度（邏輯像素，美術規範 11-4：場景 332 → 448）
+  annexScrollMs: 400,         // 擴建完成後鏡頭往上捲到餐飲區
+  board: { x: 4, y: 2 },      // 牆上 BBJ 看板位置（美術規範 10-2）
+  boardEaseSec: 1.0,          // 看板金額「跳動數字」每秒往目標值靠近（越小越快）
+  coinFlyFrames: 12,          // 每手一枚小金幣從桌上飛到看板（幾格，一格 125ms）
+  histMax: 10,                // 彩池紀錄最多留幾筆
+  splitAutoSec: 6,            // 開出畫面 6 秒後自動進分配畫面
+  ratioWindowMin: 10,         // 「收入比例 抽水 X%｜餐飲 Y%」看最近幾分鐘
+  orderBubbleSec: 2.5,        // 客人頭上「點餐泡泡」顯示幾秒
+  itemKeepSec: 90,            // 桌上的杯子、碗留多久（客人點完後）
+  debugPool: [100000, 10000000],   // 除錯面板「彩池 +」按鈕
+  // 餐飲收入上限（企劃 22-4「不能蓋過抽水」的保險）：每張桌的餐飲收入最多是這張桌抽水的幾倍。
+  // 0.33 → 餐飲最多約佔總收入 25%。只有設施等級遠高於牌桌等級時才會碰到
+  foodCapOfRake: 0.33,
+};

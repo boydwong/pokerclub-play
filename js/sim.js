@@ -114,7 +114,9 @@ const Sim = (() => {
     rakeLog.push([st.clubAgeSec, rake]);
     if (rake > (st.bestHandRake || 0)) st.bestHandRake = rake;
     if (!st.flags.firstRake) st.flags.firstRake = true;
-    Bus.emit('hand', { table: t, index: ti, rake, players: seated.length, bigPot });
+    // P8 壞牌彩池：每手提撥、真的發牌判定（開出時另外發 bbjHit 事件）
+    const bbj = typeof Jackpot !== 'undefined' ? Jackpot.onHand(t, ti, seated) : null;
+    Bus.emit('hand', { table: t, index: ti, rake, players: seated.length, bigPot, bbj });
     // 停留時間用完的人，打完這手就走
     seated.filter(g => g.stayLeft <= 0).forEach(g => leave(t, g, 'stay'));
   }
@@ -206,6 +208,7 @@ const Sim = (() => {
 
     if (p4()) P4.tick(dt);
     if (typeof Casino !== 'undefined') Casino.tick(dt);   // P6 娛樂桌
+    if (typeof Food !== 'undefined') Food.tick(dt);       // P8 餐飲：客人點餐
   }
   // P6 娛樂桌：每局的「期望值」算進每秒收入與 M（實際輸贏有正有負，不算進去；企劃 29-1）
   function logEV(amount) {
@@ -238,7 +241,8 @@ const Sim = (() => {
   }
   // 需求 D（離線用；不含開幕期與大戶）
   function demandD(t, heat, slotM, fameM) {
-    return Game.tierOf(t).arrivalPerMin * (heat / 100) * fameM * slotM * (CONFIG.offline.avgStaySec / 60) * Game.stayBonus(t);
+    return Game.tierOf(t).arrivalPerMin * (heat / 100) * fameM * slotM * (CONFIG.offline.avgStaySec / 60) * Game.stayBonus(t)
+      * (typeof Jackpot !== 'undefined' ? Jackpot.attractMult() : 1);   // P8：彩池看板吸客
   }
 
   // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
@@ -253,6 +257,11 @@ const Sim = (() => {
     let income = 0, hands = 0;
     const casino = { bj: 0, bac: 0 };   // P6 娛樂桌（只算平均，不會是負的）
     const hasCasino = typeof Casino !== 'undefined';
+    // P8：彩池離線照樣累積、照樣判定；餐飲照對照表人數算平均
+    const hasJp = typeof Jackpot !== 'undefined', hasFood = typeof Food !== 'undefined';
+    if (hasJp) Jackpot.offlineStart();
+    if (hasFood) Food.offlineStart();
+    let food = 0;
     let remain = capSec;
     let age = st.clubAgeSec;
     while (remain > 1e-6) {
@@ -274,6 +283,11 @@ const Sim = (() => {
           const h = (60 / hs) * Math.min(1, n / tier.minPlayers) * w;
           hands += h;
           t.hands += h;
+          if (hasJp) Jackpot.offlineMinute(t, i, n, h, age);
+          if (hasFood) {
+            const fi = Food.offlineMinute(t, n, w, age) * cfg.efficiency;
+            food += fi; income += fi;
+          }
         }
       });
       if (hasCasino) {
@@ -298,8 +312,10 @@ const Sim = (() => {
     resetRakeLog();
     if (p4()) P4.onOffline(awaySec);
     if (hasCasino) Casino.afterOffline(casino);
+    if (hasFood) Food.afterOffline();
     return {
       awaySec, capped: awaySec > capSec, income, hands: Math.round(hands), casino: casinoIncome, casinoBy: casino,
+      food, bbj: hasJp ? Jackpot.offlineSummary() : null,   // P8：餐飲收入、離線時開出的壞牌彩池（最大那次）
       heatFrom, heatTo: st.heat,
       perTable: per.map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
     };
