@@ -24,6 +24,8 @@ const P4UI = (() => {
   // 名氣段位面板：每段解鎖什麼（美術規範 h1）
   const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '活動（即將開放）；新客人：直播主、老 K、觀光客',
     '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區、開分店（即將開放）；名人牆'];
+  // P6：娛樂桌開啟時，段位 5 改成「百家樂桌開放」（企劃 28-3）
+  if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；開分店（即將開放）；名人牆';
 
   // ================= 資訊列第二列 =================
   function buildHud() {
@@ -236,7 +238,10 @@ const P4UI = (() => {
     if (lv === C().events.unlockFameLv) out.push({ kind: 'icon', icon: 'env', w: 14, h: 11, uk: '新功能', un: '隨機事件卡' });
     if (lv === 3) out.push({ kind: 'lock', uk: '即將開放', un: '活動' });
     if (lv === 4) out.push({ kind: 'lock', uk: '即將開放', un: '錦標賽區' });
-    if (lv === 5) { out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區・開分店' }); }
+    if (lv === 5) {
+      if (typeof Casino !== 'undefined' && Casino.on()) { out.push({ kind: 'icon', icon: 'bac', w: 14, h: 14, uk: '新桌子', un: '百家樂桌' }); out.push({ kind: 'lock', uk: '即將開放', un: '開分店' }); }
+      else out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區・開分店' });
+    }
     const heatTxt = Game.heatVisible() ? '熱度 +' + C().fameTierUp.heatBonus : '來客 +' + C().fameTierUp.heatBonus + '%（' + C().events.preHeatBarBuffMin + ' 分）';
     out.push({ kind: 'flame', uk: '獎勵', un: heatTxt });
     return out.slice(0, 3);

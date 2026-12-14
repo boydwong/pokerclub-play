@@ -77,12 +77,13 @@ const UI = (() => {
     sh.classList.add('open');
     renderSheet(true);
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
+    if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
     setTab(kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : 'tables');
     sh.classList.toggle('codex', kind === 'codex');
   }
   function closeSheet() {
     if (!sheetKind) return;
-    if (sheetKind === 'table') Scene.unfocus();
+    if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
     sheetKind = null; sheetTable = -1;
     $('#scrim').classList.add('hidden');
     const sh = $('#sheet');
@@ -123,6 +124,10 @@ const UI = (() => {
       const key = tableSheetKey(t);
       if (force || key !== sheetKey) { sheetKey = key; sh.innerHTML = buildTableSheet(t); paintIcons(sh); }
       updateTableSheet(t);
+    } else if (sheetKind === 'casino') {
+      // P6 娛樂桌面板（內容在 js/casinoui.js）
+      if (force || sheetKey !== 'casino' + sheetTable) { sheetKey = 'casino' + sheetTable; sh.innerHTML = CasinoUI.build(sheetTable); paintIcons(sh); }
+      CasinoUI.update(sh, sheetTable);
     } else if (sheetKind === 'club') {
       if (force || sheetKey !== 'club') { sheetKey = 'club'; sh.innerHTML = buildClubSheet(); paintIcons(sh); }
       const q = k => sh.querySelector(`[data-k="${k}"]`);
@@ -133,8 +138,8 @@ const UI = (() => {
       const p4 = Game.p4On(), lv = st().fameTierLv;
       const p4html = p4ClubRows();
       if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); }
-      // 老闆要求：鎖住的項目寫出開放條件與進度
-      setText(q('lockC'), '擁有 ' + CONFIG.unlocks.casinoAtTables + ' 張撲克桌開放・現在 ' + Math.min(st().tables.length, CONFIG.unlocks.casinoAtTables) + '/' + CONFIG.unlocks.casinoAtTables);
+      // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
+      setHTML(q('casRows'), casinoClubRows());
       setText(q('lockT'), '之後的版本推出');
       setHTML(q('branch'), p4 && lv >= 5 ? '<div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div><div class="up-mid"><div class="nm">開分店</div><div class="ef">在別的城市開第二間俱樂部</div></div><span class="lock-cond">即將開放</span></div>' : '');
     } else if (sheetKind === 'fame' || sheetKind === 'codex') {
@@ -277,6 +282,8 @@ const UI = (() => {
     const act = b.dataset.act;
     if (act === 'close') { closeSheet(); return; }
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
+    if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
+    if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
     // 帳號區按鈕
@@ -335,8 +342,7 @@ const UI = (() => {
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
       <div class="ups">
-        <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-          <div class="up-mid"><div class="nm">娛樂桌區</div><div class="ef">21 點、百家樂（客人玩，你當店家）</div></div><span class="lock-cond" data-k="lockC"></span></div>
+        <div data-k="casRows" style="display:contents"></div>
         <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
           <div class="up-mid"><div class="nm">錦標賽區</div><div class="ef">更多撲克玩法</div></div><span class="lock-cond" data-k="lockT">即將開放</span></div>
         <div data-k="branch" style="display:contents"></div>
@@ -356,6 +362,34 @@ const UI = (() => {
       '客人圖鑑・收錄 ' + n + ' / ' + CONFIG_P4.guests.types.length, '抽水永久 +' + (Game.codexRakeBonus() * 100).toFixed(1) + '%');
     return html;
   }
+  // ---- P6 俱樂部分頁：娛樂桌區、百家樂的開放條件與進度（美術規範 12-2）----
+  function casinoClubRows() {
+    const s = st();
+    const icon = n => `<canvas data-icon="${n}" width="14" height="14" style="width:28px;height:28px"></canvas>`;
+    const pips = (have, need) => { let h = '<span class="pips">'; for (let i = 0; i < need; i++) h += `<u class="${i < have ? 'on' : ''}"></u>`; return h + '</span>'; };
+    const lockRow = (nm, ef, cond, sub) => `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div>
+      <div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div><div class="cond-col"><span class="lock-cond">${cond}</span>${sub || ''}</div></div>`;
+    const openRow = (k, nm, ef, state) => `<button class="up px p4row" data-act="casino" data-casino="${k}"><div class="ic px">${icon(k)}</div>
+      <div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div><span class="lock-cond ok-cond">${state}</span></button>`;
+    const on = typeof Casino !== 'undefined' && Casino.on();
+    const need = on ? Casino.areaNeed() : CONFIG.unlocks.casinoAtTables;
+    const have = Math.min(s.tables.length, need);
+    if (!on || !Casino.areaOpen()) {
+      return lockRow('娛樂桌區', '21 點、百家樂（客人玩，你當店家）', `擁有 ${need} 張撲克桌開放`, `<div class="cond-sub num">現在 ${have}/${need} ${pips(have, need)}</div>`);
+    }
+    const bjOpen = Casino.isOpen('bj');
+    let html = openRow('bj', '娛樂桌區・21 點桌', bjOpen ? '客人和荷官對賭，店當莊家' : '已開放，在地圖上方開 21 點桌', bjOpen ? '營業中' : '已開放・可開桌');
+    if (Casino.isOpen('bac')) html += openRow('bac', '百家樂桌', '全桌看同一手牌，起伏比 21 點大', '營業中');
+    else if (Casino.bacUnlocked()) html += openRow('bac', '百家樂桌', '已開放，在地圖上方開百家樂桌', '已開放・可開桌');
+    else if (Casino.bacByFame()) {
+      const lv = CONFIG_CASINO.unlock.baccaratFameLv, cur = Math.min(s.fameTierLv, lv);
+      html += lockRow('百家樂桌', '全桌看同一手牌，大戶最愛', `名氣段位 ${lv} 開放`, `<div class="cond-sub num">現在 Lv.${cur}/${lv} ${pips(cur, lv)}</div>`);
+    } else {
+      const n = CONFIG_CASINO.unlock.baccaratFallbackTables, cur = Math.min(s.tables.length, n);
+      html += lockRow('百家樂桌', '全桌看同一手牌，大戶最愛', `擁有 ${n} 張撲克桌開放`, `<div class="cond-sub num">現在 ${cur}/${n}</div>`);
+    }
+    return html;
+  }
   // 美術規範 11-1：P4 起「人氣」改叫「熱度」
   const heatWord = () => Game.p4On() ? '熱度' : '人氣';
   function clubStatsHtml() {
@@ -372,6 +406,8 @@ const UI = (() => {
       (nextHands ? line('口碑下次提升', '累計 ' + Fmt.num(nextHands) + ' 手（來客 +5%）') : '') +
       (Game.heatVisible() ? line(heatWord(), Math.floor(s.heat) + '（保底 ' + CONFIG.heat.floor + '）') : line(heatWord(), '開幕熱潮中')) +
       line('今日因客滿流失', s.lostToFull + ' 人') +
+      // P6（企劃 32-3）：娛樂桌開張後，用期望值算佔收入多少（不會是負的）
+      (typeof Casino !== 'undefined' && Casino.anyOpen() ? line('收入來源（開張後）', '抽水 ' + Math.round((1 - Casino.share()) * 100) + '%｜娛樂桌 ' + Math.round(Casino.share() * 100) + '%') : '') +
       line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放');
   }
   // 帳號區：狀態＋綁定／登入其他帳號／登出／刪除帳號
@@ -417,6 +453,7 @@ const UI = (() => {
     lines.push(`<div><span>共發了</span><span>${Fmt.num(r.hands)} 手牌</span></div>`);
     if (Game.heatVisible()) lines.push(`<div><span>${heatWord()}</span><span>${Math.floor(r.heatFrom)} → ${Math.floor(r.heatTo)}</span></div>`);
     r.perTable.forEach(p => lines.push(`<div><span>${p.name}${p.avgN < p.min ? '<span class="w">常常湊不齊人</span>' : ''}</span><span class="gold">+${Fmt.num(p.income)}</span></div>`));
+    if (r.casino > 0) lines.push(`<div><span>娛樂桌<span class="w2">（離線照平均計算）</span></span><span class="gold">+${Fmt.num(r.casino)}</span></div>`);
     $('#modal').innerHTML = `
       <div class="ribbon px">歡迎回來，老闆！</div>
       <canvas class="modal-pic" id="cashPic" width="60" height="28"></canvas>
@@ -594,8 +631,20 @@ const UI = (() => {
     { id: 'codexUnlock', p4: true, when: () => Game.codexGotCount() > 0, text: () => { const ty = CONFIG_P4.guests.types.find(t => P4.got(t.id)); return fill(CONFIG_P4.hints.codexUnlock, { guest: ty.name, n: P4.needOf(ty) }); }, target: () => ({ el: '.tab[data-tab="club"]' }) },
     { id: 'eventsTeaser', p4: true, when: () => st().fameTierLv >= 3, text: () => CONFIG_P4.hints.eventsTeaser, target: () => ({ el: '.tab[data-tab="events"]' }) },
     { id: 'tournamentTeaser', p4: true, when: () => st().fameTierLv >= 4, text: () => CONFIG_P4.hints.tournamentTeaser, target: () => ({ el: '#mapLayer .tag.locked.vert' }) },
-    { id: 'lateTeaser', p4: true, when: () => st().fameTierLv >= 5, text: () => CONFIG_P4.hints.lateTeaser, target: () => ({ el: '#mapLayer .tag.locked:not(.vert)' }) },
+    // P6：段位 5 的提示改成「百家樂桌開放」（企劃 28-3），指著地圖上的百家樂開桌按鈕
+    { id: 'lateTeaser', p4: true, when: () => st().fameTierLv >= 5 && casinoReady(), text: () => casinoOn() ? CONFIG_CASINO.hints.tier5 : CONFIG_P4.hints.lateTeaser,
+      target: () => (casinoOn() && Scene.OY() ? { map: Scene.casinoPoint('bac') } : { el: '#mapLayer .tag.locked:not(.vert)' }) },
+    // ---- P6 娛樂桌（企劃 32-4）----
+    { id: 'casinoOpen', when: () => casinoOn() && Casino.areaOpen() && casinoReady(), text: () => CONFIG_CASINO.hints.open, target: () => ({ bottom: true }) },
+    { id: 'casinoBac', when: () => casinoOn() && Casino.isOpen('bac'), text: () => CONFIG_CASINO.hints.baccarat, target: () => ({ map: Scene.casinoPoint('bac') }) },
+    { id: 'casinoSide', when: () => casinoOn() && Casino.KINDS.some(k => Casino.isOpen(k) && Casino.sideAvailable(k) && !Casino.T(k).side),
+      text: () => CONFIG_CASINO.hints.sideBet, target: () => ({ el: '[data-row="cside"]', map: Scene.casinoPoint(Casino.KINDS.find(k => Casino.isOpen(k) && Casino.sideAvailable(k)) || 'bj') }) },
+    { id: 'casinoBigWin', when: () => casinoOn() && !!st().flags.casinoBigWin, text: () => CONFIG_CASINO.hints.bigWin, target: () => ({ el: '#sheet .pl', bottom: true }) },
+    // 第一次 10 分鐘結算是負的：面板開著時放在資訊列下方（不蓋住選中的桌子）
+    { id: 'casinoFirstLoss', when: () => casinoOn() && !!(st().casino && st().casino.lossDue), text: () => CONFIG_CASINO.hints.firstLoss, target: () => (sheetKind ? { el: '#sheet .pl', top: true } : { bottom: true }) },
   ];
+  const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  const casinoReady = () => !casinoOn() || !Casino.areaOpen() || Scene.casinoAnimDone();   // 開張動畫播完才出提示
   const eligible = x => !st().seenHints.includes(x.id) && (!x.p4 || Game.p4On()) && x.when();
   let hintNow = null, hintWaitUntil = 0;
   function checkHints() {
@@ -627,7 +676,10 @@ const UI = (() => {
     const h = el.offsetHeight;
     let px, py, below;
     const target = tg.el && document.querySelector(tg.el);
-    if (tg.bottom) {
+    if (tg.top) {
+      // 資訊列下方（P6：面板開著時，不蓋住選中的娛樂桌與面板）
+      px = app.left + app.width / 2; py = $('#map').getBoundingClientRect().top - 4; below = true;
+    } else if (tg.bottom) {
       // 底部提示列（美術規範 9-6：大底池第一次的提示）
       const nav = $('.nav').getBoundingClientRect();
       px = app.left + app.width / 2; py = nav.top - 2; below = false;
@@ -730,14 +782,15 @@ const UI = (() => {
     if (typeof P4UI !== 'undefined') P4UI.init();
   }
   // 換面板內容（例如俱樂部 → 圖鑑），面板開著就直接換，不重播滑入動畫
-  function openSheetKind(kind) {
-    if (!sheetKind) { openSheet(kind); return; }
-    if (sheetKind === 'table') Scene.unfocus();
-    sheetKind = kind; sheetTable = -1; sheetKey = '';
+  function openSheetKind(kind, ti) {
+    if (!sheetKind) { openSheet(kind, ti); return; }
+    if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
+    sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     const sh = $('#sheet');
     sh.classList.toggle('codex', kind === 'codex');
     renderSheet(true);
     sh.scrollTop = 0;
+    if (kind === 'casino') Scene.focusCasino(ti, sh.getBoundingClientRect().height);
     setTab(kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : 'tables');
   }
 
@@ -758,7 +811,7 @@ const UI = (() => {
   }
 
   return {
-    init, frame, openTable: i => openSheet('table', i), closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
+    init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
     openSheetKind, modalOpen, hideHint, showNews, markNewsSeen,
     get newsOpen() { return newsOpen(); },

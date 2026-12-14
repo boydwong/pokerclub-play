@@ -439,5 +439,5 @@ function drawFameWall(ctx,x,y){box(ctx,x,y,26,14,'#3C2414');ctx.fillStyle='#FFC2
 
 ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
   return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,
-    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,drawGoldSign,drawFameWall};
+    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
 })();

@@ -407,3 +407,77 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .modal .news .nw-t small{font-size:11px;color:var(--muted);font-weight:700;white-space:nowrap}
 .modal .news ul{margin:6px 0 0;padding-left:16px}
 .modal .news li{font-size:13px;line-height:1.5;color:var(--cream-2);margin:3px 0}
+
+/* ===== P6 娛樂桌區（美術規範第 12 節、design/mockup-casino.html）===== */
+/* 店輸的顏色：柔和珊瑚色，不用警示紅（只用在娛樂桌的輸贏，不要拿去當警示） */
+:root{--loss:#F0907C;--loss-bar:#B8584A;--win-bar:#4CA870}
+/* 地圖標籤：小方點＝檯面標籤色 */
+.tag .dot.bj{background:#E04A5A}
+.tag .dot.bac{background:#2FB5A8}
+.tag .dot.idle{background:#8A7A6A}
+.tag.stack{flex-direction:column;gap:3px;padding:5px 8px}
+.tag.stack .l1{display:flex;align-items:center;gap:5px}
+.tag.stack small{font-size:10px;color:#A8927A;font-weight:800}
+.slot-btn.cas-btn{font-size:14px;padding:0 12px;min-height:44px}
+/* 每局結算跳字（1.2 秒、往上飄 26px、steps(10)） */
+.cf{position:absolute;z-index:4;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:3px;pointer-events:none;white-space:nowrap}
+.cf .amt{font-size:15px;font-weight:900;color:var(--gold);line-height:1;
+  text-shadow:2px 0 0 var(--outline),-2px 0 0 var(--outline),0 2px 0 var(--outline),0 -2px 0 var(--outline)}
+.cf .amt.neg{color:var(--loss)}
+.cf .amt.sm{font-size:13px}
+.cf .lb{font-size:11px;font-weight:900;line-height:1;padding:3px 6px;background:var(--outline);color:var(--cream);box-shadow:inset 0 0 0 1px var(--wood-500)}
+.cf .lb.gold{color:var(--gold);box-shadow:inset 0 0 0 1px var(--brass)}
+.cf .big{display:flex;align-items:center;gap:5px;font-size:14px;font-weight:900;line-height:1;padding:5px 8px 5px 6px;background:#3A1E05;color:#FFE2B0;box-shadow:inset 0 0 0 2px var(--wait),0 0 0 2px var(--outline)}
+.cf .big canvas{width:16px;height:16px;image-rendering:pixelated}
+.cf .big b{color:var(--ok);font-size:13px}
+.cf.anim{animation:cfUp 1.2s steps(10) forwards}
+@keyframes cfUp{0%{opacity:0;transform:translate(-50%,6px)}12%{opacity:1}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-26px)}}
+/* 開張：拱門黃銅光（600ms，一次） */
+.archflash{position:absolute;z-index:2;pointer-events:none;opacity:0;box-shadow:0 0 0 2px #FFF6C8,0 0 0 4px var(--brass);animation:archFl .6s steps(4) 1 forwards}
+@keyframes archFl{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
+/* 娛樂桌面板 */
+.sheet .sec{font-size:13px;font-weight:900;color:var(--brass-light);margin:12px 0 6px}
+.sheet .sec.row{display:flex;align-items:center;justify-content:space-between}
+.sheet .sec.row .modes{margin-top:0}
+.stat .v.sm{font-size:17px}
+.cas-dealer{font-size:12px;color:var(--cream-2);background:#3A2410;box-shadow:inset 0 0 0 2px var(--panel-3);padding:7px 10px;line-height:1.4}
+.cas-dealer small{display:block;font-size:11px;color:var(--muted);font-weight:800}
+.pl{background:var(--outline);padding:10px 12px 8px;box-shadow:inset 0 0 0 2px var(--panel-2)}
+.pl-top{display:flex;align-items:baseline;justify-content:space-between}
+.pl-top .k{font-size:13px;font-weight:900;color:var(--cream-2)}
+.pl-top .v{font-size:22px;font-weight:900}
+.up-c{color:var(--ok)} .dn-c{color:var(--loss)}
+.bars{position:relative;height:46px;margin:8px 0 2px;display:flex;align-items:stretch;gap:3px}
+.bars:before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--wood-400)}
+.bars i{flex:1;position:relative}
+.bars i b{position:absolute;left:0;right:0;display:block}
+.bars i b.u{bottom:50%;background:var(--win-bar);box-shadow:inset 0 2px 0 #7EE07A}
+.bars i b.d{top:calc(50% + 1px);background:var(--loss-bar);box-shadow:inset 0 -2px 0 #D07060}
+.bars-x{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);font-weight:800}
+.pl-sub{font-size:12px;color:var(--cream-2);margin-top:6px}
+.pl-row{display:flex;justify-content:space-between;align-items:center;font-size:13px;padding:7px 0 5px;border-top:2px dotted var(--panel-3);margin-top:6px}
+.pl-row span{color:var(--muted);font-weight:800}
+.pl-row b{font-size:15px}
+.pl-row b.heat{color:#FFE2B0;font-size:13px;display:flex;align-items:center;gap:4px}
+.pl-row b.heat span{color:#FFE2B0}
+.pl-row b.heat canvas{width:16px;height:16px;image-rendering:pixelated}
+.longrun{display:flex;gap:9px;align-items:flex-start;background:#22301E;box-shadow:inset 3px 0 0 #2E9A62;padding:8px 10px;margin-top:8px;font-size:13px;line-height:1.5;font-weight:800;color:var(--cream)}
+.longrun canvas{width:32px;height:32px;image-rendering:pixelated;flex:none;margin-top:2px}
+.longrun b{color:var(--ok)}
+.longrun small{display:block;font-size:11.5px;color:#A6C8A6;font-weight:800}
+.up .ef.mut{color:var(--muted)}
+.up.locked{background:#2A1A10}.up.locked .nm{color:#8A6E55}.up.locked .ef{color:#7A6450}.up.locked .ic canvas{filter:grayscale(1) brightness(.6)}
+.mile{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);font-weight:800;margin:-2px 0 2px 66px}
+.mile .pips u{width:5px;height:5px}
+.lock-cond.ok-cond{background:#1E3A22;color:var(--ok);box-shadow:inset 0 0 0 2px #2E9A62}
+.morefade{position:sticky;bottom:calc(-18px - var(--safe-b));height:34px;margin:0 -14px calc(-18px - var(--safe-b));pointer-events:none;
+  background:linear-gradient(180deg,rgba(46,27,16,0),var(--panel) 80%);display:flex;align-items:flex-end;justify-content:center}
+.morefade span{font-size:11px;font-weight:900;color:var(--brass-light);background:var(--outline);padding:2px 8px;margin-bottom:4px;box-shadow:inset 0 0 0 1px var(--brass)}
+.morefade.gone{visibility:hidden}
+/* 俱樂部分頁：開放條件＋進度 */
+.cond-col{margin-left:auto;display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}
+.cond-col .lock-cond{margin-left:0;white-space:normal;max-width:112px;text-align:center;line-height:1.35}
+.cond-sub{font-size:11px;color:var(--cream-2);font-weight:800;display:flex;flex-direction:column;align-items:center;gap:3px}
+.cond-sub .pips u{width:6px;height:6px}
+.cond-sub .pips u.on{background:var(--brass-light)}
+.brk .w2{color:var(--muted);font-size:11px;margin-left:4px}

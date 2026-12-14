@@ -20,7 +20,16 @@ const Scene = (() => {
   let onTableTap = null, onEmptyTap = null;
 
   const st = () => Game.S;
-  const slotCy = i => TOP_CY + GAP * i;
+  // ---- P6 娛樂桌區：開放後在整個撲克大廳上面插進一條（沒做 P5：上面一面 34 高的牆＋96 高的娛樂區，美術規範 12-1）----
+  // OY＝撲克大廳整個往下移多少（0＝還沒開放）；BAND＝娛樂區上緣
+  const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  const bandShown = () => casinoOn() && Casino.areaOpen() && st().casino && st().casino.areaShown;
+  const OY = () => bandShown() ? CONFIG_CASINO.proto.topWallH + CONFIG_CASINO.proto.bandH : 0;
+  const BAND = () => CONFIG_CASINO.proto.topWallH;
+  const ARCH = { x: 106, w: 46 };
+  const BJ_CX = 147, BAC_X = 2;
+  const casTop = () => BAND() + 30;          // 21 點檯面上緣、百家樂桌上緣（y）
+  const slotCy = i => OY() + TOP_CY + GAP * i;
   const viewH = () => viewHpx / S;
   const slotCount = () => Math.min(CONFIG.table.maxTables, st().tables.length + 1);
   const hasEmptySlot = () => st().tables.length < CONFIG.table.maxTables;
@@ -75,16 +84,25 @@ const Scene = (() => {
   // ---- 靜態背景（地板、牆、地毯、鎖住區域、植物）：版面變了才重畫 ----
   function buildBg(H) {
     const n = st().tables.length;
-    const key = H + '|' + n;
+    const oy = OY();
+    const key = H + '|' + n + '|' + oy;
     if (key === bgKey && bg) return;
     bgKey = key;
     const HX = H + 400; // 下面多畫一段地板：開面板時鏡頭可以往下移
     bg = document.createElement('canvas'); bg.width = W; bg.height = HX;
     const c = bg.getContext('2d');
-    Px.drawFloor(c, W, HX, 34);
-    Px.drawWall(c, W, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: { x: 106, w: 46 } });
+    Px.drawFloor(c, W, HX, oy + 34);
+    if (oy) {
+      // 娛樂區：上面一面牆（不放拱門）＋地毯
+      Px.drawWall(c, W, { wallH: 34, shelfX: 4, artX: 150, lamps: [60, 130], arch: null });
+      Px.drawCarpet(c, 0, BAND(), W, CONFIG_CASINO.proto.bandH);
+      c.fillStyle = 'rgba(10,6,4,.35)'; c.fillRect(0, BAND(), W, 3);   // 牆下的影子
+    }
+    c.save(); c.translate(0, oy);
+    Px.drawWall(c, W, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: ARCH });
+    c.restore();
     for (let i = 0; i < n; i++) Px.drawRug(c, TABLE_CX, slotCy(i));
-    Px.drawLockedZone(c, 164, 80, 31, H - 134);
+    Px.drawLockedZone(c, 164, oy + 80, 31, H - 134 - oy);
     Px.drawPlant(c, 182, H - 30); Px.drawPlant(c, 138, H - 12);
     off = document.createElement('canvas'); off.width = W; off.height = HX;
     offCtx = off.getContext('2d');
@@ -180,18 +198,21 @@ const Scene = (() => {
   // 店裡的工作人員與閒晃的客人（裝飾，跟著畫面格數走）
   let ambient = null, ambientKey = '';
   function buildAmbient(H) {
-    const key = H + '|' + st().tables.length;
+    const key = H + '|' + st().tables.length + '|' + OY();
     if (key === ambientKey) return;
     ambientKey = key;
+    const oy = OY();
     const rowA = slotCy(0) + 34;
     const rowB = st().tables.length > 1 ? slotCy(1) + 34 : rowA;
     const Wk = (seed, offT, pts, staff) => ({ g: staff ? { h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'bun' } : Px.makeGuest(seed), off: offT, staff, path: Px.buildPath(pts) });
     ambient = [
       // 服務生：吧台 ↔ 桌邊，端托盤
-      Wk(0, 0, [{ x: 150, y: 50, w: 10, c: 'tray' }, { x: 150, y: rowA, c: 'tray' }, { x: 110, y: rowA, w: 14, c: 'tray' }, { x: 150, y: rowA }, { x: 150, y: 50 }], true),
+      Wk(0, 0, [{ x: 150, y: oy + 50, w: 10, c: 'tray' }, { x: 150, y: rowA, c: 'tray' }, { x: 110, y: rowA, w: 14, c: 'tray' }, { x: 150, y: rowA }, { x: 150, y: oy + 50 }], true),
       // 閒晃的客人：在走道上看別桌
-      Wk(104, 60, [{ x: 150, y: 62 }, { x: 150, y: rowB }, { x: 14, y: rowB, w: 20 }, { x: 150, y: rowB }, { x: 150, y: 62, w: 16 }]),
+      Wk(104, 60, [{ x: 150, y: oy + 62 }, { x: 150, y: rowB }, { x: 14, y: rowB, w: 20 }, { x: 150, y: rowB }, { x: 150, y: oy + 62, w: 16 }]),
     ];
+    // P6：娛樂區開了以後，一位客人走進拱門、站在走道上看熱鬧（美術規範 12-1：中間 x84～100 是走道）
+    if (oy) ambient.push(Wk(211, 40, [{ x: 123, y: oy + 40, w: 6 }, { x: 123, y: oy - 14 }, { x: 86, y: oy - 14 }, { x: 86, y: BAND() + 44, w: 30, face: 'up' }, { x: 86, y: oy - 14 }, { x: 123, y: oy - 14 }, { x: 123, y: oy + 40, w: 10 }]));
   }
 
   // ---- 畫一格 ----
@@ -205,7 +226,8 @@ const Scene = (() => {
     const tables = st().tables;
     tables.forEach((t, i) => Px.drawTable(c, tableView(t, i), tt));
     if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
-    Px.drawBar(c, tt, 164, 48);
+    Px.drawBar(c, tt, 164, OY() + 48);
+    drawCasino(c, tt);
     Px.drawDesk(c, tt, 164, H - 36);
     drawRope(c, 4, H - 26);
     Px.drawDoorMat(c, 72, H);
@@ -223,6 +245,8 @@ const Scene = (() => {
     drawBigPotFx(c);
     drawP4Marks(c, H);
     if (highlight >= 0) Px.strokeEllipse(c, TABLE_CX, slotCy(highlight) + 2, Px.T.rx + 16, Px.T.ry + 18, Px.PAL.brassHi, true);
+    if (casHighlight === 'bj') Px.strokeEllipse(c, BJ_CX, casTop() + 14, 58, 42, Px.PAL.brassHi, true);
+    if (casHighlight === 'bac') Px.strokeEllipse(c, BAC_X + 40, casTop() + 14, 52, 40, Px.PAL.brassHi, true);
 
     // 放大到螢幕＋燈光
     const dpr = window.devicePixelRatio || 1, SS = S * dpr;
@@ -234,14 +258,17 @@ const Scene = (() => {
     ctx.fillStyle = evening ? 'rgba(30,20,50,.34)' : 'rgba(20,8,0,.26)';
     ctx.fillRect(0, 0, cw, ch);
     ctx.fillStyle = 'rgba(0,0,0,.35)';
-    ctx.fillRect(164 * SS, (80 - cam) * SS, 31 * SS, (H - 134) * SS);   // 鎖住區域再暗
+    const oy = OY();
+    ctx.fillRect(164 * SS, (oy + 80 - cam) * SS, 31 * SS, (H - 134 - oy) * SS);   // 鎖住區域再暗
+    if (oy && !Casino.isOpen('bac') && !Casino.canOpen('bac')) ctx.fillRect(0, (BAND() + 8 - cam) * SS, 88 * SS, (CONFIG_CASINO.proto.bandH - 8) * SS);   // 百家樂還沒開放：那半邊再暗
     ctx.globalCompositeOperation = 'lighter';
+    if (oy) casinoGlows(ctx, SS, cam);
     tables.forEach((t, i) => {
       const run = t.state === 'playing';
       if (cheering(i)) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
       else Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
     });
-    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
+    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
     ctx.globalCompositeOperation = 'source-over';
     const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
@@ -266,9 +293,155 @@ const Scene = (() => {
     // 門口紅繩：事件叫來、在等位的客人
     const q = (s.waitlist || []).filter(w => s.clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
     q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
-    if (s.fameTierLv >= 5) Px.drawGoldSign(c, DOOR_X - 15, 1);
-    if (s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, 4, 8);
+    if (s.fameTierLv >= 5) Px.drawGoldSign(c, DOOR_X - 15, OY() + 1);
+    if (s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, 4, OY() + 8);
   }
+
+  // ================= P6 娛樂桌區 =================
+  let casHighlight = null;     // 面板打開的娛樂桌（'bj'／'bac'）畫黃銅虛線框
+  let openFx = null;           // 開張動畫 { t0 }（performance.now 毫秒）
+  const casLooks = new Map();
+  function casLook(g) {
+    let L = casLooks.get(g.id);
+    if (!L) {
+      L = g.typeId && Px.GUEST_LOOKS[g.typeId] ? Px.typedLook(g.typeId, g.seed % 100000) : Px.makeGuest(g.seed % 100000);
+      casLooks.set(g.id, L);
+      if (casLooks.size > 120) casLooks.delete(casLooks.keys().next().value);
+    }
+    return L;
+  }
+  const casDealer = { bj: Px.dealerOf(41), bac: Px.dealerOf(58) };
+  // 一局進行到第幾格（0～31，照 roundSec 等比拉長）
+  const roundFrame = k => { const t = Casino.T(k); return Math.min(31, Math.floor(t.timer / Casino.roundSec(k) * 32)); };
+  function casState(k) {
+    const t = Casino.T(k);
+    if (!t.open) return Casino.canOpen(k) ? 'empty' : 'locked';
+    return t.guests.length ? 'run' : 'idle';
+  }
+  function casView(k) {
+    const t = Casino.T(k), L = t._last || {};
+    const v = { state: casState(k), seated: [], guests: {}, dealer: casDealer[k], res: L.res, result: L.result, pair: L.pair, tie: L.tie, pick: {}, bigwin: L.bigWin };
+    t.guests.forEach(g => { v.seated.push(g.seat); v.guests[g.seat] = casLook(g); if (g.pick) v.pick[g.seat] = g.pick; });
+    v.seated.sort((a, b) => a - b);
+    return v;
+  }
+  // 開張動畫的進度：布簾 0～1、黃銅光
+  function openState() {
+    if (!openFx) return { open: 1, flash: false };
+    const P = CONFIG_CASINO.proto, e = performance.now() - openFx.t0;
+    if (reducedMotion) return { open: 1, flash: false };
+    const open = e >= P.openCurtainMs ? 1 : Math.floor(e / (P.openCurtainMs / 4)) / 4;
+    return { open, flash: e >= P.openCurtainMs && e < P.openCurtainMs + P.openFlashMs };
+  }
+  // 第 6 張撲克桌開了：插進娛樂區（鏡頭往下補同樣的距離，畫面不跳）→ 布簾拉開 → 黃銅光 → 鏡頭往上捲到娛樂區
+  function checkCasinoOpen() {
+    if (!casinoOn() || !Casino.areaOpen() || !st().casino || st().casino.areaShown) return;
+    st().casino.areaShown = true;
+    // OY 變了：走路中的客人事先算好的路徑作廢，讓 sim.js 重算
+    st().tables.forEach(t => t.guests.forEach(g => { g._path = null; }));
+    const P = CONFIG_CASINO.proto;
+    camY += P.topWallH + P.bandH;
+    openFx = { t0: performance.now() };
+    if (layer) {
+      const fl = document.createElement('div');
+      fl.className = 'archflash';
+      Object.assign(fl.style, { left: ((ARCH.x - 4) * S) + 'px', top: ((OY()) * S) + 'px', width: ((ARCH.w + 8) * S) + 'px', height: (35 * S) + 'px', animationDelay: (reducedMotion ? 0 : P.openCurtainMs) + 'ms' });
+      layer.appendChild(fl);
+      setTimeout(() => fl.remove(), P.openCurtainMs + P.openFlashMs + 50);
+    }
+    setTimeout(() => { if (!camAnim) animateCam(0, P.openScrollMs); }, reducedMotion ? 0 : P.openCurtainMs + P.openFlashMs);
+    setTimeout(() => { openFx = null; }, P.openCurtainMs + P.openFlashMs + 50);
+    Bus.emit('casinoArea', {});
+  }
+  const casinoAnimDone = () => !openFx;
+  function drawCasino(c, tt) {
+    if (!casinoOn()) return;
+    checkCasinoOpen();
+    const oy = OY();
+    if (!oy) return;
+    const o = openState();
+    CasinoPx.drawArchOpen(c, o.open, o.flash, true, ARCH, oy);
+    const top = casTop();
+    const kb = casState('bac') === 'run' ? roundFrame('bac') : null, kj = casState('bj') === 'run' ? roundFrame('bj') : null;
+    const motion = reducedMotion ? null : tt;
+    CasinoPx.drawBac(c, Object.assign(casView('bac'), { x: BAC_X, y: top }), kb, motion);
+    CasinoPx.drawBJ(c, Object.assign(casView('bj'), { cx: BJ_CX, top }), kj, motion);
+  }
+  function casinoGlows(ctx, SS, cam) {
+    const top = casTop(), on = s => s === 'run' || s === 'idle';
+    const g = (x, y, r, a) => Px.drawGlow(ctx, SS, x, y - cam, r, a);
+    g(97, BAND() + 50, 120, 0.12);                 // 整區淡淡的暖光
+    g(ARCH.x + ARCH.w / 2, OY() + 18, 30, openFx && openState().flash ? 0.6 : 0.3);   // 拱門開著
+    [['bj', BJ_CX], ['bac', BAC_X + 40]].forEach(([k, x]) => {
+      const s = casState(k);
+      g(x, top + 18, on(s) ? 74 : 56, on(s) ? 0.44 : s === 'empty' ? 0.30 : 0.05);
+    });
+  }
+  // 地圖標籤、開桌按鈕（每次 updateTags 呼叫）
+  function casinoTags() {
+    const oy = OY();
+    if (!oy) {
+      // 還沒開放：牆上拱門寫開放條件與進度（和俱樂部分頁一致）
+      const need = casinoOn() ? Casino.areaNeed() : CONFIG.unlocks.casinoAtTables;
+      setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${need} 張撲克桌開放・現在 ${Math.min(st().tables.length, need)}/${need}`);
+      return;
+    }
+    const y = BAND() + 8;
+    [['bj', 140], ['bac', 45]].forEach(([k, x]) => {
+      const t = Casino.T(k), F = Casino.cfg(k), s = casState(k);
+      if (s === 'run' || s === 'idle') {
+        const html = s === 'run'
+          ? `<span class="dot ${k}"></span>${F.name}・營業中<span class="seat num">${t.guests.length}/${F.seats}</span>`
+          : `<span class="dot idle"></span>${F.name}・沒有客人`;
+        setTag('cas' + k + 't', x, y, 'tag cas', html).dataset.casino = k;
+      } else if (s === 'empty') {
+        const cost = Casino.openCost(k), ok = st().coins >= cost;
+        const label = k === 'bj' ? '開 21 點桌' : '開百家樂桌';
+        const html = ok ? `${label} <canvas class="c pxicon" data-icon="coin" width="9" height="9"></canvas>${Fmt.num(cost)}`
+          : `<span>${label} ${Fmt.num(cost)}</span><small>還差 ${Fmt.num(Math.ceil(cost - st().coins))}</small>`;
+        const el = setTag('cas' + k + 'b', k === 'bj' ? BJ_CX : BAC_X + 40, casTop() + 6, (ok ? 'btn btn-gold num px slot-btn' : 'btn btn-off btn-col num px slot-btn') + ' cas-btn', html, 'button');
+        el.dataset.act = 'casinoOpen'; el.dataset.casino = k;
+      } else {
+        const cond = Casino.bacByFame() ? '名氣段位 ' + CONFIG_CASINO.unlock.baccaratFameLv + ' 開放' : '擁有 ' + CONFIG_CASINO.unlock.baccaratFallbackTables + ' 張撲克桌開放';
+        setTag('cas' + k + 'l', BAC_X + 40, casTop() + 4, 'tag locked stack', `<span class="l1">${LOCK}百家樂桌</span><small>${cond}</small>`).dataset.casino = k;
+      }
+    });
+  }
+  // 每局結算跳字（美術規範 12-6）：店贏金色、店輸珊瑚色（全形負號）；特殊結果多一行小標；客人大贏是熱度徽章
+  function casinoFloat(k, e) {
+    if (!layer || !OY()) return;
+    if (e.R === 0 && !e.bigWin) return;          // 平手、和局沒人押：不跳字
+    const x = k === 'bj' ? BJ_CX : BAC_X + 40, y = k === 'bj' ? casTop() + 8 : casTop() + 2;
+    const neg = e.amt < 0;
+    const amt = (neg ? '−' : '+') + Fmt.round(Math.abs(e.amt));
+    let top = '';
+    if (e.bigWin) top = `<span class="big"><canvas data-icon="flame" width="8" height="8"></canvas>客人大贏！<b>熱度 +${e.heat}</b></span>`;
+    if (e.label && !(e.label === '加倍贏' && !e.bigWin)) top += `<span class="lb${e.bigWin ? '' : ' gold'}">${e.label}</span>`;
+    const f = document.createElement('div');
+    f.className = 'cf' + (reducedMotion ? '' : ' anim');
+    f.innerHTML = `${top}<span class="amt num${neg ? ' neg' : ''}${e.bigWin ? ' sm' : ''}">${amt}</span>`;
+    f.querySelectorAll('canvas[data-icon]').forEach(cv => Px.paintIcon(cv, cv.dataset.icon));
+    f.style.left = (x * S) + 'px';
+    f.style.top = ((y - (e.bigWin ? 22 : top ? 10 : 0)) * S) + 'px';
+    layer.appendChild(f);
+    setTimeout(() => f.remove(), 1250);
+  }
+  function focusCasino(k, panelPx) {
+    casHighlight = k; highlight = -1;
+    const visible = (viewHpx - panelPx) / S;
+    const target = casTop() + 14 - Math.max(50, visible * 0.5);
+    camExtra = 0;
+    animateCam(Math.max(0, Math.min(maxCam(), target)), 220);
+  }
+  function hitCasino(lx, ly) {
+    if (!OY()) return null;
+    const top = casTop();
+    if (ly < top - 26 || ly > top + 48) return null;
+    if (lx >= 102 && lx <= 193) return 'bj';
+    if (lx >= 0 && lx <= 86) return 'bac';
+    return null;
+  }
+  const casinoPoint = k => ({ x: k === 'bj' ? BJ_CX : BAC_X + 40, y: BAND() + 6, y2: casTop() + 50 });
 
   // ---- 浮動 HTML 標籤 ----
   const LOCK = '<canvas class="pxicon lk" data-icon="lock" width="14" height="14"></canvas>';
@@ -315,10 +488,10 @@ const Scene = (() => {
       const el = setTag('empty', TABLE_CX, slotCy(st().tables.length) - 24, ok ? 'btn btn-gold num px slot-btn' : 'btn btn-off btn-col num px slot-btn', html, 'button');
       el.dataset.act = 'newTable';
     }
-    // 和俱樂部分頁一致：寫開放條件（老闆要求）
+    // 和俱樂部分頁一致：寫開放條件（老闆要求）；娛樂桌區開了以後換成兩張娛樂桌的標籤／開桌按鈕
     const p4 = Game.p4On();
-    setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${CONFIG.unlocks.casinoAtTables} 張撲克桌開放・現在 ${Math.min(st().tables.length, CONFIG.unlocks.casinoAtTables)}/${CONFIG.unlocks.casinoAtTables}`);
-    setTag('lockZone', 180, 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
+    casinoTags();
+    setTag('lockZone', 180, OY() + 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
     if (p4) updateBuffTags();
     tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });
   }
@@ -386,7 +559,7 @@ const Scene = (() => {
     animateCam(Math.max(0, target), 220);
   }
   function unfocus() {
-    highlight = -1;
+    highlight = -1; casHighlight = null;
     const t = Math.max(0, Math.min(Math.max(0, sceneH() - viewH()), camY));
     animateCam(t, 180);
     setTimeout(() => { camExtra = 0; }, 200);
@@ -431,8 +604,10 @@ const Scene = (() => {
     const ti = hitTable(lx, ly);
     if (gh && onGuestTap) onGuestTap(gh);
     if (ti >= 0 && onTableTap) onTableTap(ti);
+    const ck = ti < 0 ? hitCasino(lx, ly) : null;
+    if (ck && onCasinoTap) onCasinoTap(ck);
   }
-  let onGuestTap = null;
+  let onGuestTap = null, onCasinoTap = null, onCasinoOpen = null;
   function bindInput() {
     let down = null;
     mapEl.addEventListener('pointerdown', e => {
@@ -450,7 +625,7 @@ const Scene = (() => {
       down = null;
       if (wasTap && e.type === 'pointerup') {
         const btn = e.target.closest && e.target.closest('[data-act]');
-        if (btn) { if (btn.dataset.act === 'newTable' && onEmptyTap) onEmptyTap(); return; }
+        if (btn) { if (btn.dataset.act === 'newTable' && onEmptyTap) onEmptyTap(); else if (btn.dataset.act === 'casinoOpen' && onCasinoOpen) onCasinoOpen(btn.dataset.casino); return; }
         onTap(e.clientX, e.clientY);
       }
     };
@@ -467,7 +642,7 @@ const Scene = (() => {
     canvas = document.getElementById('mapCanvas');
     layer = document.getElementById('mapLayer');
     ctx = canvas.getContext('2d');
-    onTableTap = opts.onTableTap; onEmptyTap = opts.onEmptyTap; onGuestTap = opts.onGuestTap;
+    onTableTap = opts.onTableTap; onEmptyTap = opts.onEmptyTap; onGuestTap = opts.onGuestTap; onCasinoTap = opts.onCasinoTap; onCasinoOpen = opts.onCasinoOpen;
     bindInput();
     window.addEventListener('resize', resize);
     resize();
@@ -489,6 +664,7 @@ const Scene = (() => {
   return {
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
+    casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
     get reducedMotion() { return reducedMotion; },
     get scale() { return S; },
   };

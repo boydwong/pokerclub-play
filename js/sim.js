@@ -205,6 +205,13 @@ const Sim = (() => {
     while (rakeLog.length && rakeLog[0][0] < cutM) rakeLog.shift();
 
     if (p4()) P4.tick(dt);
+    if (typeof Casino !== 'undefined') Casino.tick(dt);   // P6 娛樂桌
+  }
+  // P6 娛樂桌：每局的「期望值」算進每秒收入與 M（實際輸贏有正有負，不算進去；企劃 29-1）
+  function logEV(amount) {
+    const st = S();
+    incomeLog.push([st.clubAgeSec, amount]);
+    rakeLog.push([st.clubAgeSec, amount]);
   }
 
   // 每秒收入（最近 60 秒平均）
@@ -244,6 +251,8 @@ const Sim = (() => {
     const codexM = 1 + Game.codexRakeBonus();
     const per = st.tables.map(t => ({ name: t.id + ' 號桌', income: 0, nSum: 0, min: Game.tierOf(t).minPlayers, mins: 0 }));
     let income = 0, hands = 0;
+    const casino = { bj: 0, bac: 0 };   // P6 娛樂桌（只算平均，不會是負的）
+    const hasCasino = typeof Casino !== 'undefined';
     let remain = capSec;
     let age = st.clubAgeSec;
     while (remain > 1e-6) {
@@ -267,9 +276,15 @@ const Sim = (() => {
           t.hands += h;
         }
       });
+      if (hasCasino) {
+        const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM, fameM);
+        casino.bj += ci.bj; casino.bac += ci.bac;
+      }
       age += dtSec;
       remain -= dtSec;
     }
+    const casinoIncome = casino.bj + casino.bac;
+    income += casinoIncome;
     // 超過上限的時間：不算收入，但人氣照樣下降
     if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
     st.clubAgeSec += awaySec;
@@ -282,8 +297,9 @@ const Sim = (() => {
     incomeLog.length = 0;
     resetRakeLog();
     if (p4()) P4.onOffline(awaySec);
+    if (hasCasino) Casino.afterOffline(casino);
     return {
-      awaySec, capped: awaySec > capSec, income, hands: Math.round(hands),
+      awaySec, capped: awaySec > capSec, income, hands: Math.round(hands), casino: casinoIncome, casinoBy: casino,
       heatFrom, heatTo: st.heat,
       perTable: per.map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
     };
@@ -334,7 +350,7 @@ const Sim = (() => {
 
   return {
     step, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest,
-    seatAt, leave, potAddOf, rakeWindow, resetRakeLog,
+    seatAt, leave, potAddOf, rakeWindow, resetRakeLog, logEV,
     get backgroundFF() { return bgFF; },
   };
 })();

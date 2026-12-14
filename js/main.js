@@ -66,7 +66,18 @@
         }
       },
       onGuestTap: h => UI.showGuestInfo(h),
+      // P6 娛樂桌：點開著的桌子 → 娛樂桌面板；點「開 21 點桌／開百家樂桌」→ 付開桌費
+      onCasinoTap: k => { if (Casino.isOpen(k)) UI.openCasino(k); },
+      onCasinoOpen: k => {
+        if (Casino.openTable(k)) {
+          Game.save();
+          UI.toast(Casino.cfg(k).name + '開張！');
+          Scene.render();
+          UI.checkHints();
+        } else UI.toast('金幣不夠');
+      },
     });
+    Bus.on('casinoRound', e => Scene.casinoFloat(e.kind, e));
     UI.init();
     Debug.init({
       simulateOffline: sec => Sync.catchUp(sec),

@@ -109,6 +109,8 @@ const Game = (() => {
       waitlist: [],           // 事件叫來、在門口等位的客人：{ typeId, table, notBefore, until }（俱樂部秒數）
       onSec: 0,               // 畫面開著的累計秒數（事件卡計時只在畫面開著時跑）
       lastM: 0,               // 上次算出的 M（每分鐘收入），剛開機時先用它
+      // ---- P6 娛樂桌（21 點、百家樂；內容見 js/casino.js 的 newCasino）----
+      casino: typeof Casino !== 'undefined' ? Casino.newCasino() : null,
     };
   }
 
@@ -433,6 +435,7 @@ const Game = (() => {
       return o;
     });
     sanitizeP4(d, s);
+    if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
     // 客人 id 不能跟已有的重複
     const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);

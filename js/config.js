@@ -205,7 +205,7 @@ const CONFIG_P4 = {
     { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
     { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['eventsTeaser'] },       // 活動（即將開放）
     { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
-    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign'] }, // 娛樂桌區、開分店（即將開放）
+    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign'] }, // 百家樂桌、開分店（即將開放）
   ],
   fameTierUp: {
     heatBonus: 10,               // 升段人氣 +10
@@ -457,3 +457,143 @@ CONFIG_P4.resultText = {
   '17-0': '小比賽開打，報名費交進櫃台。', '17-1': '常客們說改天再辦。',
   '18-0': '卡片貼在牆上，大家都看得到。', '18-1': '卡片收好了，櫃台多了一筆小收入。',
 };
+
+// 撲克俱樂部｜娛樂桌區（21 點、百家樂）（企劃 Strange，2026-12-13，對應 docs/企劃/4_娛樂桌.md 第 27～35 節）
+// 玩家不下場，只當店家；收入＝莊家優勢；遊戲幣不能換現金。
+// 註：P5（荷官名冊）還沒做，所以照企劃 31-3「P5 還沒做」那一欄：固定荷官、每局秒數固定、不能升級。事件卡 #19（選做）這次不做。
+const CONFIG_CASINO = {
+  enabled: true,                 // 總開關
+
+  // ===== 解鎖 =====
+  unlock: {
+    areaAtPokerTables: 6,        // 擁有第 6 張「撲克桌」開放娛樂桌區＋21 點桌（娛樂桌不算桌數）
+    baccaratFameLv: 5,           // 名氣段位 5 開放百家樂（取代 CONFIG_P4 段位 5 的 casinoTeaser）
+    baccaratFallbackTables: 7,   // P4 關掉時：擁有第 7 張撲克桌開放百家樂
+    sideBetAtBetLv: 15,          // 下注上限到 15 級才能買對子邊注
+  },
+  lockedLabel: '娛樂桌區・第 6 桌開放',
+
+  // ===== 共用 =====
+  maxCoinsFloor: 0,              // 店輸錢時，金幣最多扣到 0
+  lifetimeUsesEV: true,          // 累計總收入、M 只加期望值（不加實際輸贏）
+  countFameHands: false,         // 娛樂桌局數不算名氣手數
+  bigWin: {                      // 「客人大贏」：一局店輸 ≥ 6 倍平均每注
+    lossVsAvgBet: 6,
+    heat: 1,                     // 熱度 +1（好運荷官 +2）
+    cooldownSec: 180,            // 每張桌 3 分鐘最多一次
+  },
+  betLevel: {                    // 下注上限（每張娛樂桌各自升）
+    max: 30,
+    step: 0.10,                  // 每級 +10%
+    milestones: [10, 25],        // 各再 ×1.5
+    milestoneMult: 1.5,
+    costGrowth: 1.18,            // 費用 = 最高盲注 levelBase × costFactor × 1.18^(等級-1)
+  },
+
+  // ===== 21 點 =====
+  blackjack: {
+    name: '21 點桌',
+    seats: 7,
+    roundSec: 15,                // 每局 15 秒（P5 前固定）
+    arrivalPerMin: 0.9,          // 基礎來客（× 熱度 × 口碑 × 時段）
+    stayMinSec: 240, stayMaxSec: 480,   // 停留 4～8 分鐘
+    betBB: 5.5,                  // 標準每注 = 最高大盲 × 5.5（× 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5）
+    openCostLevelBase: 30,       // 開桌費 = 最高盲注 levelBase × 30
+    costFactor: 0.15,            // 下注上限升級係數
+    swing: 0.15,                 // 波動倍率：店實際拿到 = E + 0.15 × (R − E)
+    // 每位客人每局的結果（v = 店的輸贏，以這位客人的下注為 1）；莊家優勢 0.75%
+    outcomes: [
+      { p: 0.045, v: -1.5, label: '黑傑克！', key: 'bj' },
+      { p: 0.055, v: -2,   label: '加倍贏',   key: 'dbl' },
+      { p: 0.335, v: -1,   label: '',         key: 'win' },
+      { p: 0.085, v: 0,    label: '平手',     key: 'push' },
+      { p: 0.440, v: 1,    label: '',         key: 'lose' },
+      { p: 0.040, v: 2,    label: '',         key: 'dbl-l' },
+    ],
+    edge: 0.0075,
+    sideBet: {                   // 對子邊注：30% 的客人加押主注 0.2 倍；7.4% 中、賠 12 倍；優勢 3.8%
+      name: '對子邊注', costLevelBase: 8,
+      chance: 0.30, size: 0.2, hitP: 0.074, pays: 12, label: '對子！',
+    },
+    profEdgeMult: 0.5,           // 數學教授自己那份下注，莊家優勢 ×0.5
+    avgBetHabit: 1.08,           // 離線用：平均下注習慣
+  },
+
+  // ===== 百家樂 =====
+  baccarat: {
+    name: '百家樂桌',
+    seats: 9,
+    roundSec: 20,                // 每局 20 秒（有瞇牌的戲）
+    arrivalPerMin: 0.8,
+    stayMinSec: 300, stayMaxSec: 660,   // 停留 5～11 分鐘
+    betBB: 2.2,                  // 標準每注 = 最高大盲 × 2.2（陳董 ×8、科技新貴 ×3 會拉高平均）
+    openCostLevelBase: 40,
+    costFactor: 0.2,
+    swing: 0.25,
+    result: { banker: 0.4586, player: 0.4462, tie: 0.0952 },  // 全桌共用一個結果
+    pickBanker: 0.55,            // 客人坐下時選莊的機率（整場固定），其餘選閒
+    bankerWinPays: 0.95,         // 押莊贏抽 5% 佣金
+    tieBet: { chance: 0.10, size: 0.2, pays: 8, label: '和局！' },   // 加押和局
+    sideBet: {                   // 莊對：7.47% 中、賠 11 倍；優勢 10.36%
+      name: '對子邊注', costLevelBase: 10,
+      chance: 0.30, size: 0.2, hitP: 0.0747, pays: 11, label: '莊對！',
+    },
+    edge: 0.0143,                // 平均（主注＋和局加押）
+    avgBetHabit: 1.86,
+  },
+  edgeWithSide: { blackjack: 0.0098, baccarat: 0.0205 },   // 離線用：有邊注時的平均優勢
+
+  // ===== 客群（第 16 節的客人 id）=====
+  // w21 / wBac：來這兩種桌的權重（0＝不來）；betMult：下注習慣
+  guests: {
+    clerk:    { w21: 15, wBac: 8,  betMult: 1 },
+    student:  { w21: 18, wBac: 0,  betMult: 0.6 },
+    teacher:  { w21: 0,  wBac: 0,  betMult: 1 },
+    driver:   { w21: 8,  wBac: 6,  betMult: 1 },
+    owl:      { w21: 0,  wBac: 6,  betMult: 1 },
+    mom:      { w21: 10, wBac: 6,  betMult: 0.7 },
+    prof:     { w21: 4,  wBac: 0,  betMult: 1 },
+    streamer: { w21: 3,  wBac: 0,  betMult: 1 },
+    pro:      { w21: 0,  wBac: 0,  betMult: 1 },
+    tourist:  { w21: 12, wBac: 10, betMult: 1.5 },
+    techie:   { w21: 5,  wBac: 8,  betMult: 3 },
+    tycoon:   { w21: 0,  wBac: 3,  betMult: 8 },
+  },
+
+  // ===== 離線：D（0～14）→ 平均在座人數（Erlang 損失公式）=====
+  casinoFill: {
+    7: [0, 1.00, 1.99, 2.93, 3.75, 4.40, 4.89, 5.26, 5.53, 5.75, 5.91, 6.04, 6.14, 6.23, 6.30],
+    9: [0, 1.00, 2.00, 2.99, 3.95, 4.81, 5.55, 6.15, 6.61, 6.98, 7.27, 7.49, 7.67, 7.82, 7.94],
+  },
+
+  // ===== 提示文字 =====
+  hints: {
+    open:       '娛樂桌區開放了！客人在 21 點桌和荷官對賭，店當莊家。一局會有輸有贏，但長期一定是店賺。',
+    bigWin:     '客人大贏了！這局店賠錢，但贏錢的客人會幫你宣傳，熱度 +1。',
+    firstLoss:  '這 10 分鐘娛樂桌小輸了。別擔心，莊家優勢是長期的，局數越多越穩。',
+    sideBet:    '客人想押對子！開放對子邊注，店每局多賺一點，偶爾會賠一大筆。',
+    tier5:      '你的俱樂部成了全國聯賽指定場地！百家樂桌開放，分店即將開放。',
+    baccarat:   '百家樂全桌看同一手牌，大家一起押莊時起伏特別大。陳董最愛這一桌。',
+    longRun21:  '長期來說，客人每下注 100，店平均賺 <b>0.75</b>。',
+    longRunBac: '長期來說，客人每下注 100，店平均賺約 <b>1.4</b>（買邊注後約 2）。',
+    swingNote:  '有時候一局會賠，局數越多越穩。',
+  },
+};
+
+// ===== 娛樂桌實作需要、但企劃沒有規定的數字（Stark 自訂，可以調）=====
+CONFIG_CASINO.proto = {
+  bandH: 96,                  // 娛樂區高度（邏輯像素，美術規範 12-1）
+  topWallH: 34,               // 沒做 P5 時，娛樂區上面那面牆的高度
+  resultAt: 14 / 32,          // 一局進行到這個比例時翻牌、結算金額（動畫 0～13 下注發牌、14 起結算）
+  openCurtainMs: 500,         // 布簾拉開 4 格 × 125ms
+  openFlashMs: 600,           // 黃銅光閃一次
+  openScrollMs: 220,          // 開張後鏡頭往上捲到娛樂區
+  ringMin: 60,                // 輸贏紀錄保留最近 60 分鐘（每分鐘一格）
+  barsMin: 10,                // 面板上的長條：最近 10 分鐘
+  debugBetLv: [10, 15, 30],   // 除錯用
+};
+// 企劃 28-3：娛樂桌開啟時，名氣段位 5 的「娛樂桌區（即將開放）」改成「開放百家樂桌」
+if (CONFIG_CASINO.enabled) {
+  const u = CONFIG_P4.fameTiers[4].unlocks, i = u.indexOf('casinoTeaser');
+  if (i >= 0) u[i] = 'baccarat';
+}
