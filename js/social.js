@@ -3,7 +3,8 @@
 // 雲端資料結構（Firestore；模擬後端用同樣的結構放在 localStorage，見 js/cloud.js）：
 //   ids/{8 位數字}         { uid, at }          遊戲 ID 佔用表：只能建立、不能改；保證不重複
 //   myid/{uid}             { id }               我的遊戲 ID（換裝置時拿回來）
-//   public/{uid}           { id, name, ownerName, life, look, av, codexMask, tierLv, tables, days, v, updatedAt }  公開資料（排行榜、參觀用）
+//   public/{uid}           { id, name, ownerName, life, look, av, codexMask, tierLv, tables, days, v, updatedAt, ex?, dn? }  公開資料（排行榜、參觀用）
+//                          P9 修正 2 起多 ex（餐飲區、娛樂桌）、dn（荷官名字），v＝2；舊版上傳的 v1 沒有這兩欄
 //   users/{uid}/friends/{好友 uid}  { id, at }  我的好友清單（我加你＝寫在我這邊；兩邊都有＝互相好友）
 
 // ================= 名字規則（荷官／店員改名 P9 也會用）=================
@@ -167,8 +168,50 @@ const Social = (() => {
       tierLv: Math.max(1, Math.min(10, s.fameTierLv | 0 || 1)),
       tables: Math.max(1, Math.min(8, s.tables.length)),
       days: Math.floor(s.clubAgeSec / 86400),
-      v: 1,
+      ex: exStr(s),                                   // P9 修正 2：餐飲區＋娛樂桌（參觀畫面用）
+      dn: dnStr(s),                                   // P9 修正 2：荷官名字
+      v: 2,
     };
+  }
+  // ---- P9 修正 2：公開資料新欄位（舊版 P9 只看 look，不受影響）----
+  // ex＝'v2;a{娛樂區出現了 0/1};f{吧台等級}.{廚房等級};g{21 點客人}.{百家樂客人}'（沒蓋＝0、沒開＝0）
+  const clampI = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.floor(Number(v)) || 0));
+  function exStr(s) {
+    const cas = typeof Casino !== 'undefined' && Casino.on() && s.casino;
+    const area = cas && Casino.areaOpen() && s.casino.areaShown ? 1 : 0;
+    const fd = typeof Food !== 'undefined' && Food.on() && s.food;
+    const bar = fd && s.food.bar.built ? clampI(s.food.bar.lv, 1, 99) : 0;
+    const kit = bar && s.food.kitchen.built ? clampI(s.food.kitchen.lv, 1, 99) : 0;
+    const g = k => cas && area && Casino.isOpen(k) ? clampI(s.casino[k].guests.length, 0, 9) : 0;
+    return 'v2;a' + area + ';f' + bar + '.' + kit + ';g' + g('bj') + '.' + g('bac');
+  }
+  // dn＝撲克桌荷官名字（照桌號，用 | 隔開；代班荷官＝空白）＋ ';' ＋ 21 點荷官 | 百家樂荷官
+  // 名字上傳前再用改名的規則檢查一次（不雅、太長、怪字 → 空白，看的人那邊會顯示成代班荷官）
+  function dnStr(s) {
+    const on = typeof Dealers !== 'undefined' && Dealers.on();
+    const nm = d => {
+      if (!d) return '';
+      const r = Names.check(Dealers.nameOf(d), CONFIG_CHARS.rename.staffMaxUnits, false);
+      return r.err ? '' : r.name;
+    };
+    const poker = s.tables.slice(0, 8).map((t, i) => on ? nm(Dealers.atTable(i)) : '');
+    return poker.join('|') + ';' + ['bj', 'bac'].map(k => on ? nm(Dealers.atCasino(k)) : '').join('|');
+  }
+  // 讀別人的 ex／dn（亂寫的一律當作沒有）
+  const EX_RE = /^v2;a([01]);f([0-9]{1,2})\.([0-9]{1,2});g([0-9])\.([0-9])$/;
+  function parseEx(v) {
+    const m = typeof v === 'string' ? EX_RE.exec(v) : null;
+    if (!m) return null;
+    const bar = Math.min(99, Number(m[2]));
+    return { area: m[1] === '1', bar, kitchen: bar ? Math.min(99, Number(m[3])) : 0, bj: Math.min(7, Number(m[4])), bac: Math.min(9, Number(m[5])) };
+  }
+  function parseDn(v) {
+    if (typeof v !== 'string' || v.length > 300) return null;
+    const max = CONFIG_CHARS.rename.staffMaxUnits;
+    const one = x => { const r = Names.check(x, max, false); return r.err ? '' : r.name; };
+    const [p, c] = v.split(';');
+    const cs = String(c || '').split('|');
+    return { poker: String(p || '').split('|').slice(0, 8).map(one), bj: one(cs[0] || ''), bac: one(cs[1] || '') };
   }
   let pubBusy = false, pubPriority = false, lastPubAt = 0, lastPubKey = '';
   // force：不管間隔（排行榜打開時用），內容沒變一樣不傳
@@ -220,6 +263,8 @@ const Social = (() => {
       casino: m ? Number(m[2]) : 0,
       av: typeof d.av === 'string' ? d.av.slice(0, 40) : null,
       codexMask: Number.isInteger(d.codexMask) ? d.codexMask : 0,
+      ex: parseEx(d.ex),           // P9 修正 2：null＝舊版（v1）資料，參觀畫面不畫餐飲區、娛樂桌照 look 的旗標
+      dn: parseDn(d.dn),           // P9 修正 2：null＝舊版，沒有荷官名字
     };
   }
   // 自己（畫面用，即時）
@@ -312,7 +357,7 @@ const Social = (() => {
   const api = {
     start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore,
     bound, myId, ensureId, publicDoc, maybePublish, cleanPub, selfRow,
-    loadRank, loadFriends, addFriendById, removeFriend, isFriend, fetchVisit,
+    loadRank, loadFriends, addFriendById, removeFriend, isFriend, fetchVisit, parseEx, parseDn,
     // 8 位數字、第一位不是 0（測試可以換掉，模擬撞號）
     genId: () => String(10000000 + Math.floor(Math.random() * 90000000)),
     get rank() { return rank; }, get friends() { return fr; }, get ver() { return ver; }, bump,

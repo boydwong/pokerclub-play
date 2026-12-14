@@ -380,20 +380,49 @@ const P9UI = (() => {
     return false;
   }
 
+  // ================= 橫幅大提示（P9 修正 2）=================
+  // 沿用大底池的大字樣式（.bigpot／.bp-t／.bp-x／.bp-v）：固定在地圖上方、不擋點擊（pointer-events:none）、
+  // 幾秒後自動消失；同時好幾則就排隊，一則播完才出下一則（不重疊）
+  const bnQ = [];
+  let bnEl = null, bnTimer = 0;
+  function banner(b) {
+    bnQ.push(b);
+    if (!bnEl && !bnTimer) nextBanner();
+  }
+  function nextBanner() {
+    bnTimer = 0;
+    const b = bnQ.shift();
+    const map = $('#map');
+    if (!b || !map) return;
+    const B = CONFIG_CHARS.banner;
+    const el = document.createElement('div');
+    el.className = 'bigpot banner ' + (b.kind === 'legend' ? 'royal legend' : 'rival');
+    const reduced = typeof Scene !== 'undefined' && Scene.reducedMotion;
+    el.innerHTML = `<div class="bp-t${reduced ? '' : ' pop'}">${esc(b.title)}</div><div class="bp-x">${esc(b.sub)}</div>` + (b.v ? `<div class="bp-v num">${esc(b.v)}</div>` : '');
+    map.appendChild(el);
+    bnEl = el;
+    setTimeout(() => {
+      el.remove();
+      if (bnEl === el) bnEl = null;
+      bnTimer = setTimeout(nextBanner, B.gapSec * 1000);
+    }, B.showSec * 1000);
+  }
+
   // ================= 事件通知（Bus）=================
   function init() {
     if (!on()) return;
     const H = CONFIG_CHARS.hints;
     Bus.on('bossTreat', e => { if (typeof Scene !== 'undefined') Scene.bigText(e.ti, H.bossTreat); });
-    Bus.on('rivalMeet', () => UI.toast(H.rivalFirst));
-    Bus.on('legendArrive', () => UI.toast(H.legendArrive));
-    Bus.on('legendLeave', () => UI.toast(H.legendLeave));
+    Bus.on('rivalMeet', () => banner({ title: H.rivalTitle, sub: H.rivalFirst, kind: 'rival' }));
+    Bus.on('legendArrive', () => banner({ title: H.legendInTitle, sub: H.legendArrive, kind: 'legend' }));
+    Bus.on('legendLeave', e => banner({ title: H.legendOutTitle, sub: H.legendLeave, kind: 'legend', v: e && e.coins > 0 ? '+' + Fmt.round(e.coins) : '' }));
     // 舊存檔轉換說明：讀檔後（沒有其他視窗時）跳一次
     setInterval(checkNotice, 1000);
   }
 
   return {
-    init, checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, paintPortraits,
+    init, banner, get bannerShown() { return bnEl ? bnEl.querySelector('.bp-t').textContent : null; }, get bannerQueue() { return bnQ.length; },
+    checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, paintPortraits,
     get tab() { return tab; }, get rnOpen() { return rnOpen; },
   };
 })();

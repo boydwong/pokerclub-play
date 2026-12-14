@@ -69,6 +69,7 @@ const UI = (() => {
   let buyMode = 1; // 牌桌等級購買：1、10、或 'max'
   function openSheet(kind, ti) {
     closeHint(false);
+    if (kind === 'market') seeHint('market');   // P9 修正：打開人力市場＝已經學會了，market 提示收掉、不再出現
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     sheetOpenedAt = performance.now();
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();   // P7 排行榜：打開時讀資料（10 分鐘內讀過就用舊的）
@@ -812,6 +813,12 @@ const UI = (() => {
     hintWaitUntil = performance.now() + (queued ? CONFIG_P4.hints.hintQueueGapSec : CONFIG.proto.hintGapSec) * 1000;
   }
   function hideHint() { closeHint(false); }
+  // 把某則提示標成看過（正在顯示就收掉）
+  function seeHint(id) {
+    if (!st()) return;
+    if (hintNow && hintNow.id === id) { closeHint(true); return; }
+    if (!st().seenHints.includes(id)) { st().seenHints.push(id); Game.save(); }
+  }
 
   // ================= 小提示訊息 =================
   let toastTimer = 0;
@@ -849,6 +856,7 @@ const UI = (() => {
   // 換面板內容（例如俱樂部 → 圖鑑），面板開著就直接換，不重播滑入動畫
   function openSheetKind(kind, ti) {
     if (!sheetKind) { openSheet(kind, ti); return; }
+    if (kind === 'market') seeHint('market');
     if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
@@ -881,7 +889,8 @@ const UI = (() => {
   return {
     init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
-    openSheetKind, modalOpen, hideHint, showNews, markNewsSeen,
+    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen,
+    get hintId() { return hintNow ? hintNow.id : null; },
     get newsOpen() { return newsOpen(); },
     get sheetOpen() { return !!sheetKind; },
   };

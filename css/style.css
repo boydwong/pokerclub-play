@@ -313,6 +313,12 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .bigpot.royal .bp-x{background:#9B59D0;box-shadow:inset 0 -3px 0 #5E2E8A,0 0 0 2px var(--outline)}
 .bp-v{font-size:28px;font-weight:900;color:var(--ok);margin-top:4px;
   text-shadow:2px 0 0 var(--outline),-2px 0 0 var(--outline),0 2px 0 var(--outline),0 -2px 0 var(--outline),3px 4px 0 var(--outline)}
+/* P9 修正 2：橫幅大提示（宿敵對決、黑桃夫人）＝大底池的大字，固定在地圖上方、不擋點擊；說明那條可以換行 */
+.bigpot.banner{left:50%;top:14%;z-index:5;width:calc(100% - 24px);max-width:360px}
+.bigpot.banner .bp-t{font-size:34px}
+.bigpot.banner .bp-x{white-space:normal;font-size:14px;line-height:1.35;max-width:100%}
+.bigpot.banner.legend .bp-t{color:#E6D2FF}
+
 .pop{animation:pop .5s steps(5) infinite alternate}
 @keyframes pop{from{transform:scale(1)}to{transform:scale(1.06)}}
 
@@ -622,6 +628,7 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .v-map canvas{display:block}
 .v-layer{position:absolute;inset:0;pointer-events:none}
 .v-layer .tag{background:var(--visit-dk);box-shadow:inset 0 0 0 2px var(--visit)}
+.v-layer .tag .vdn{font-size:10px;color:#B8C8F0;padding-left:6px;box-shadow:inset 1px 0 0 var(--visit)}   /* P9 修正 2：桌名標籤後面的荷官名字 */
 .v-only{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:900;background:var(--visit-dk);color:var(--visit);box-shadow:inset 0 0 0 2px var(--visit);padding:4px 6px}
 .v-bot{flex:none;height:calc(var(--nav-h) + var(--safe-b));background:var(--visit-bg);box-shadow:inset 0 3px 0 var(--visit-dk);display:flex;align-items:center;gap:8px;padding:6px 10px calc(8px + var(--safe-b))}
 .v-info{flex:1;font-size:11.5px;color:#B8C8F0;font-weight:800;line-height:1.5;min-width:0}

@@ -208,18 +208,22 @@ const Cloud = (() => {
   const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c[0-3]$/;
   const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
   const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
+  const PUB_OPT = ['ex', 'dn'];   // P9 修正 2：可有可無（舊版 v1 沒有）
+  const EX_RE = /^v2;a[01];f[0-9]{1,2}\.[0-9]{1,2};g[0-9]\.[0-9]$/;
   const utf8Len = s => new TextEncoder().encode(s).length;
   const okStr = (s, maxBytes) => typeof s === 'string' && s.length >= 1 && utf8Len(s) <= maxBytes && !/[<>"\\\n\r]/.test(s);
   const isInt = v => typeof v === 'number' && Number.isInteger(v);
   function publicOk(d) {
     if (!d || typeof d !== 'object') return false;
     const ks = Object.keys(d);
-    if (ks.length !== PUB_KEYS.length || !PUB_KEYS.every(k => ks.includes(k))) return false;
+    if (!PUB_KEYS.every(k => ks.includes(k)) || !ks.every(k => PUB_KEYS.includes(k) || PUB_OPT.includes(k))) return false;
+    if ('ex' in d && !(typeof d.ex === 'string' && EX_RE.test(d.ex))) return false;
+    if ('dn' in d && !okStr(d.dn, 400)) return false;
     return typeof d.id === 'string' && ID_RE.test(d.id) && okStr(d.name, 80) && okStr(d.ownerName, 48)
       && typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0
       && typeof d.look === 'string' && LOOK_RE.test(d.look) && (d.av === null || (typeof d.av === 'string' && AV_RE.test(d.av)))
       && isInt(d.codexMask) && d.codexMask >= 0 && d.codexMask <= 1048575 && isInt(d.tierLv) && d.tierLv >= 1 && d.tierLv <= 10
-      && isInt(d.tables) && d.tables >= 1 && d.tables <= 8 && isInt(d.days) && d.days >= 0 && d.days <= 100000 && d.v === 1;
+      && isInt(d.tables) && d.tables >= 1 && d.tables <= 8 && isInt(d.days) && d.days >= 0 && d.days <= 100000 && (d.v === 1 || d.v === 2);
   }
 
   // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡

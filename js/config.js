@@ -936,7 +936,13 @@ Object.assign(CONFIG_CHARS.hints, {
   legendArrive: '一位神秘女士走進店裡……',
   legendLeave:  '黑桃夫人留下一張黑桃 A',
   dealerLv:     '荷官{name}越熟練，發牌越快。點{pron}升級。',
+  // P9 修正 2：宿敵對決、黑桃夫人改成橫幅大提示（沿用大底池的大字樣式）；大字＝標題、下面小條＝上面那句說明
+  rivalTitle:   '宿敵對決！',
+  legendInTitle:  '黑桃夫人駕到',
+  legendOutTitle: '黑桃夫人離席',
 });
+// 橫幅大提示：顯示幾秒、兩則之間空幾秒（同時好幾則就排隊，一則一則出）
+CONFIG_CHARS.banner = { showSec: 3.2, gapSec: 0.4 };
 
 // ---- 企劃 4 第 31-3、31-4 節：娛樂桌荷官、事件卡 #19 ----
 Object.assign(CONFIG_CASINO, {

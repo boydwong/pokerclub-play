@@ -152,8 +152,9 @@ const SocialUI = (() => {
     }
     return signEl;
   }
-  function placeSign(layer, S, x, y, w) {
-    const e = signEl0(layer), name = Social.clubName();
+  function placeSign(layer, S, x, y, w) { fitSign(signEl0(layer), Social.clubName(), S, x, y, w); }
+  // 招牌字：放到招牌中間、自動縮字（自己的店、參觀別人的店共用）
+  function fitSign(e, name, S, x, y, w) {
     if (e.textContent !== name) e.textContent = name;
     const left = ((x + w / 2) * S) + 'px', top = ((y + 7) * S) + 'px', mw = ((w - 6) * S) + 'px';
     if (e.style.left !== left) e.style.left = left;
@@ -481,7 +482,7 @@ const SocialUI = (() => {
       map.appendChild(el('div', 'v-layer'));
       map.appendChild(el('span', 'v-only', '參觀中・只能看'));
       r.appendChild(map);
-      const p = V.pub, inStore = p.tables.reduce((a, t) => a + t.n, 0);
+      const p = V.pub, inStore = p.tables.reduce((a, t) => a + t.n, 0) + (p.ex && p.ex.area ? p.ex.bj + p.ex.bac : 0);
       const bot = el('div', 'v-bot');
       const info = el('div', 'v-info');
       info.appendChild(el('div', null, p.tablesN + ' 張桌・店內 ' + inStore + ' 人'));
@@ -557,8 +558,10 @@ const SocialUI = (() => {
       });
     }
   }
-  // 地圖：畫他的店面快照（桌子、客人待機動作）；可以上下捲，點了不會有任何動作
+  // 地圖：畫他的店面快照（版面照自己店面的畫法：擴建區在最上面 → 娛樂區 → 撲克大廳，鏡頭可以上下捲）；
+  // 客人只有待機動作，點了不會有任何動作。對方沒蓋的（吧台、娛樂區）不畫；舊版（v1）資料沒有 ex → 只畫撲克大廳（照 P7）
   const VW = 195, TOP_CY = 90, GAP = 86, TCX = 78;
+  const V_ARCH = { x: 106, w: 46 }, V_BJ_CX = 147, V_BAC_X = 2;
   function bindMap(map) {
     let down = null;
     map.addEventListener('pointerdown', e => { down = { y: e.clientY, cam: V ? V.cam : 0 }; });
@@ -569,6 +572,74 @@ const SocialUI = (() => {
   }
   let seedOf = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const SEAT_ORDER = [0, 4, 7, 2, 5, 1, 8, 3, 6];
+  // 對方店面的版面（和 js/scene.js 的 ANNEX／BAND／OY 同一套算法）
+  function visitLayout(p) {
+    const ex = p.ex;
+    const an = ex && ex.bar > 0 && typeof CONFIG_P5 !== 'undefined' ? CONFIG_P5.proto.annexH : 0;
+    const band = !!(ex && ex.area && typeof CONFIG_CASINO !== 'undefined');
+    const BAND = band ? (an || CONFIG_CASINO.proto.topWallH) : 0;
+    const oy = band ? BAND + CONFIG_CASINO.proto.bandH : an;
+    return { an, band, BAND, oy, casTop: BAND + 30, kitchen: ex ? ex.kitchen > 0 : false, sign: an ? { x: 100, y: 4, w: 60 } : { x: 6, y: oy + 4, w: 78 } };
+  }
+  const visitCy = (L, i) => L.oy + TOP_CY + GAP * i;
+  // 荷官長相：名字和名冊的預設名字一樣就用那位的造型；改過名字或代班 → 代班荷官／一般荷官
+  function visitDealerLook(name, fallbackN) {
+    if (!name) return Px.tempDealerLook(fallbackN);
+    const r = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.dealers ? CONFIG_P5.dealers.roster.find(x => x.name === name) : null;
+    return r ? Px.dealerLook(r.id) : Px.dealerOf(3 + fallbackN * 4);
+  }
+  // 靜態背景（地板、牆、擴建區後牆、娛樂區地毯、招牌、地毯）：版面變了才重畫
+  function visitBg(L, Hs) {
+    const key = Hs + '|' + L.an + '|' + L.band + '|' + V.pub.tables.length;
+    if (V.bg && V.bgKey === key) return V.bg;
+    const bg = document.createElement('canvas'); bg.width = VW; bg.height = Hs;
+    const c = bg.getContext('2d');
+    Px.drawFloor(c, VW, Hs, L.oy + 34);
+    if (L.an) {
+      P5Px.drawTiles(c, 34, L.an);
+      Px.drawWall(c, VW, { wallH: 34, shelfX: 161, artX: 66, lamps: [], arch: null });
+      P5Px.drawMenuBoard(c, 62, 5); P5Px.drawFridge(c, 161, 2);
+      [12, 30, 48, 66].forEach(x => P5Px.drawStool(c, x, 62));
+    }
+    if (L.band) {
+      Px.drawCarpet(c, 0, L.BAND, VW, CONFIG_CASINO.proto.bandH);
+      if (L.an) Px.drawPartition(c, L.BAND, 83, 19, VW);
+      else {
+        Px.drawWall(c, VW, { wallH: 34, shelfX: 4, artX: 150, lamps: [60, 130], arch: null });
+        c.fillStyle = 'rgba(10,6,4,.35)'; c.fillRect(0, L.BAND, VW, 3);
+      }
+    }
+    c.save(); c.translate(0, L.oy);
+    Px.drawWall(c, VW, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: V_ARCH });
+    c.restore();
+    if (L.an) {
+      c.save(); c.beginPath(); c.rect(83, L.oy - 2, 19, 36); c.clip();
+      if (L.band) Px.drawCarpet(c, 0, L.oy - 2, VW, 36); else P5Px.drawTiles(c, L.oy - 2, L.oy + 34);
+      c.restore();
+      [80, 102].forEach(x => Px.box(c, x, L.oy - 4, 3, 38, Px.PAL.brass, Px.PAL.brassHi));
+    }
+    SocialPx.drawSign(c, L.sign.x, L.sign.y, L.sign.w);
+    V.pub.tables.forEach((t, i) => Px.drawRug(c, TCX, visitCy(L, i)));
+    Px.drawPlant(c, 182, Hs - 30); Px.drawPlant(c, 138, Hs - 12);
+    V.bg = bg; V.bgKey = key;
+    return bg;
+  }
+  // 娛樂桌（21 點、百家樂）的畫圖資料：有開的照客人數坐人，沒開的畫成還沒開放的樣子
+  function visitCasView(k, L, open, n, dname, base) {
+    if (!open) return { state: 'locked', seated: [], guests: {}, dealer: null };
+    const v = { state: n > 0 ? 'run' : 'idle', seated: [], guests: {}, dealer: visitDealerLook(dname, k === 'bj' ? 1 : 2), res: {}, result: 'B', pick: {}, tie: [], pair: false, bigwin: false };
+    const order = k === 'bj' ? [3, 1, 5, 0, 6, 2, 4] : [0, 4, 2, 6, 1, 8, 3, 5, 7];
+    for (let j = 0; j < n; j++) {
+      const s = order[j];
+      v.seated.push(s);
+      v.guests[s] = Px.makeGuest((base + (k === 'bj' ? 701 : 907) + s * 17) % 100000);
+      v.res[s] = s % 3 === 0 ? 'win' : 'lose';
+      v.pick[s] = s % 2 ? 'P' : 'B';
+    }
+    v.seated.sort((a, b) => a - b);
+    return v;
+  }
+  const annexLooks = [201, 202, 203, 204, 205, 206].map(n => Px.makeGuest(n));
   function paintMap() {
     if (!V || V.state !== 'ok') return;
     const map = V.root.querySelector('.v-map'), cv = map.querySelector('canvas'), layer = map.querySelector('.v-layer');
@@ -576,9 +647,9 @@ const SocialUI = (() => {
     if (!r.width) return;
     const S = r.width / VW; V.S = S;
     const dpr = window.devicePixelRatio || 1;
-    const p = V.pub, n = p.tables.length;
+    const p = V.pub, n = p.tables.length, L = visitLayout(p), ex = p.ex, dn = p.dn;
     const viewH = r.height / S;
-    const Hs = Math.max(Math.ceil(viewH), TOP_CY + GAP * (n - 1) + 70);
+    const Hs = Math.max(Math.ceil(viewH), visitCy(L, n - 1) + 70);
     V.cam = Math.max(0, Math.min(Hs - viewH, V.cam));
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
       cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
@@ -587,42 +658,81 @@ const SocialUI = (() => {
     if (!V.off || V.off.height !== Hs) { V.off = document.createElement('canvas'); V.off.width = VW; V.off.height = Hs; }
     const c = V.off.getContext('2d');
     const tt = V.tick;
-    Px.drawFloor(c, VW, Hs, 34);
-    Px.drawWall(c, VW, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: { x: 106, w: 46 } });
-    SocialPx.drawSign(c, 6, 4, 78);
+    c.drawImage(visitBg(L, Hs), 0, 0);
     const base = seedOf(V.uid);
-    p.tables.forEach((t, i) => Px.drawRug(c, TCX, TOP_CY + GAP * i));
+    // 擴建區：出菜口（廚房沒蓋＝鐵捲門）、吧台、吧台前兩位客人、兩張小餐桌
+    if (L.an) {
+      P5Px.drawPass(c, tt, 4, 4, L.kitchen);
+      P5Px.drawCounter(c, tt, 4, 44, 98);
+      Px.drawGuest(c, annexLooks[0], 10, 48, 'back', tt, 13); Px.drawGuest(c, annexLooks[1], 46, 48, 'back', tt, 13);
+      if ((tt >> 2) % 3 !== 2) P5Px.drawFoodBubble(c, 22, 32, L.kitchen ? 'rice' : 'tea');
+      P5Px.drawCafeTable(c, tt, 118, 64, annexLooks[2], annexLooks[3], 'rice', 'tea');
+      P5Px.drawCafeTable(c, tt, 148, 64, annexLooks[4], annexLooks[5], 'tea', 'rice');
+    }
     p.tables.forEach((t, i) => {
       const tier = CONFIG.tiers[t.tier - 1] || CONFIG.tiers[0];
-      const v = { cx: TCX, cy: TOP_CY + GAP * i, state: t.n >= tier.minPlayers ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: Px.dealerOf(3 + i * 4) };
+      const dname = dn ? dn.poker[i] || '' : null;
+      const v = { cx: TCX, cy: visitCy(L, i), state: t.n >= tier.minPlayers ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {},
+        dealer: dname == null ? Px.dealerOf(3 + i * 4) : visitDealerLook(dname, i + 1) };
       for (let k = 0; k < t.n; k++) { const seat = SEAT_ORDER[k]; v.seated.push(seat); v.guests[seat] = Px.makeGuest((base + i * 97 + seat * 13) % 100000); v.patience[seat] = 1; }
       Px.drawTable(c, v, tt);
     });
-    Px.drawBar(c, tt, 164, 48);
+    Px.drawBar(c, tt, 164, L.oy + 48);
+    if (L.band) {
+      CasinoPx.drawArchOpen(c, 1, false, true, V_ARCH, L.oy);
+      const top = L.casTop, kf = tt % 32;
+      CasinoPx.drawBac(c, Object.assign(visitCasView('bac', L, !!(p.casino & 2), ex.bac, dn && dn.bac, base), { x: V_BAC_X, y: top }), kf, tt);
+      CasinoPx.drawBJ(c, Object.assign(visitCasView('bj', L, !!(p.casino & 1), ex.bj, dn && dn.bj, base), { cx: V_BJ_CX, top }), kf, tt);
+    }
     Px.drawDesk(c, tt, 164, Hs - 36);
     Px.drawDoorMat(c, 72, Hs);
-    Px.drawPlant(c, 182, Hs - 30); Px.drawPlant(c, 138, Hs - 12);
     const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(V.off, 0, cam, VW, cv.height / SS, 0, 0, cv.width, cv.height);
     ctx.fillStyle = 'rgba(10,16,40,.28)'; ctx.fillRect(0, 0, cv.width, cv.height);   // 參觀：整體偏藍暗一點
     ctx.globalCompositeOperation = 'lighter';
-    p.tables.forEach((t, i) => Px.drawGlow(ctx, SS, TCX, TOP_CY + GAP * i - 4 - cam, 70, .25));
-    [[23, 7, 18, .3], [67, 7, 18, .3]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x, y - cam, rr, a));
+    p.tables.forEach((t, i) => Px.drawGlow(ctx, SS, TCX, visitCy(L, i) - 4 - cam, 70, .25));
+    [[23, 7, 18, .3], [67, 7, 18, .3]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x, y + L.oy - cam, rr, a));
+    if (L.an) [[30, 14, 26, .3], [52, 50, 40, .18], [140, 70, 34, .22]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x, y - cam, rr, a));
+    if (L.band) {
+      Px.drawGlow(ctx, SS, 97, L.BAND + 50 - cam, 120, .12);
+      [[V_BJ_CX, p.casino & 1], [V_BAC_X + 40, p.casino & 2]].forEach(([x, o]) => Px.drawGlow(ctx, SS, x, L.casTop + 18 - cam, o ? 70 : 50, o ? .38 : .05));
+    }
     ctx.globalCompositeOperation = 'source-over';
-    // 浮動字：招牌店名、桌名（textContent）
+    // 浮動字（一律 textContent）：招牌店名、桌名＋荷官名字、餐飲區、娛樂桌
+    layer.style.transform = `translateY(${-cam * S}px)`;
     let sign = layer.querySelector('.signtx');
     if (!sign) { sign = el('div', 'signtx'); layer.appendChild(sign); }
-    if (sign.textContent !== p.name) { sign.textContent = p.name; SocialPx.signFont(sign, p.name); }
-    sign.style.left = (45 * S) + 'px'; sign.style.top = ((11 - cam) * S) + 'px'; sign.style.maxWidth = (72 * S) + 'px';
+    fitSign(sign, p.name, S, L.sign.x, L.sign.y, L.sign.w);
+    const seen = new Set();
+    const tag = (key, x, y, cls, parts) => {
+      seen.add(key);
+      let e = layer.querySelector('[data-t="' + key + '"]');
+      if (!e) { e = el('div'); e.dataset.t = key; layer.appendChild(e); }
+      if (e.className !== cls) e.className = cls;
+      const k = JSON.stringify(parts);
+      if (e._k !== k) {
+        e._k = k; e.textContent = '';
+        parts.forEach(([c2, txt]) => e.appendChild(c2 === 'dot' ? el('span', 'dot' + (txt ? ' ' + txt : '')) : el('span', c2 || null, txt)));
+      }
+      e.style.left = (x * S) + 'px'; e.style.top = (y * S) + 'px';
+    };
+    const dealerPart = name => name == null ? [] : [['vdn', name ? '荷官 ' + name : '代班荷官']];
     p.tables.forEach((t, i) => {
-      let tag = layer.querySelector('[data-t="' + i + '"]');
-      if (!tag) { tag = el('div', 'tag'); tag.dataset.t = i; layer.appendChild(tag); }
       const tier = CONFIG.tiers[t.tier - 1] || CONFIG.tiers[0];
-      const txt = (i + 1) + ' 號桌・' + tier.name + '・' + t.n + '/9';
-      if (tag.textContent !== txt) tag.textContent = txt;
-      tag.style.left = (TCX * S) + 'px'; tag.style.top = ((TOP_CY + GAP * i - 47 - cam) * S) + 'px';
+      tag('t' + i, TCX, visitCy(L, i) - 47, 'tag', [['dot', ''], [null, (i + 1) + ' 號桌・' + tier.name], ['seat num', t.n + '/9']].concat(dealerPart(dn ? dn.poker[i] || '' : null)));
     });
+    if (L.an) tag('annex', 60, 84, 'tag annex', [['dot', ''], [null, '餐飲區'], ['seat num', '吧台 Lv.' + ex.bar + (ex.kitchen ? '・廚房 Lv.' + ex.kitchen : '')]]);
+    if (L.band) {
+      [['bj', 140, 1, ex.bj, 7], ['bac', 45, 2, ex.bac, 9]].forEach(([k, x, bit, gn, seats]) => {
+        const name = k === 'bj' ? '21 點' : '百家樂';
+        const parts = (p.casino & bit)
+          ? [['dot', gn ? k : 'idle'], [null, name + (gn ? '・營業中' : '・沒有客人')]].concat(gn ? [['seat num', gn + '/' + seats]] : []).concat(dealerPart(dn ? dn[k] || '' : null))
+          : [[null, name + '・還沒開']];
+        tag('c' + k, x, L.BAND + 8, (p.casino & bit) ? 'tag cas' : 'tag locked', parts);
+      });
+    }
+    layer.querySelectorAll('[data-t]').forEach(e => { if (!seen.has(e.dataset.t)) e.remove(); });
   }
 
   // ================= 面板點擊（ui.js 的 onSheetClick 先問這裡）=================
