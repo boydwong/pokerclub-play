@@ -81,11 +81,16 @@ const Scene = (() => {
     render();
   }
 
+  // P7 牆上招牌：x6、y4、寬 78（美術規範 13-2）
+  // 名氣段位 5：門口上方有金色招牌（x75 起）→ 右邊縮到 x72；圖鑑全收錄的名人牆（x4～30）也在牆上 → 招牌從 x33 開始
+  const fameWallOn = () => { const s = st(); return !!s && Game.p4On() && s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length; };
+  const SIGN = { get x() { return fameWallOn() ? 33 : 6; }, y: 4 };
+  const signW = () => (st() && st().fameTierLv >= 5 ? 72 : 84) - SIGN.x;
   // ---- 靜態背景（地板、牆、地毯、鎖住區域、植物）：版面變了才重畫 ----
   function buildBg(H) {
     const n = st().tables.length;
     const oy = OY();
-    const key = H + '|' + n + '|' + oy;
+    const key = H + '|' + n + '|' + oy + '|' + SIGN.x + '|' + signW();
     if (key === bgKey && bg) return;
     bgKey = key;
     const HX = H + 400; // 下面多畫一段地板：開面板時鏡頭可以往下移
@@ -100,6 +105,7 @@ const Scene = (() => {
     }
     c.save(); c.translate(0, oy);
     Px.drawWall(c, W, { wallH: 34, shelfX: 162, artX: 40, lamps: [20, 88], arch: ARCH });
+    if (typeof SocialPx !== 'undefined') SocialPx.drawSign(c, SIGN.x, SIGN.y, signW());   // P7 牆上招牌（取代掛畫，美術規範 13-2 選項 A）
     c.restore();
     for (let i = 0; i < n; i++) Px.drawRug(c, TABLE_CX, slotCy(i));
     Px.drawLockedZone(c, 164, oy + 80, 31, H - 134 - oy);
@@ -268,7 +274,7 @@ const Scene = (() => {
       if (cheering(i)) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
       else Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
     });
-    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
+    [[22, 10, 18, .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14], [SIGN.x + signW() * .78, 7, 18, .3]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
     ctx.globalCompositeOperation = 'source-over';
     const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
@@ -276,6 +282,7 @@ const Scene = (() => {
 
     layer.style.transform = `translateY(${-cam * S}px)`;
     updateTags(H);
+    if (typeof SocialUI !== 'undefined') SocialUI.placeSign(layer, S, SIGN.x, oy + SIGN.y, signW());   // 招牌上的店名（textContent）
   }
 
   // ---- P4 場上記號：收錄愛心、事件驚嘆號、門口等位的客人、段位 5 金色招牌、名人牆 ----
@@ -383,7 +390,8 @@ const Scene = (() => {
     if (!oy) {
       // 還沒開放：牆上拱門寫開放條件與進度（和俱樂部分頁一致）
       const need = casinoOn() ? Casino.areaNeed() : CONFIG.unlocks.casinoAtTables;
-      setTag('lockArch', 129, 9, 'tag locked', `${LOCK}娛樂桌區・擁有 ${need} 張撲克桌開放・現在 ${Math.min(st().tables.length, need)}/${need}`);
+      // P7：y 9 → 20，讓出左邊牆上的招牌（招牌在 y4～18）
+      setTag('lockArch', 129, 20, 'tag locked', `${LOCK}娛樂桌區・擁有 ${need} 張撲克桌開放・現在 ${Math.min(st().tables.length, need)}/${need}`);
       return;
     }
     const y = BAND() + 8;

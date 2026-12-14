@@ -597,3 +597,42 @@ if (CONFIG_CASINO.enabled) {
   const u = CONFIG_P4.fameTiers[4].unlocks, i = u.indexOf('casinoTeaser');
   if (i >= 0) u[i] = 'baccarat';
 }
+
+// ===== P7 俱樂部改名（企劃 Strange，docs/企劃/5_角色擴充與改名.md 第 39 節）=====
+// 企劃第 41 節的 CONFIG_CHARS 這次只放「改名」用得到的部分；P9（荷官、新客人）再把其他欄位補進來
+const CONFIG_CHARS = {
+  rename: {
+    staffMaxUnits: 12,                  // 荷官／店員：12 格（中文 2 格、英數 1 格）＝6 個中文字（P9 用）
+    clubMaxUnits: 20,                   // 俱樂部名稱：20 格＝10 個中文字
+    allowedSymbols: '・-_.\'&!',        // 另外允許：中文、日文假名、英文、數字、空白
+    collapseSpaces: true,               // 頭尾空白刪掉、連續空白合併
+    clubCooldownMin: 60,                // 俱樂部改名間隔 60 分鐘（第一次、還原預設不算）
+    clubDefault: '{owner} 的俱樂部',     // 預設店名，例如「老闆 3721 的俱樂部」
+    ownerDefaultPrefix: '老闆 ',        // 老闆暱稱預設＝「老闆 」＋4 位數字（固定不變）
+    clubReserved: ['官方', '客服', '管理員', 'gm', '系統'],   // 店名不能含這些（不分大小寫；中文用包含比對，英文 gm 用整個單字比對）
+    clubHintAtTables: 2,                // 第 2 張桌開了以後，鉛筆閃 3 次＋提示
+    leetMap: { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' },
+  },
+  hints: {
+    renameClub:   '幫你的俱樂部取個名字吧！',
+    renamed:      '已改名為「{name}」',
+    badName:      '這個名字不能用，換一個吧。',
+    badChar:      '不能用表情符號或特殊符號',
+    emptyName:    '名字不能空白',
+    clubCooldown: '還要 {min} 分鐘才能再改',
+  },
+};
+
+// ===== P7 排行榜、遊戲 ID、好友、參觀（Stark 自訂，可以調；畫面照 docs/美術規範.md 第 13 節）=====
+CONFIG.social = {
+  pollSec: 5,                 // 每幾秒檢查一次：要不要拿遊戲 ID、要不要上傳公開資料（只檢查，不一定連線）
+  publicUploadSec: 300,       // 公開資料（店名、累計收入、外觀）最多每 5 分鐘上傳一次；改名、剛拿到 ID 時立刻傳
+  publicNameDelaySec: 3,      // 改名後幾秒上傳（連續改幾次只傳最後一次）
+  idRetrySec: 60,             // 拿遊戲 ID 失敗後，幾秒後再試
+  idClaimTries: 8,            // 抽到別人用過的號碼時，最多重抽幾次
+  rankTop: 50,                // 排行榜顯示前幾名
+  rankCacheMin: 10,           // 排行榜最多每 10 分鐘重新讀一次（按「再試一次」除外）
+  friendMax: 50,              // 好友上限
+  friendCacheMin: 10,         // 好友清單最多每 10 分鐘重新讀一次（加／移除好友後立刻重讀）
+  visitFrameMs: 250,          // 參觀畫面多久換一格（待機動作）
+};

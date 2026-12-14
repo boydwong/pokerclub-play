@@ -71,6 +71,7 @@ const UI = (() => {
     closeHint(false);
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     sheetOpenedAt = performance.now();
+    if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();   // P7 排行榜：打開時讀資料（10 分鐘內讀過就用舊的）
     $('#scrim').classList.remove('hidden');
     const sh = $('#sheet');
     sh.classList.remove('hidden', 'closing');
@@ -78,9 +79,13 @@ const UI = (() => {
     renderSheet(true);
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
     if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
-    setTab(kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : 'tables');
+    setTab(tabOf(kind));
     sh.classList.toggle('codex', kind === 'codex');
+    sh.classList.toggle('rankpage', kind === 'rank');
+    if (kind === 'rank') sh.scrollTop = 0;
   }
+  // 面板 → 底部哪一格亮起來
+  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
     if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
@@ -134,6 +139,7 @@ const UI = (() => {
       setText(q('age'), '開業 ' + Fmt.duration(st().clubAgeSec));
       setHTML(q('stats'), clubStatsHtml());
       setHTML(q('acct'), acctHtml());
+      if (typeof SocialUI !== 'undefined') SocialUI.updateClubHead(sh);   // P7 店名（textContent）、第一次取名提示
       // P4：名氣段位、客人圖鑑入口；錦標賽區寫哪一段開放；段位 5 才出現「開分店（即將開放）」
       const p4 = Game.p4On(), lv = st().fameTierLv;
       const p4html = p4ClubRows();
@@ -142,6 +148,9 @@ const UI = (() => {
       setHTML(q('casRows'), casinoClubRows());
       setText(q('lockT'), '之後的版本推出');
       setHTML(q('branch'), p4 && lv >= 5 ? '<div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div><div class="up-mid"><div class="nm">開分店</div><div class="ef">在別的城市開第二間俱樂部</div></div><span class="lock-cond">即將開放</span></div>' : '');
+    } else if (sheetKind === 'rank') {
+      // P7 排行榜（內容在 js/socialui.js，資料變了才重畫）
+      if (typeof SocialUI !== 'undefined') SocialUI.render(sh, force);
     } else if (sheetKind === 'fame' || sheetKind === 'codex') {
       // P4：名氣段位面板、客人圖鑑（內容在 js/p4ui.js）
       const html = P4UI.sheetHtml(sheetKind);
@@ -282,6 +291,7 @@ const UI = (() => {
     const act = b.dataset.act;
     if (act === 'close') { closeSheet(); return; }
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
+    if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
@@ -334,9 +344,10 @@ const UI = (() => {
       <div class="grab"></div>
       <div class="sheet-head">
         <div class="hic"><canvas class="pxicon" data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-        <div><h2>俱樂部</h2><div class="sub" data-k="age"></div></div>
+        <div class="cn-wrap">${typeof SocialUI !== 'undefined' ? SocialUI.clubHeadHtml() : '<h2>俱樂部</h2>'}<div class="sub" data-k="age"></div></div>
         <button class="x px" data-act="close" aria-label="關閉">×</button>
       </div>
+      <div class="cn-hint" data-k="cnHint"></div>
       <div class="brk num px" data-k="stats"></div>
       <div class="ups" data-k="p4rows"></div>
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
@@ -427,6 +438,7 @@ const UI = (() => {
     btns.push(`<button class="btn btn-ghost px danger" data-act="delete"${a.uid ? '' : ' disabled'}>刪除帳號</button>`);
     return `<div class="acct-h">帳號${a.mode === 'mock' ? '<span class="mock">模擬後端</span>' : ''}</div>
       <div class="acct-s">${state}</div>${sync ? `<div class="acct-sync">${sync}</div>` : ''}
+      ${typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : ''}
       ${a.anon && a.uid ? '<div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
       <div class="acct-btns">${btns.join('')}</div>`;
   }
@@ -786,12 +798,14 @@ const UI = (() => {
     if (!sheetKind) { openSheet(kind, ti); return; }
     if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
+    if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
     const sh = $('#sheet');
     sh.classList.toggle('codex', kind === 'codex');
+    sh.classList.toggle('rankpage', kind === 'rank');
     renderSheet(true);
     sh.scrollTop = 0;
     if (kind === 'casino') Scene.focusCasino(ti, sh.getBoundingClientRect().height);
-    setTab(kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : 'tables');
+    setTab(tabOf(kind));
   }
 
   // 每幀更新

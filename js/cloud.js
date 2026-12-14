@@ -56,6 +56,10 @@ const Cloud = (() => {
       return u ? { uid, isAnonymous: !u.email, email: u.email || null } : null;
     };
     const newUid = () => 'mock_' + Math.random().toString(36).slice(2, 12);
+    // P7：模擬 Firestore 規則「只有本人能寫自己的資料」：動作的 uid 一定要是目前登入的人
+    const own = uid => { if (!uid || session.get() !== uid) throw err('permission-denied', '不是本人的資料'); };
+    const signedIn = () => { if (!session.get()) throw err('permission-denied', '還沒登入'); };
+    const soc = db => { db.ids = db.ids || {}; db.myid = db.myid || {}; db.pub = db.pub || {}; db.friends = db.friends || {}; return db; };
     // 模擬「Google 登入視窗」：讓玩家輸入一個信箱代表 Google 帳號
     function askEmail() {
       const e = window.prompt('（模擬後端）假裝這是 Google 登入視窗，請輸入一個信箱：', 'player@gmail.com');
@@ -142,9 +146,80 @@ const Cloud = (() => {
       async signOut() { session.set(null); },
       setOffline(v) { try { v ? sessionStorage.setItem(OFF_KEY, '1') : sessionStorage.removeItem(OFF_KEY); } catch (e) { /* 忽略 */ } },
       get offline() { return isOff(); },
+
+      // ---- P7 遊戲 ID、公開資料、排行榜、好友（照 firestore.rules 的規則模擬：只能動自己的資料）----
+      async getMyId(uid) { return op(db => { own(uid); return soc(db).myid[uid] || null; }); },
+      // 抽號碼佔用 ids/{id}：號碼被用過就重抽；一個帳號只能有一個 ID；訪客（沒綁 Google）不能拿
+      async claimId(uid, gen, tries) {
+        return op(db => {
+          own(uid); soc(db);
+          if (!db.users[uid] || !db.users[uid].email) throw err('permission-denied', '訪客不能拿遊戲 ID');
+          if (db.myid[uid]) return db.myid[uid];
+          for (let k = 0; k < tries; k++) {
+            const id = gen();
+            if (!ID_RE.test(id) || db.ids[id]) continue;
+            db.ids[id] = { uid, at: Date.now() };
+            db.myid[uid] = id;
+            return id;
+          }
+          throw err('id-busy', '一直抽到別人的號碼');
+        });
+      },
+      async putPublic(uid, doc) {
+        return op(db => {
+          own(uid); soc(db);
+          if (!publicOk(doc) || !db.ids[doc.id] || db.ids[doc.id].uid !== uid) throw err('permission-denied', '公開資料格式不對');
+          db.pub[uid] = Object.assign({}, doc, { updatedAt: Date.now() });
+        });
+      },
+      async getPublic(uid) { return op(db => { signedIn(); const d = soc(db).pub[uid]; return d ? Object.assign({ uid }, d) : null; }); },
+      async getPublics(uids) { return op(db => { signedIn(); soc(db); return uids.map(u => db.pub[u] ? Object.assign({ uid: u }, db.pub[u]) : null); }); },
+      async lookupId(id) { return op(db => { signedIn(); const r = soc(db).ids[id]; return r ? r.uid : null; }); },
+      async top(n) {
+        return op(db => { signedIn(); soc(db); return Object.keys(db.pub).map(u => Object.assign({ uid: u }, db.pub[u])).sort((a, b) => b.life - a.life).slice(0, n); });
+      },
+      async rankOf(life) { return op(db => { signedIn(); soc(db); return Object.keys(db.pub).filter(u => db.pub[u].life > life).length + 1; }); },
+      async listFriends(uid) { return op(db => { own(uid); const f = soc(db).friends[uid] || {}; return Object.keys(f).map(k => ({ uid: k, id: f[k].id, at: f[k].at })); }); },
+      async addFriend(uid, fid, id) {
+        return op(db => {
+          own(uid); soc(db);
+          if (!fid || fid === uid || !ID_RE.test(id) || !db.ids[id] || db.ids[id].uid !== fid) throw err('permission-denied', '不能加自己、ID 要和對方帳號對得上');
+          (db.friends[uid] = db.friends[uid] || {})[fid] = { id, at: Date.now() };
+        });
+      },
+      async removeFriend(uid, fid) { return op(db => { own(uid); soc(db); if (db.friends[uid]) delete db.friends[uid][fid]; }); },
+      // 對方有沒有也加我（規則：users/{對方}/friends/{我} 這一份我可以讀）
+      async friendsBack(uid, fids) { return op(db => { own(uid); soc(db); return fids.map(f => !!(db.friends[f] && db.friends[f][uid])); }); },
+      async deleteSocial(uid) {
+        return op(db => {
+          own(uid); soc(db);
+          const id = db.myid[uid];
+          if (id && db.ids[id] && db.ids[id].uid === uid) delete db.ids[id];
+          delete db.myid[uid]; delete db.pub[uid]; delete db.friends[uid];
+        });
+      },
       // 除錯用：直接把一份存檔放到雲端（測衝突）
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
     };
+  }
+
+  // ---- P7 公開資料格式（和 firestore.rules 的 validPublic 一樣；模擬後端拿來擋，真後端由規則擋）----
+  const ID_RE = /^[1-9][0-9]{7}$/;
+  const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c[0-3]$/;
+  const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
+  const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
+  const utf8Len = s => new TextEncoder().encode(s).length;
+  const okStr = (s, maxBytes) => typeof s === 'string' && s.length >= 1 && utf8Len(s) <= maxBytes && !/[<>"\\\n\r]/.test(s);
+  const isInt = v => typeof v === 'number' && Number.isInteger(v);
+  function publicOk(d) {
+    if (!d || typeof d !== 'object') return false;
+    const ks = Object.keys(d);
+    if (ks.length !== PUB_KEYS.length || !PUB_KEYS.every(k => ks.includes(k))) return false;
+    return typeof d.id === 'string' && ID_RE.test(d.id) && okStr(d.name, 80) && okStr(d.ownerName, 48)
+      && typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0
+      && typeof d.look === 'string' && LOOK_RE.test(d.look) && (d.av === null || (typeof d.av === 'string' && AV_RE.test(d.av)))
+      && isInt(d.codexMask) && d.codexMask >= 0 && d.codexMask <= 1048575 && isInt(d.tierLv) && d.tierLv >= 1 && d.tierLv <= 10
+      && isInt(d.tables) && d.tables >= 1 && d.tables <= 8 && isInt(d.days) && d.days >= 0 && d.days <= 100000 && d.v === 1;
   }
 
   // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡
@@ -253,6 +328,72 @@ const Cloud = (() => {
       },
       async deleteUser() { await withTimeout(auth.currentUser.delete()); },
       async signOut() { await auth.signOut(); },
+      // ---- P7 遊戲 ID、公開資料、排行榜、好友 ----
+      async getMyId(uid) {
+        const s = await withTimeout(db.collection('myid').doc(uid).get({ source: 'server' }));
+        return s.exists ? s.get('id') : null;
+      },
+      // 用交易佔號碼：ids/{id} 已經有人 → 換一個號碼重試；myid/{uid} 已經有 → 直接用（一個帳號一個 ID）
+      async claimId(uid, gen, tries) {
+        await withTimeout(auth.currentUser.getIdToken(true));   // 剛綁定 Google：換新的登入憑證，規則才看得到 Google 身分
+        for (let k = 0; k < tries; k++) {
+          const id = gen();
+          const got = await withTimeout(db.runTransaction(async tx => {
+            const mineRef = db.collection('myid').doc(uid);
+            const mine = await tx.get(mineRef);
+            if (mine.exists) return mine.get('id');
+            const ref = db.collection('ids').doc(id);
+            if ((await tx.get(ref)).exists) return null;
+            tx.set(ref, { uid, at: FV.serverTimestamp() });
+            tx.set(mineRef, { id });
+            return id;
+          }));
+          if (got) return got;
+        }
+        throw err('id-busy', '一直抽到別人的號碼');
+      },
+      async putPublic(uid, doc) { await withTimeout(db.collection('public').doc(uid).set(Object.assign({}, doc, { updatedAt: FV.serverTimestamp() }))); },
+      async getPublic(uid) {
+        const s = await withTimeout(db.collection('public').doc(uid).get());
+        return s.exists ? Object.assign({ uid }, s.data()) : null;
+      },
+      async getPublics(uids) {
+        return Promise.all(uids.map(u => withTimeout(db.collection('public').doc(u).get()).then(s => s.exists ? Object.assign({ uid: u }, s.data()) : null).catch(() => null)));
+      },
+      async lookupId(id) {
+        const s = await withTimeout(db.collection('ids').doc(id).get());
+        return s.exists ? s.get('uid') : null;
+      },
+      async top(n) {
+        const q = await withTimeout(db.collection('public').orderBy('life', 'desc').limit(n).get());
+        return q.docs.map(d => Object.assign({ uid: d.id }, d.data()));
+      },
+      // 我的名次＝比我多的人數＋1；SDK 不支援計數查詢時回傳 null（畫面顯示「榜外」）
+      async rankOf(life) {
+        const q = db.collection('public').where('life', '>', life);
+        if (typeof q.count !== 'function') return null;
+        const s = await withTimeout(q.count().get());
+        return s.data().count + 1;
+      },
+      async listFriends(uid) {
+        const q = await withTimeout(db.collection('users').doc(uid).collection('friends').get());
+        return q.docs.map(d => ({ uid: d.id, id: d.get('id'), at: d.get('at') ? d.get('at').toMillis() : 0 }));
+      },
+      async addFriend(uid, fid, id) { await withTimeout(db.collection('users').doc(uid).collection('friends').doc(fid).set({ id, at: FV.serverTimestamp() })); },
+      async removeFriend(uid, fid) { await withTimeout(db.collection('users').doc(uid).collection('friends').doc(fid).delete()); },
+      async friendsBack(uid, fids) {
+        return Promise.all(fids.map(f => withTimeout(db.collection('users').doc(f).collection('friends').doc(uid).get()).then(s => s.exists).catch(() => false)));
+      },
+      async deleteSocial(uid) {
+        const mine = await withTimeout(db.collection('myid').doc(uid).get());
+        if (mine.exists) {
+          await withTimeout(db.collection('ids').doc(mine.get('id')).delete()).catch(() => {});
+          await withTimeout(db.collection('myid').doc(uid).delete());
+        }
+        await withTimeout(db.collection('public').doc(uid).delete());
+        const fr = await withTimeout(db.collection('users').doc(uid).collection('friends').get());
+        await Promise.all(fr.docs.map(d => withTimeout(d.ref.delete())));
+      },
       setOffline(v) { off = v; v ? db.disableNetwork() : db.enableNetwork(); },
       get offline() { return off || navigator.onLine === false; },
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
@@ -300,13 +441,34 @@ const Cloud = (() => {
   const serverEstimate = () => srvAt == null ? null : srvAt + (performance.now() - perfAt);
   const needsReauth = () => be.needsReauth(user, serverEstimate() != null ? serverEstimate() : Date.now());
   const reauth = () => be.reauth(user);         // 直接回傳（前面沒有 await），彈窗才會在點擊當下開
-  const deleteData = () => be.deleteData(user);
+  // 刪雲端資料：先刪 P7 社交資料（遊戲 ID、公開資料、好友清單），再刪存檔
+  async function deleteData() {
+    if (be.deleteSocial) await be.deleteSocial(user.uid);
+    await be.deleteData(user);
+  }
+  // ---- P7 ----
+  const needUid = () => { if (!user) throw err('no-user', '還沒登入'); return user.uid; };
+  const social = {
+    getMyId: () => be.getMyId(needUid()),
+    claimId: (gen, tries) => be.claimId(needUid(), gen, tries),
+    putPublic: doc => be.putPublic(needUid(), doc),
+    getPublic: uid => be.getPublic(uid),
+    getPublics: uids => uids.length ? be.getPublics(uids) : Promise.resolve([]),
+    lookupId: id => be.lookupId(id),
+    top: n => be.top(n),
+    rankOf: life => be.rankOf(life),
+    listFriends: () => be.listFriends(needUid()),
+    addFriend: (fid, id) => be.addFriend(needUid(), fid, id),
+    removeFriend: fid => be.removeFriend(needUid(), fid),
+    friendsBack: fids => fids.length ? be.friendsBack(needUid(), fids) : Promise.resolve([]),
+  };
   async function deleteUser() { await be.deleteUser(user); user = null; }
   async function signOut() { await be.signOut(); user = null; }
 
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
-    needsReauth, reauth, deleteData, deleteUser,
+    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE,
+    get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),
     debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),
     get user() { return user; },

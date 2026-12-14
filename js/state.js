@@ -111,6 +111,12 @@ const Game = (() => {
       lastM: 0,               // 上次算出的 M（每分鐘收入），剛開機時先用它
       // ---- P6 娛樂桌（21 點、百家樂；內容見 js/casino.js 的 newCasino）----
       casino: typeof Casino !== 'undefined' ? Casino.newCasino() : null,
+      // ---- P7 俱樂部名稱、遊戲 ID（js/social.js）----
+      ownerTag: String(Math.floor(Math.random() * 10000)).padStart(4, '0'),   // 老闆暱稱「老闆 3721」的 4 位數字（開新局時抽一次，之後固定）
+      clubName: null,         // 自己取的店名；null＝用預設「老闆 3721 的俱樂部」
+      clubNameChangedAt: null,// 上次改名的時間（毫秒；冷卻用）
+      gameId: null,           // 8 位數字遊戲 ID（綁定 Google 後才有）
+      gameIdUid: null,        // 這個 ID 屬於哪個帳號（換帳號時不會拿錯）
     };
   }
 
@@ -436,6 +442,7 @@ const Game = (() => {
     });
     sanitizeP4(d, s);
     if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
+    if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
     // 客人 id 不能跟已有的重複
     const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);

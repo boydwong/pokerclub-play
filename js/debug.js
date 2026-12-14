@@ -8,6 +8,7 @@ const Debug = (() => {
     // 主控台也能用：window.PC.Game.S 看存檔狀態
     window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock, CONFIG_P4, P4, P4UI };
     // P6 娛樂桌（測試頁沒載入時略過）
+    if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
     if (typeof Casino !== 'undefined') Object.assign(window.PC, { CONFIG_CASINO, Casino, CasinoUI: typeof CasinoUI !== 'undefined' ? CasinoUI : null, CasinoPx: typeof CasinoPx !== 'undefined' ? CasinoPx : null });
     if (!on) return;
     const btn = document.createElement('button');

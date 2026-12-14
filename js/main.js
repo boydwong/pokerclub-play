@@ -110,6 +110,7 @@
     booted = true;
     Game.save();
     Sync.start(loadedRev);           // 登入（訪客）→ 伺服器時間 → 比對雲端 → 結算離線收益；失敗會自己重試，不擋畫面
+    if (typeof Social !== 'undefined') Social.start();   // P7：綁定 Google 的玩家拿遊戲 ID、定時上傳公開資料（排行榜、參觀用）
     last = performance.now();
     setInterval(frame, 33); // 約每秒 30 次；用計時器而不是 requestAnimationFrame，背景／無頭瀏覽器測試也會照常跑
   }

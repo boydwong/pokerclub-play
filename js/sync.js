@@ -262,6 +262,7 @@ const Sync = (() => {
       } else {
         UI.toast('綁定完成！換手機也能接著玩');
         await uploadNow();
+        if (typeof Social !== 'undefined') Social.kick();   // P7：馬上拿遊戲 ID
       }
     } catch (e) { UI.toast('綁定失敗：' + errText(e)); }
     finally { busy = false; UI.refreshSheet(); }
