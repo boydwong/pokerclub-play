@@ -354,7 +354,24 @@ const Social = (() => {
     setTimeout(poll, 1500);
   }
 
+  // ---- P10 每日重置：一律用這個（裝置時間減 5 小時後的日期，企劃 50「共用」）----
+  const resetH = () => (typeof CONFIG_SOCIAL !== 'undefined' ? CONFIG_SOCIAL.dayResetHour : 5);
+  const pad2 = n => (n < 10 ? '0' : '') + n;
+  function dayKey(ms) {
+    const d = new Date((ms == null ? DeviceClock.now() : ms) - resetH() * 3600000);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  // 下一次換日（下一個 05:00）的時間（毫秒）
+  function nextResetMs(ms) {
+    const now = ms == null ? DeviceClock.now() : ms;
+    const d = new Date(now);
+    const r = new Date(d.getFullYear(), d.getMonth(), d.getDate(), resetH(), 0, 0, 0);
+    if (r.getTime() <= now) r.setDate(r.getDate() + 1);
+    return r.getTime();
+  }
+
   const api = {
+    dayKey, nextResetMs,
     start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore,
     bound, myId, ensureId, publicDoc, maybePublish, cleanPub, selfRow,
     loadRank, loadFriends, addFriendById, removeFriend, isFriend, fetchVisit, parseEx, parseDn,

@@ -25,7 +25,7 @@ const P4 = (() => {
     const w = list.map(ty => {
       let k = 1;
       if (slot && ty.slotMult) k = ty.slotMult[slot] != null ? ty.slotMult[slot] : (ty.slotMult._other != null ? ty.slotMult._other : 1);
-      if (ty.whale) k *= lucky;   // 招財和時段倍率相乘（Thor 退回 3：原本被時段蓋掉）
+      if (ty.whale) k *= lucky * (typeof Policy !== 'undefined' ? Policy.mult('whale') : 1);   // 招財和時段倍率相乘（Thor 退回 3：原本被時段蓋掉）；P10a 每日方針的大戶出現
       return ty.weight * k * gw(ty.id);
     });
     const sum = w.reduce((a, b) => a + b, 0);
@@ -104,6 +104,7 @@ const P4 = (() => {
     const ty = typeOf(id);
     if (!ty) return;
     const c = codexOf(id);
+    if (typeof Policy !== 'undefined') n = Math.round(n * Policy.mult('sightMult'));   // P10a 老主顧日：圖鑑見過次數 ×2
     c.seen += n;
     if (ti != null && ti >= 0) c.tc[ti] = (c.tc[ti] || 0) + 1;
     if (!c.got && c.seen >= needOf(ty)) collect(id, g);
@@ -121,7 +122,7 @@ const P4 = (() => {
   Bus.on('guestArrive', e => {
     if (!on() || !e.guest || !e.guest.typeId) return;
     const s = st();
-    seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);
+    if (!e.guest.by) seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);   // P10b 好友介紹來的：門口已經加過 +2
     // 直播主小葵走進門：熱度 +2（熱度條出現後才有）
     const ty = typeOf(e.guest.typeId);
     if (!e.quiet && ty && ty.mods.heatOnArrive && Game.heatVisible()) Game.addHeat(ty.mods.heatOnArrive, 'streamer');
@@ -144,6 +145,7 @@ const P4 = (() => {
       // P9：好運荷官 ×1.2／×1.4／×1.6；Ace 和老 K 同桌（宿敵對決）×2（乘在最後）
       if (typeof Dealers !== 'undefined') chance *= Dealers.bigPotMultAt(s.tables.indexOf(t));
       if (typeof Chars !== 'undefined') chance *= Chars.bigPotMultAt(seated);
+      if (typeof Policy !== 'undefined') chance *= Policy.mult('bigPot');   // P10a 精彩牌局日
       if (Math.random() < chance) kind = 'big';
     }
     if (kind === 'big') s.bigPotCount++;
@@ -422,7 +424,7 @@ const P4 = (() => {
         let t = w.table != null ? s.tables[w.table] : null;
         if (t && !Sim.freeSeats(t).length) t = null;
         if (!t && w.table == null) t = s.tables.filter(x => Sim.freeSeats(x).length && (!typeOf(w.typeId).minTier || x.tierId >= typeOf(w.typeId).minTier)).sort((a, b) => b.tierId - a.tierId)[0] || null;
-        if (t) { s.waitlist.splice(i, 1); Sim.seatAt(t, w.typeId); }
+        if (t) { s.waitlist.splice(i, 1); Sim.seatAt(t, w.typeId, w.by ? { by: w.by } : undefined); }
       }
     }
     if (!eventsUnlocked()) return;
@@ -433,7 +435,7 @@ const P4 = (() => {
       if (e.pending.shown >= C().events.autoResolveSec && !cardOpen) { autoResolve(); Bus.emit('autoResolved', {}); }
       return;
     }
-    const modal = typeof UI !== 'undefined' && UI.modalOpen && UI.modalOpen();
+    const modal = (typeof UI !== 'undefined' && UI.modalOpen && UI.modalOpen()) || (typeof P10UI !== 'undefined' && P10UI.policyOpen);
     if (offlineDue && !modal) { offlineDue = false; if (drawCard(true)) return; }
     if (e.nextAt == null) { if (!e.firstDone) scheduleFirstCard(); else e.nextAt = s.onSec + randInterval(); return; }
     if (s.onSec >= e.nextAt && !modal) { if (!drawCard(false)) e.nextAt = s.onSec + randInterval(); }

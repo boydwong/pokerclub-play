@@ -13,6 +13,7 @@ const Sim = (() => {
   // ---- 產生一位客人（typeId：指定種類，P4 事件叫來的客人用）----
   function makeGuest(t, seat, typeId) {
     const st = S();
+    const polBuy = typeof Policy !== 'undefined' ? Policy.mult('buyIn') : 1;   // P10a 每日方針（畫面上的買入；收入在 rakeFor 算）
     const g = CONFIG.guest;
     const tier = Game.tierOf(t);
     let type = null;
@@ -22,19 +23,21 @@ const Sim = (() => {
     const mods = type ? type.mods : {};
     const buyBB = whale ? g.whale.buyInBB : g.buyInBB;
     const stayType = type ? (mods.stay || 1) : (whale ? g.whale.stayMult : 1);
-    return {
+    const o = {
       id: st.nextGuestId++,
       kind: whale ? 'whale' : 'normal',  // 散客／大戶
       typeId: type ? type.id : null,     // 圖鑑種類 id（P4）
       seed: Math.floor(Math.random() * 1e9), // 長相（同一位客人每次長一樣）
       seat,
-      buyIn: Math.round(tier.bb * rand(buyBB[0], buyBB[1]) * (mods.buyIn || 1)),
+      buyIn: Math.round(tier.bb * rand(buyBB[0], buyBB[1]) * (mods.buyIn || 1) * polBuy),
       stayLeft: rand(g.stayMinSec, g.stayMaxSec) * Game.stayBonus(t) * stayType,
       patienceLeft: g.patienceSec * Game.patienceBonus(t) * (mods.patience || 1),
       phase: 'walkIn',                   // walkIn 走過來 ／ seated 坐著 ／ giveup 冒「…」準備走
       isRegular: false,                  // 熟客（階段二）
       visits: 1,
     };
+    o.st0 = o.stayLeft;                  // P10a 小心願「想喝茶」：剩餘停留 > 30% 才冒
+    return o;
   }
 
   const seatedOf = t => t.guests.filter(g => g.phase === 'seated');
@@ -46,10 +49,12 @@ const Sim = (() => {
   };
 
   // 讓客人坐到 target 桌的空位（呼叫前要確定有空位）
-  function seatAt(target, typeId) {
+  // extra：P10b 好友介紹來的客人 { by: 好友店名 }（頭上冒藍色泡泡，圖鑑已在門口加過）
+  function seatAt(target, typeId, extra) {
     const seats = freeSeats(target);
     const seat = seats[Math.floor(Math.random() * seats.length)];
     const g = makeGuest(target, seat, typeId);
+    if (extra && extra.by) { g.by = String(extra.by).slice(0, 40); g.byAt = S().clubAgeSec; }
     target.guests.push(g);
     Bus.emit('guestArrive', { table: target, guest: g });
     return g;
@@ -144,7 +149,10 @@ const Sim = (() => {
       if (Math.random() < Game.arrivalPerMin(t) / 60 * dt) {
         // P9：先決定是哪種客人；阿桃姨、Vivi 會帶朋友一起來（js/chars.js）
         const ty = p4() ? P4.pickType(t) : null;
-        if (ty && ty.group && typeof Chars !== 'undefined' && Chars.on()) Chars.arriveGroup(t, ty);
+        // P10a 每日方針「貴賓之夜」：一般來客 ×0.85（大戶不受影響）
+        const nw = typeof Policy !== 'undefined' ? Policy.mult('nonWhale') : 1;
+        if (nw < 1 && !(ty && ty.whale) && Math.random() > nw) { /* 這位沒來 */ }
+        else if (ty && ty.group && typeof Chars !== 'undefined' && Chars.on()) Chars.arriveGroup(t, ty);
         else routeGuest(t, ty ? ty.id : undefined);
       }
 
@@ -213,6 +221,7 @@ const Sim = (() => {
 
     if (p4()) P4.tick(dt);
     if (typeof Dealers !== 'undefined') Dealers.tick();   // P9 人力市場：換一批、補空位
+    if (typeof Help !== 'undefined') Help.tick();         // P10b 好友互助：荷官借出／借來到期、介紹的客人進門
     if (typeof Chars !== 'undefined') Chars.tick();       // P9 黑桃夫人：遊戲 23:00 擲骰
     if (typeof Casino !== 'undefined') Casino.tick(dt);   // P6 娛樂桌
     if (typeof Food !== 'undefined') Food.tick(dt);       // P8 餐飲：客人點餐
@@ -271,17 +280,26 @@ const Sim = (() => {
     let food = 0;
     let remain = capSec;
     let age = st.clubAgeSec;
+    const pol = typeof Policy !== 'undefined';
+    const leftAt = DeviceClock.now() - awaySec * 1000;   // 離開的那一刻（裝置時間；方針換日用）
+    const help = typeof Help !== 'undefined' && Help.on();
+    const hLeft = help ? Help.now() - awaySec * 1000 : 0;   // P10b 借來／借出的荷官用伺服器時間算到期
+    if (help) Help.noteAway(hLeft, hLeft + capSec * 1000);
+    try {
     while (remain > 1e-6) {
+      if (pol) Policy.setClock(leftAt + (capSec - remain) * 1000);   // P10a：這一分鐘有效的方針（離開時選的，算到換日為止）
+      if (help) Help.setClock(hLeft + (capSec - remain) * 1000);     // P10b：客座荷官只算到他回去為止
       const w = Math.min(60, remain) / 60;     // 這一格佔幾分鐘（最後一格可能不滿）
       const dtSec = w * 60;
       Game.decayHeat(dtSec);                    // 更新人氣
       const slotM = Game.slotMult(age);
       const fameM = Game.fameMult(st.totalHands + hands);
+      const polD = pol ? Policy.offDemand(age, true) : 1;
       st.tables.forEach((t, i) => {
         const tier = Game.tierOf(t);
-        const n = fillLookup(demandD(t, st.heat, slotM, fameM), tier.minPlayers);
+        const n = fillLookup(demandD(t, st.heat, slotM * polD, fameM), tier.minPlayers);
         const hs = Game.baseHandSec(t);   // P9：看這桌的荷官（代班 12 秒）；不套用事件的發牌效果
-        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate, tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM;
+        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate * (pol ? Policy.potMult(1) : 1), tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM * (pol ? Policy.mult('rake') : 1);
         const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
         income += inc;
         per[i].income += inc;
@@ -298,16 +316,18 @@ const Sim = (() => {
         }
       });
       if (hasCasino) {
-        const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM, fameM);
+        const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM);
         casino.bj += ci.bj; casino.bac += ci.bac;
       }
       age += dtSec;
       remain -= dtSec;
     }
+    // 超過上限的時間：不算收入，但人氣照樣下降
+    if (pol) Policy.setClock(leftAt + capSec * 1000);
+    if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
+    } finally { if (pol) Policy.setClock(null); if (help) Help.setClock(null); }
     const casinoIncome = casino.bj + casino.bac;
     income += casinoIncome;
-    // 超過上限的時間：不算收入，但人氣照樣下降
-    if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
     st.clubAgeSec += awaySec;
     st.totalHands += hands;
     st.tables.forEach(t => { t.hands = Math.round(t.hands); t.noRake = 0; if (t.pausedUntil < st.clubAgeSec) t.pausedUntil = 0; });

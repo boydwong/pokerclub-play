@@ -999,3 +999,181 @@ CONFIG_P5.proto9 = {
   // 場務經理的建議選項：#19 選 B、#20 選 A、#21 選 B
   Object.assign(CONFIG_P5.staff.manager.autoPick, { 19: CONFIG_CASINO.eventCard.managerPick }, CONFIG_CHARS.managerAutoPick);
 })();
+
+// 撲克俱樂部｜互動玩法：小心願、每日方針、化身、好友互助、好友來店（企劃 Strange，2026-12-14，對應 docs/企劃/6_互動玩法.md 第 43～52 節）
+const CONFIG_SOCIAL = {
+  enabled: true,
+  dayResetHour: 5,                      // 每天 05:00（裝置時間）換日
+
+  // ===== 44 客人小心願 =====
+  wishes: {
+    unlockTables: 2,                    // 擁有 2 張桌後出現
+    firstDelaySec: 20,
+    intervalMinSec: 75, intervalMaxSec: 150,
+    maxOnScreen: 2,
+    expireSec: 30,                      // 沒點就消失，無懲罰
+    retrySec: 15,                       // 沒人符合條件時多久再試
+    excludeWhale: true, excludeLegend: true, excludeFriend: true,
+    oncePerGuestVisit: true,
+    types: [
+      { id:'drink',  weight:30, cost:{ m:0.3 }, stayMult:1.3, tipM:0.5,
+        p5Bar:{ cost:null, barSale:true, tipM:0.3 } },               // 吧台蓋好後：免費、算一杯吧台收入
+      { id:'wait',   weight:20, cost:{ m:0.2 }, refillPatience:true, tipM:0.3, minWaitRatio:0.5 },
+      { id:'lively', weight:20, maxSeated:3, tipOpenM:0.6, heatOnOpen:1, tipBetterM:0.3 },
+      { id:'raise',  weight:15, buyInMult:1.5, tipM:0.3 },
+      { id:'buddy',  weight:15, stayMult:1.2, tipM:0.3 },
+      { id:'snack',  weight:0, p5KitchenWeight:20, stayMult:1.2, tipM:0.2, kitchenSale:true },
+    ],
+    sightOnDone: 1,                     // 完成時圖鑑見過次數 +1
+  },
+
+  // ===== 45 每日經營方針 =====
+  policy: {
+    unlockFameLv: 2,
+    offerCount: 3,
+    matchBoost: 1.5,                    // 對上今日狀況：好處 ×1.5（例 +20% → +30%）
+    noRepeatYesterday: true,
+    buffClamp: [0.5, 2],                // 同種效果相乘後夾在這範圍
+    conditions: [
+      { id:'rain',    text:'外面下大雨，進來的人都不想走',     tags:['stay'] },
+      { id:'payday',  text:'今天發薪日，大家口袋很滿',         tags:['buyin','whale'] },
+      { id:'match',   text:'晚上有球賽轉播，人潮很多',         tags:['crowd'] },
+      { id:'holiday', text:'連假第一天，白天人特別多',         tags:['day'] },
+      { id:'night',   text:'附近夜市開張，宵夜人潮到很晚',     tags:['night'] },
+      { id:'sale',    text:'月底廠商出清，裝潢材料打折',       tags:['build'] },
+      { id:'meetup',  text:'牌友群組在揪團，想看精彩牌局',     tags:['bigpot','codex'] },
+      { id:'quiet',   text:'今天風平浪靜，適合打廣告',         tags:['heat'] },
+    ],
+    // good / bad：kind 對應 buff 種類；slots 指定時段
+    cards: [
+      { id:'crowd',    name:'熱鬧之夜',   tag:'crowd',  good:{ kind:'arrival', mult:1.20 },        bad:{ kind:'whale', mult:0.7 } },
+      { id:'vip',      name:'貴賓之夜',   tag:'whale',  good:{ kind:'whale', mult:2 },             bad:{ kind:'arrival', mult:0.85, nonWhale:true }, req:{ fameLv:3 } },
+      { id:'build',    name:'省錢日',     tag:'build',  good:{ kind:'upgradeCost', mult:0.85 },    bad:{ kind:'heatDecay', mult:1.3 } },
+      { id:'lesson',   name:'牌技講座',   tag:'stay',   good:{ kind:'stay', mult:1.20 },           bad:{ kind:'buyIn', mult:0.85 } },
+      { id:'highroll', name:'高額夜',     tag:'buyin',  good:{ kind:'buyIn', mult:1.25 },          bad:{ kind:'patience', mult:0.8 } },
+      { id:'patience', name:'舒適等候區', tag:'stay',   good:{ kind:'patience', mult:1.5 },        bad:{ kind:'stay', mult:0.92 } },
+      { id:'bigpot',   name:'精彩牌局日', tag:'bigpot', good:{ kind:'bigPot', mult:1.5 },          bad:{ kind:'rake', mult:0.95 }, req:{ fameLv:2 } },
+      { id:'regulars', name:'老主顧日',   tag:'codex',  good:{ kind:'sightMult', mult:2 },         bad:{ kind:'arrival', mult:0.9 }, req:{ codex:3 } },
+      { id:'owl',      name:'夜貓營業',   tag:'night',  good:{ kind:'slotArrival', mult:1.35, slots:['晚間','深夜','凌晨'] },
+                                                        bad:{ kind:'slotArrival', mult:0.8, slots:['早上','午後'] }, req:{ timeSlots:true } },
+      { id:'early',    name:'早鳥優惠',   tag:'day',    good:{ kind:'slotArrival', mult:1.35, slots:['早上','午後'] },
+                                                        bad:{ kind:'slotArrival', mult:0.85, slots:['晚間','深夜'] }, req:{ timeSlots:true } },
+      { id:'promo',    name:'宣傳日',     tag:'heat',   good:{ t:'heat', v:15, once:true },        bad:{ kind:'rake', mult:0.94 }, req:{ heatBar:true } },
+      { id:'casino',   name:'娛樂桌之夜', tag:'crowd',  good:{ kind:'casinoIncome', mult:1.4 },    bad:{ kind:'arrival', mult:0.95, pokerOnly:true }, req:{ casino:true } },
+    ],
+  },
+
+  // ===== 46 玩家化身 =====
+  avatar: {
+    version: 1,
+    hintAtTables: 3,                    // 第 3 張桌：頭像閃 3 次＋提示
+    parts: {                            // 數量；free＝一開始就有的前幾個（索引 0～free-1）
+      body:      { n:2,  free:2 },
+      skin:      { n:5,  free:5 },
+      face:      { n:8,  free:4 },
+      hair:      { n:14, free:8 },
+      hairColor: { n:8,  free:5 },
+      top:       { n:12, free:5 },
+      topColor:  { n:10, free:6 },
+      acc:       { n:10, free:4 },      // acc 0 ＝ 無
+    },
+    // 解鎖：when 條件 → 解鎖部件（'部位:索引'），索引對應 Wanda 部件表順序
+    unlocks: [
+      { when:{ fameLv:2 },        give:['hair:13','face:6'] },
+      { when:{ fameLv:3 },        give:['top:7','acc:4'] },
+      { when:{ fameLv:4 },        give:['top:8','acc:5','topColor:6'] },
+      { when:{ fameLv:5 },        give:['top:11','topColor:9'] },
+      { when:{ codex:6 },         give:['hair:8','hairColor:5'] },
+      { when:{ codex:12 },        give:['face:7','acc:8'] },
+      { when:{ codex:20 },        give:['acc:9'] },
+      { when:{ bigPot:1 },        give:['acc:6'] },
+      { when:{ royal:1 },         give:['top:10'] },
+      { when:{ wishesDone:30 },   give:['hair:9','face:4'] },
+      { when:{ policyDays:7 },    give:['hair:11','topColor:7'] },
+      { when:{ dealers:4 },       give:['top:9','top:6'] },
+      { when:{ bound:true },      give:['hairColor:6','acc:7'] },
+      { when:{ mutualFriends:1 }, give:['top:5','topColor:8'] },
+      { when:{ helpsSent:10 },    give:['hair:12','hairColor:7'] },
+      { when:{ friendVisits:5 },  give:['hair:10','face:5'] },
+    ],
+    avPattern: '^v1(-[0-9]{1,2}){8}$',  // 公開快照 av 字串格式
+    nickMaxUnits: 12,                   // 老闆暱稱：同荷官名字規則（6 個中文字）
+  },
+
+  // ===== 47 好友互助 =====
+  help: {
+    unlockFameLv: 2,
+    mutualOnly: true,                   // 互加才能互助
+    intro: { sendPerDay:3, perFriendPerDay:1, recvPerDay:5, feeM:2, sightGain:2, queuePatienceMult:2, expireDays:3,
+             noLegend:true, recvTierMustAllow:true },
+    lend:  { needP5:true, benchOnly:true, maxOut:1, perDay:1, recvMax:1, hours:4, feeM:3, expHours:4 },
+    like:  { perFriendPerDay:1, heat:2, recvHeatCapPerDay:10 },
+    arriveDelaySec:[5, 20],             // 介紹的客人在收件卡關掉後幾秒內陸續進門
+  },
+
+  // ===== 48 好友來店打牌 =====
+  friendVisit: {
+    unlockTables: 2,
+    mutualOnly: true,
+    rollEverySec: 600,                  // 畫面開著每 10 分鐘擲一次
+    chance: 0.25,
+    firstGuaranteed: true,
+    partySize: [ [1,0.70], [2,0.25], [3,0.05] ],
+    weightVisitedToday: 0.3,
+    weightRecentHelper: 2,              // 最近 7 天有互助過我
+    recentHelperDays: 7,
+    maxPerDay: 6,
+    stayGameMin: [90, 150],             // 遊戲分鐘（＝現實 1.5～2.5 分）
+    heatOnArrive: 1,
+    asCommonGuest: true,                // 買入 ×1、無底池加成
+    noSeatThenSkip: true,               // 沒有足夠空位就取消，不排隊
+    cacheMin: 30,                       // 好友公開資料最多 30 分鐘重讀一次
+    noFriendNameFmt: '玩家 {last4}',
+  },
+
+  hints: {
+    wishThanks:    '♥ 謝謝老闆！',
+    wishOpen:      '開桌了！',
+    wishNoSeat:    '沒有位子了',
+    policyTitle:   '今日經營方針',
+    policyFirst:   '從今天起，每天可以定一個經營方針',
+    policyLater:   '等等再選',
+    policyTag:     '今日推薦',
+    policyUntil:   '到明早 5:00',
+    avatarHint:    '幫老闆捏個樣子吧！',
+    avatarUnlock:  '解鎖新造型：{part}',
+    helpInbox:     '好友來幫忙了！',
+    introArrive:   '聽說是 {friend} 介紹我來的',
+    lendTag:       '{name}（{club}）',
+    lendAway:      '外借中（還剩 {time}）',
+    helpTomorrow:  '明天再來',
+    friendArrive:  '{name} 來捧場了！',
+    friendArriveN: '{name} 和 {n} 位朋友來捧場了！',
+    friendLeave:   '下次換你來我店裡！',
+    noBind:        '綁定後加好友，好友偶爾會來你店裡打牌',
+    noFriend:      '輸入朋友的遊戲 ID 加好友，互加後他會來你店裡捧場',
+  },
+};
+
+// ---- P10a 實作用的補充數字（Stark 自訂，可以調；見 docs/DECISIONS.md「P10a」）----
+CONFIG_SOCIAL.proto = {
+  buyInPotShare: 0.5,       // 「買入」倍率有多少反映到底池（抽水）：買入 ×1.25 → 底池 ×1.125（底池上限照舊）
+  wishBubbleHitPad: 6,      // 心願泡泡點擊範圍：圖示四周再多幾個邏輯像素（放大 2 倍後約 58×54px）
+  wishFadeSec: 1.5,         // 泡泡最後幾秒淡出
+  wishThanksSec: 1.6,       // 「♥ 謝謝老闆！」飄多久
+  policyCheckSec: 2,        // 多久檢查一次換日（05:00）
+  policyMaxMoveWaitSec: 30, // 換桌的客人最多等這手打完幾秒（超過就直接走過去）
+};
+
+// ---- P10b 好友互助：實作用的補充數字（Stark 自訂，可以調；見 docs/DECISIONS.md「P10b」）----
+CONFIG_SOCIAL.helpProto = {
+  inboxPollSec: 300,        // 收件匣：打開遊戲讀一次，之後每 5 分鐘讀一次
+  inboxFirstSec: 3,         // 登入、雲端比對完後幾秒讀第一次
+  inboxMax: 60,             // 一次最多讀幾封
+  twOffsetHours: 8,         // 換日用「台灣時間」（UTC+8）再減 dayResetHour，和 firestore.rules 一致（不看裝置時區）
+  lendSlackMin: 10,         // 借荷官的結束時間最多可以比「現在＋4 小時」晚幾分鐘（裝置和伺服器時間差）
+  xpDiscountPerHour: 0.05,  // 帶桌經驗：每 1 小時＝下次升級便宜 5%（借出 4 小時＝便宜 20%）
+  xpDiscountMax: 0.5,       // 最多便宜一半；升級一次就用掉
+  introSaySec: 6,           // 介紹來的客人坐下後，藍色泡泡顯示幾秒
+  doneKeep: 80,             // 記住最近處理過的收件匣文件（刪除失敗時不會重複領）
+};

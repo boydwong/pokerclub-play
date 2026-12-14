@@ -37,8 +37,16 @@ const Game = (() => {
   // t：只算全店的效果＋這張桌的效果；不給 t：只算全店的
   function modMult(key, t) {
     const ti = t ? S.tables.indexOf(t) : -2;
-    return activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
+    const m = activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
+    // P10a 每日方針：和事件卡效果相乘，同一種效果夾在 ×0.5～×2（沒選方針時照舊，不夾）
+    const pm = typeof Policy !== 'undefined' ? Policy.modFor(key, t) : 1;
+    if (pm === 1) return m;
+    const [lo, hi] = CONFIG_SOCIAL.policy.buffClamp;
+    return Math.max(lo, Math.min(hi, m * pm));
   }
+  // P10a 每日方針的單一倍率（沒有方針＝1）
+  const polMult = (kind, ctx) => typeof Policy !== 'undefined' ? Policy.mult(kind, ctx) : 1;
+  const costMult = () => polMult('upgradeCost');   // 省錢日：所有升級、買桌
 
   // ---- 新存檔 ----
   function newTable(idx) {
@@ -120,6 +128,11 @@ const Game = (() => {
       ...(typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.fresh() : {}),
       treatAt: null,          // 王總上次請客（俱樂部秒數）
       legend: { lastDay: null, rollDay: null },   // 黑桃夫人：上次出現的現實日期、上次擲骰的遊戲日
+      // ---- P10a 客人小心願（只存統計）、每日經營方針（js/wishes.js、js/policy.js）----
+      wishes: { done: 0, firstShown: false },
+      policy: typeof Policy !== 'undefined' ? Policy.fresh() : null,
+      // ---- P10b 好友互助（js/help.js）----
+      social: typeof Help !== 'undefined' ? Help.fresh() : null,
     };
   }
 
@@ -153,7 +166,10 @@ const Game = (() => {
   function rakeFor(t, n, whales, potAdd) {
     const tier = tierOf(t), c = CONFIG.table;
     const add = potAdd != null ? potAdd : CONFIG.guest.whale.potBonus * (whales || 0);
-    const pot = tier.bb * c.potPerPlayerBB * n * Math.max(0, 1 + add);
+    // P10a：買入（每日方針、小心願「玩大一點」）讓底池變大一點
+    const gs = t.guests ? t.guests.filter(g => g.phase === 'seated') : [];
+    const gm = gs.length ? gs.reduce((a, g) => a + (g.bim || 1), 0) / gs.length : 1;
+    const pot = tier.bb * c.potPerPlayerBB * n * Math.max(0, 1 + add) * (typeof Policy !== 'undefined' ? Policy.potMult(gm) : 1);
     const base = Math.min(pot * c.rakeRate, tier.bb * c.rakeCapBB);
     return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult() * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1);   // P9：鯊魚 Ace 在桌 ×1.15
   }
@@ -203,7 +219,7 @@ const Game = (() => {
     const h = CONFIG.heat;
     if (!heatDecays() || S.heat === h.floor) return;
     if (S.heat < h.floor && !(p4On() && CONFIG_P4.events.belowFloorRecover)) return;
-    S.heat = h.floor + (S.heat - h.floor) * Math.pow(0.5, dtSec / 60 / h.halfLifeMin);
+    S.heat = h.floor + (S.heat - h.floor) * Math.pow(0.5, dtSec / 60 / h.halfLifeMin * polMult('heatDecay'));   // P10a 省錢日：熱度下降速度 ×1.3
   }
   // 預留給活動系統：增加人氣
   function addHeat(amount, source) {
@@ -216,7 +232,7 @@ const Game = (() => {
   // ---- 費用 ----
   function tableLevelCost(t, fromLv) {
     const u = CONFIG.upgrades.tableLevel;
-    return tierOf(t).levelBase * u.costMult * Math.pow(u.costGrowth, fromLv - 1);
+    return tierOf(t).levelBase * u.costMult * Math.pow(u.costGrowth, fromLv - 1) * costMult();
   }
   // 一次升 n 級的總價
   function tableLevelCostN(t, n) {
@@ -242,9 +258,9 @@ const Game = (() => {
   }
   function serviceCost(t) {
     const u = CONFIG.upgrades.service;
-    return tierOf(t).levelBase * u.costMult * Math.pow(u.costGrowth, t.serviceLv);
+    return tierOf(t).levelBase * u.costMult * Math.pow(u.costGrowth, t.serviceLv) * costMult();
   }
-  const newTableCost = () => CONFIG.table.newTableCost[S.tables.length];
+  const newTableCost = () => CONFIG.table.newTableCost[S.tables.length] * costMult();
   const canAddTable = () => S.tables.length < CONFIG.table.maxTables;
 
   // ---- 解鎖狀態 ----
@@ -297,7 +313,7 @@ const Game = (() => {
     const nx = nextTierOf(t);
     if (!nx) return { ok: false, reason: 'max' };
     if (S.lifetimeEarned < nx.unlockLifetime) return { ok: false, reason: 'locked', next: nx };
-    return { ok: true, next: nx, cost: nx.upgradeCost };
+    return { ok: true, next: nx, cost: nx.upgradeCost * costMult() };
   }
   function buyTierUp(t) {
     const st = tierUpState(t);
@@ -383,6 +399,10 @@ const Game = (() => {
       isRegular: g.isRegular === true,
       visits: int(g.visits, 1, 1),
       pt: g.pt === true, sk: g.sk === true, legend: g.legend === true,   // P9：搭檔加過、被鯊魚扣過、傳說客人
+      // P10a 小心願：這次來店冒過泡泡、自己的買入倍率、坐下時的停留秒數（沒有的舊存檔不加）
+      ...(g.wd === true ? { wd: true } : {}),
+      ...(typeof g.bim === 'number' && Number.isFinite(g.bim) && g.bim > 1 ? { bim: Math.min(3, g.bim) } : {}),
+      ...(typeof g.st0 === 'number' && Number.isFinite(g.st0) && g.st0 > 0 ? { st0: Math.min(g.st0, c.stayMaxSec * 10) } : {}),
     };
   }
   function sanitizeTable(t, i) {
@@ -453,7 +473,10 @@ const Game = (() => {
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
     if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
     if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值
+    if (typeof Wishes !== 'undefined') Wishes.sanitize(d, s);   // P10a 小心願：舊存檔沒有 → 預設值
+    if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
+    if (typeof Help !== 'undefined') Help.sanitize(d, s);       // P10b 好友互助：舊存檔沒有 → 預設值、壞資料清掉（要在荷官之後：借出的荷官要真的存在）
     s.treatAt = d.treatAt == null ? null : num(d.treatAt, null, 0);
     const lg = d.legend && typeof d.legend === 'object' ? d.legend : {};
     s.legend = { lastDay: typeof lg.lastDay === 'string' ? lg.lastDay.slice(0, 12) : null, rollDay: Number.isInteger(lg.rollDay) ? lg.rollDay : null };
@@ -512,6 +535,7 @@ const Game = (() => {
       typeId: w.typeId,
       table: Number.isInteger(w.table) && w.table >= 0 && w.table < s.tables.length ? w.table : null,
       notBefore: num(w.notBefore, 0, 0), until: num(w.until, 0, 0),
+      ...(typeof w.by === 'string' && w.by ? { by: w.by.slice(0, 40) } : {}),   // P10b 好友介紹來的（好友店名）
     }));
     s.onSec = num(d.onSec, 0, 0);
     s.lastM = num(d.lastM, 0, 0);

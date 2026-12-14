@@ -518,7 +518,7 @@ const UI = (() => {
     $('#modal').classList.add('hidden');
     Game.save();
   }
-  const modalOpen = () => !$('#modal').classList.contains('hidden');
+  const modalOpen = () => !$('#modal').classList.contains('hidden') || (typeof P10UI !== 'undefined' && P10UI.policyOpen);   // P10a 每日方針視窗也算
 
   // ================= 更新公告（資料在 js/changelog.js）=================
   // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
@@ -825,6 +825,7 @@ const UI = (() => {
   function toast(msg) {
     const el = $('#toast');
     el.textContent = msg;
+    el.classList.toggle('low', !$('#sheet').classList.contains('hidden'));   // 面板開著：提示條改到畫面底部，不擋頁籤
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), 1800);
@@ -852,6 +853,8 @@ const UI = (() => {
     }));
     if (typeof P4UI !== 'undefined') P4UI.init();
     if (typeof P8UI !== 'undefined') P8UI.init();
+    if (typeof P10UI !== 'undefined') P10UI.init();
+    if (typeof HelpUI !== 'undefined') HelpUI.init();   // P10b 好友互助
   }
   // 換面板內容（例如俱樂部 → 圖鑑），面板開著就直接換，不重播滑入動畫
   function openSheetKind(kind, ti) {
@@ -875,6 +878,8 @@ const UI = (() => {
     updateHud();
     if (typeof P4UI !== 'undefined') P4UI.frame(dtMs);
     if (typeof P8UI !== 'undefined') P8UI.frame(dtMs);
+    if (typeof P10UI !== 'undefined') P10UI.frame(dtMs);   // P10a 小心願、每日方針
+    if (typeof HelpUI !== 'undefined') HelpUI.frame(dtMs); // P10b 好友互助：收件匣小卡、好友小卡
     if (hintNow) placeHint();
     slowAcc += dtMs;
     if (slowAcc >= 200) {

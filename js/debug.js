@@ -11,6 +11,8 @@ const Debug = (() => {
     if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
     if (typeof Casino !== 'undefined') Object.assign(window.PC, { CONFIG_CASINO, Casino, CasinoUI: typeof CasinoUI !== 'undefined' ? CasinoUI : null, CasinoPx: typeof CasinoPx !== 'undefined' ? CasinoPx : null });
     if (typeof Jackpot !== 'undefined') Object.assign(window.PC, { CONFIG_P5, Jackpot, Food, HandEval, P5Px, P8UI: typeof P8UI !== 'undefined' ? P8UI : null });   // P8
+    if (typeof Wishes !== 'undefined') Object.assign(window.PC, { Wishes, Policy, P10UI: typeof P10UI !== 'undefined' ? P10UI : null, CONFIG_SOCIAL });   // P10a
+    if (typeof Help !== 'undefined') Object.assign(window.PC, { Help, HelpUI: typeof HelpUI !== 'undefined' ? HelpUI : null });   // P10b
     if (typeof Dealers !== 'undefined') Object.assign(window.PC, { Dealers, Chars: typeof Chars !== 'undefined' ? Chars : null, P9UI: typeof P9UI !== 'undefined' ? P9UI : null, Px, Bus });   // P9
     if (!on) return;
     const btn = document.createElement('button');
@@ -36,6 +38,10 @@ const Debug = (() => {
       ${typeof Jackpot !== 'undefined' ? `<div class="dbg-row"><b>P8</b><button data-p8="hit">下一手彩池開出</button>${CONFIG_P5.proto.debugPool.map(v => `<button data-pool="${v}">彩池 +${Fmt.num(v)}</button>`).join('')}</div>
       <div class="dbg-row"><b>餐飲</b><button data-p8="bar">蓋吧台</button><button data-p8="kitchen">蓋廚房</button><button data-p8="lv10">兩邊 +10 級</button></div>` : ''}
       ${typeof Dealers !== 'undefined' ? `<div class="dbg-row"><b>P9</b><button data-p9="refresh">市場換一批</button><button data-p9="legend">黑桃夫人來店</button><button data-p9="group">阿桃姨揪團</button></div>` : ''}
+      ${typeof Wishes !== 'undefined' ? `<div class="dbg-row"><b>心願</b><select id="dbgWish"><option value="">隨機</option>${CONFIG_SOCIAL.wishes.types.map(t => `<option value="${t.id}">${t.id}</option>`).join('')}</select><button data-p10="wish">立刻冒一個</button><button data-p10="wishClear">清掉泡泡</button></div>
+      <div class="dbg-row"><b>方針</b><button data-p10="polUnlock">解鎖</button><button data-p10="polReroll">重抽今日方針</button><button data-p10="polDay">模擬換日</button></div>` : ''}
+      ${typeof Help !== 'undefined' ? `<div class="dbg-row"><b>互助</b><button data-p10b="intro">收到介紹</button><button data-p10b="lend">收到借荷官</button><button data-p10b="like">收到讚</button></div>
+      <div class="dbg-row"><b>互助</b><button data-p10b="lendBack">借出的荷官到期</button><button data-p10b="guestBack">借來的荷官到期</button><button data-p10b="day">重置今日互助次數</button><button data-p10b="read">讀收件匣</button></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -56,6 +62,21 @@ const Debug = (() => {
       if (b.dataset.p8 === 'hit') { Jackpot.debug.forceNext(Math.floor(Math.random() * CONFIG_P5.bbj.showcases.length)); UI.toast('下一手打牌的桌會開出彩池（要先有第 4 張桌）'); }
       if (b.dataset.p8 === 'bar' || b.dataset.p8 === 'kitchen') { const F = Food.S, k = b.dataset.p8; if (k === 'kitchen') F.bar.built = true; F[k].built = true; UI.toast(CONFIG_P5.food[k].name + '蓋好了'); }
       if (b.dataset.p8 === 'lv10') { const F = Food.S; ['bar', 'kitchen'].forEach(k => { if (F[k].built) F[k].lv = Math.min(CONFIG_P5.food.level.max, F[k].lv + 10); }); }
+      // ---- P10a 工具 ----
+      if (b.dataset.p10 === 'wish') { const r = Wishes.debug.spawn(document.getElementById('dbgWish').value); UI.toast(r ? '冒了一個小心願：' + r.type : (Wishes.unlocked() ? '現在沒有符合條件的客人' : '要先有 2 張桌')); }
+      if (b.dataset.p10 === 'wishClear') Wishes.debug.clear();
+      if (b.dataset.p10 === 'polUnlock') { Policy.debug.unlock(); UI.toast('每日方針已解鎖'); }
+      if (b.dataset.p10 === 'polReroll') { UI.toast(Policy.debug.reroll() ? '今日方針重抽了' : '要先到名氣段位 2'); }
+      if (b.dataset.p10 === 'polDay') { UI.toast(Policy.debug.nextDay() ? '換日了（昨天的方針結束）' : '要先到名氣段位 2'); }
+      // ---- P10b 好友互助 ----
+      if (b.dataset.p10b) {
+        const k = b.dataset.p10b, D = Help.debug;
+        if (k === 'intro' || k === 'lend' || k === 'like') UI.toast(D.recv(k) ? '收到了（關掉公告、面板後會跳「好友來幫忙了！」）' : (k === 'lend' ? '沒收（已經有客座荷官，或還沒有荷官）' : '沒收（今天收滿了）'));
+        if (k === 'lendBack') UI.toast(D.lendExpire() ? '借出的荷官回來了' : '沒有借出中的荷官');
+        if (k === 'guestBack') UI.toast(D.guestExpire() ? '借來的荷官回去了' : '沒有借來的荷官');
+        if (k === 'day') { D.resetDay(); UI.toast('今日互助次數已重置'); }
+        if (k === 'read') D.readNow().then(ok => UI.toast(ok ? '已讀收件匣' : '讀不到（要綁定 Google）'));
+      }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }

@@ -47,8 +47,14 @@ const P9UI = (() => {
          <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button>`
       : `<div class="ic">${portrait(null, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
           <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">不能升級，每手固定 ${D().tempDealerHandSec} 秒</div></div>
-         <button class="btn btn-gold px dc-swap" data-act="market" data-v="${Dealers.list().some(x => x.at == null) ? 'mine' : 'hire'}">派人 ›</button>`;
-    if (el._html !== html) { el.innerHTML = html; el._html = html; paintPortraits(el); }
+         <button class="btn btn-gold px dc-swap" data-act="market" data-v="${Dealers.list().some(x => x.at == null && !Dealers.isLent(x)) ? 'mine' : 'hire'}">派人 ›</button>`;
+    // P10b 好友借來的客座荷官在這桌代班：底下一行藍字「客座荷官 雨神（阿嘉的店）代班中・還剩 2:31」
+    const g = typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null;
+    const gTxt = g ? '客座荷官 ' + fill(CONFIG_SOCIAL.hints.lendTag, { name: g.nick || Dealers.R(g.id).name, club: g.fromName }) + ' 代班中・還剩 ' + Help.fmtLeft(g.until - Help.now()) : '';
+    const html2 = html + (g ? '<div class="dc-guest" data-k="dcGuest"></div>' : '');
+    if (el._html !== html2) { el.innerHTML = html2; el._html = html2; paintPortraits(el); }
+    const ge = el.querySelector('[data-k="dcGuest"]');
+    if (ge && ge.textContent !== gTxt) ge.textContent = gTxt;
   }
   // 荷官升級列（ui.js 的 data-row="dealer"）
   function dealerRowState(t, ti, q, btnState) {
@@ -62,7 +68,8 @@ const P9UI = (() => {
       btnState(btn, { disabledText: '不能升級' });
       return;
     }
-    setT(nm, '荷官 ' + Dealers.nameOf(d)); setT(lv, `Lv.${d.lv} ${stars(Dealers.starOf(d))} ${Dealers.specName(Dealers.spOf(d))}`);
+    const xp = typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0;   // P10b 帶桌經驗：下次升級便宜
+    setT(nm, '荷官 ' + Dealers.nameOf(d)); setT(lv, `Lv.${d.lv} ${stars(Dealers.starOf(d))} ${Dealers.specName(Dealers.spOf(d))}${xp > 0 ? '・經驗 −' + Math.round(xp * 100) + '%' : ''}`);
     setT(ef2, Dealers.specText(d, 'poker'));
     if (d.lv >= Dealers.maxLv(d)) { setH(ef, `發牌更快：每手 ${secTxt(hs)} 秒（最快）`); btnState(btn, { disabledText: '已滿級' }); }
     else { setH(ef, `發牌更快：每手 ${secTxt(hs)} 秒 → <b>${secTxt(hs * CONFIG.upgrades.dealer.handTimeMult)} 秒</b>`); btnState(btn, { cost: Dealers.costOf(d) }); }
@@ -80,7 +87,7 @@ const P9UI = (() => {
   }
   function key() {
     const s = st(), m = s.market || {};
-    return ['mk', tab, JSON.stringify(pick), JSON.stringify(s.dealers), JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
+    return ['mk', tab, JSON.stringify(pick), JSON.stringify(s.dealers), typeof Help !== 'undefined' ? Help.lentDealerId() + Help.fmtLeft(Help.lendLeftMs()) : '', JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
   }
   function build() {
     const s = st();
@@ -115,6 +122,7 @@ const P9UI = (() => {
     return h;
   }
   function placeLine(d) {
+    if (Dealers.isLent(d)) return fill(CONFIG_SOCIAL.hints.lendAway, { time: Help.fmtLeft(Help.lendLeftMs()) });   // P10b 外借中
     if (d.at == null) return '替補（隨時免費換桌）';
     if (d.at === 'bj' || d.at === 'bac') return `${Dealers.placeName(d.at)}・每局 ${Casino.roundSec(d.at)} 秒`;
     const t = st().tables[d.at];
@@ -134,6 +142,14 @@ const P9UI = (() => {
   function mineHtml(s) {
     let h = '<div class="roster">';
     Dealers.list().forEach(d => {
+      const lent = Dealers.isLent(d);   // P10b 借給好友中：藍框＋「外借中」，不能派桌（可以改名）
+      if (lent) {
+        h += `<div class="ros px lent"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+          <div class="rn-at lent-at">${esc(placeLine(d))}・借給 <span data-k="lentTo"></span></div></div>
+        <button class="btn btn-off px" disabled>外借中</button></div>`;
+        return;
+      }
       h += `<div class="ros px"><div class="ic">${portrait(d, d.at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
           <div class="rn-at">${esc(placeLine(d))}</div></div>
@@ -149,7 +165,7 @@ const P9UI = (() => {
           <div class="rn-at">不能升級，每${typeof at === 'number' ? '手固定 ' + D().tempDealerHandSec : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
         <button class="btn btn-gold px" data-act="mkFor" data-at="${at}">派人</button></div>`;
       if (pick && pick.at === String(at)) {
-        const cands = Dealers.list();
+        const cands = Dealers.list().filter(d => !Dealers.isLent(d));   // P10b 外借中的不能派
         h += `<div class="picker">${cands.length ? cands.map(d => `<button class="btn px pk-opt" data-act="mkPlace" data-id="${d.id}" data-at="${at}">${esc(Dealers.nameOf(d) + '（' + (d.at == null ? '替補' : Dealers.placeName(d.at)) + '）')}</button>`).join('') : '<span class="mk-note">還沒有正式荷官，先去「招募」吧。</span>'}</div>`;
       }
     });
@@ -167,7 +183,12 @@ const P9UI = (() => {
   let sheetKey = '';
   function render(sh, force) {
     const k = key();
-    if (force || k !== sheetKey) { const top = sh.scrollTop; sheetKey = k; sh.innerHTML = build(); paintPortraits(sh); sh.scrollTop = top; }
+    if (force || k !== sheetKey) {
+      const top = sh.scrollTop; sheetKey = k; sh.innerHTML = build(); paintPortraits(sh); sh.scrollTop = top;
+      // P10b 借給誰（好友店名是別人輸入的：用 textContent）
+      const lt = sh.querySelector('[data-k="lentTo"]'), L = typeof Help !== 'undefined' && Help.S().lend;
+      if (lt && L) lt.textContent = L.toName || '好友';
+    }
     update(sh);
   }
   function update(sh) {

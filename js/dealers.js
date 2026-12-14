@@ -46,6 +46,11 @@ const Dealers = (() => {
   const placeName = at => at == null ? '替補' : at === 'bj' ? '21 點桌' : at === 'bac' ? '百家樂桌' : (at + 1) + ' 號桌';
   const tiOf = t => st().tables.indexOf(t);
   const dealerOf = t => atTable(tiOf(t));
+  // P10b 好友互助：借來的客座荷官代替那桌的荷官上桌（效果、發牌速度照客座荷官）；升級、改名還是那桌自己的荷官
+  const guestAt = ti => (typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null);
+  const effAt = ti => guestAt(ti) || atTable(ti);
+  // P10b：借給好友中的荷官（外借中不能派桌、升級；可以改名）
+  const isLent = d => !!d && typeof Help !== 'undefined' && Help.lentDealerId() === d.id;
 
   // ================= 發牌速度 =================
   const U = () => CONFIG.upgrades.dealer;
@@ -58,7 +63,7 @@ const Dealers = (() => {
   // 撲克桌每手秒數（不含事件效果）：正式荷官 12 × 0.92^lv × 快手；代班荷官固定 12 秒
   function baseHandSec(t) {
     if (!on()) return CONFIG.time.baseHandSec * Math.pow(U().handTimeMult, t.dealerLv || 0);
-    const d = dealerOf(t);
+    const d = effAt(tiOf(t));
     return d ? CONFIG.time.baseHandSec * speedMult(d) : C().tempDealerHandSec;
   }
   // 娛樂桌每局秒數：正式荷官照撲克的倍率；代班荷官固定 15／20 秒（企劃 31-3）
@@ -72,10 +77,13 @@ const Dealers = (() => {
   const topTier = () => CONFIG.tiers[st().tables.reduce((m, t) => Math.max(m, t.tierId), 1) - 1];
   // 撲克桌上：那桌盲注的基準價；娛樂桌、替補：店內最高盲注的基準價（企劃 31-3，避免在便宜的地方練等）
   const levelBaseOf = d => (typeof d.at === 'number' && st().tables[d.at]) ? Game.tierOf(st().tables[d.at]).levelBase : topTier().levelBase;
-  const costOf = d => levelBaseOf(d) * U().costMult * Math.pow(U().costGrowth, d.lv);
+  // P10a 省錢日；P10b 借給好友拿到的帶桌經驗：下次升級便宜（升級一次就用掉）
+  const xpOff = d => (typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0);
+  const costOf = d => levelBaseOf(d) * U().costMult * Math.pow(U().costGrowth, d.lv) * (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1) * (1 - xpOff(d));
   function buyLevel(d) {
-    if (!d || d.lv >= maxLv(d)) return false;
+    if (!d || d.lv >= maxLv(d) || isLent(d)) return false;
     if (!Game.spend(costOf(d))) return false;
+    if (d.xp) delete d.xp;
     d.lv++;
     Bus.emit('dealerUp', { d });
     Bus.emit('upgrade', { table: typeof d.at === 'number' ? st().tables[d.at] : null, kind: 'dealer' });
@@ -90,12 +98,12 @@ const Dealers = (() => {
   function bigPotMultOf(d) { return spAt(d, 'fortune') ? C().specialties.fortune.bigPotMult[starOf(d)] : 1; }
   // 親切：還沒收錄的客人來這桌，圖鑑多算 1／1／2 次
   function extraSightOf(d) { return spAt(d, 'kind') ? C().specialties.kind.extraSight[starOf(d)] : 0; }
-  const whaleMultAt = ti => on() ? whaleMultOf(atTable(ti)) : 1;
-  const bigPotMultAt = ti => on() ? bigPotMultOf(atTable(ti)) : 1;
-  const extraSightAt = ti => on() ? extraSightOf(atTable(ti)) : 0;
+  const whaleMultAt = ti => on() ? whaleMultOf(effAt(ti)) : 1;
+  const bigPotMultAt = ti => on() ? bigPotMultOf(effAt(ti)) : 1;
+  const extraSightAt = ti => on() ? extraSightOf(effAt(ti)) : 0;
   // 穩重：這桌不會抽到「荷官發錯牌」；2★ 起負面事件對這桌效果減半
-  const steadyAt = ti => on() && spAt(atTable(ti), 'steady');
-  const negHalfAt = ti => { const d = on() ? atTable(ti) : null; return spAt(d, 'steady') && starOf(d) >= C().specialties.steady.negHalfFromStar; };
+  const steadyAt = ti => on() && spAt(effAt(ti), 'steady');
+  const negHalfAt = ti => { const d = on() ? effAt(ti) : null; return spAt(d, 'steady') && starOf(d) >= C().specialties.steady.negHalfFromStar; };
   // 娛樂桌（企劃 31-3）：招財＝大戶權重、好運＝客人大贏熱度 +2、親切同撲克、穩重沒有作用
   const casinoWhaleMult = k => on() ? whaleMultOf(atCasino(k)) : 1;
   const casinoFortune = k => on() && spAt(atCasino(k), 'fortune');
@@ -206,7 +214,7 @@ const Dealers = (() => {
   }
   function assign(id, at) {
     const d = byId(id);
-    if (!d || !validPlace(at) || d.at === at) return false;
+    if (!d || !validPlace(at) || d.at === at || isLent(d)) return false;   // P10b 外借中不能派桌
     const other = at == null ? null : list().find(x => x !== d && x.at === at);
     if (other) other.at = d.at;
     d.at = at;
@@ -350,7 +358,10 @@ const Dealers = (() => {
         if (at != null && places.has(at)) at = null;
         if (at != null) places.add(at);
         const r = R(x.id);
-        s.dealers.push({ id: x.id, lv: int(x.lv, 0, 0, C().maxLvByStar[r.star]), at, nick: cleanNick(x.nick) });
+        const o = { id: x.id, lv: int(x.lv, 0, 0, C().maxLvByStar[r.star]), at, nick: cleanNick(x.nick) };
+        const xp = num(x.xp, 0, 0, 100);   // P10b 帶桌經驗（小時）：沒有就不加這個欄位
+        if (xp > 0) o.xp = xp;
+        s.dealers.push(o);
       });
       if (!s.dealers.length) s.dealers.push({ id: C().starter, lv: 0, at: places.has(0) ? null : 0, nick: null });
     } else {
@@ -411,7 +422,7 @@ const Dealers = (() => {
   };
 
   return {
-    on, roster, R, list, byId, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
+    on, roster, R, list, byId, effAt, isLent, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
     speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,

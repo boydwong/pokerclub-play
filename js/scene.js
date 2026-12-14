@@ -65,6 +65,12 @@ const Scene = (() => {
     return path;
   }
   function pathToSeat(ti, si) { return finishPts(seatRoutePts(ti, si)); }
+  // P10a 小心願「換桌」：從原本的座位沿走道走到新座位（不經過門口）
+  function pathSeatToSeat(fromTi, fromSi, toTi, toSi) {
+    const a = seatRoutePts(fromTi, fromSi).reverse().slice(0, 3);   // 座位 → 桌邊走道 → 右側直走道
+    const b = seatRoutePts(toTi, toSi).slice(3);                     // 右側直走道 → 桌邊走道 → 新座位
+    return finishPts(a.concat(b));
+  }
   function pathToDoor(ti, si) {
     const pts = seatRoutePts(ti, si).reverse();
     pts[pts.length - 1].y += 4; // 走出畫面下緣
@@ -320,6 +326,7 @@ const Scene = (() => {
     drawFoodBubbles(c);
     drawCoinFlights(c);
     drawP4Marks(c, H);
+    overlays.forEach(o => { if (o.draw) { try { o.draw(c, reducedMotion ? 0 : tick); } catch (e) { console.warn(e); } } });   // P10a 心願泡泡、可坐的桌亮框
     if (highlight >= 0) Px.strokeEllipse(c, TABLE_CX, slotCy(highlight) + 2, Px.T.rx + 16, Px.T.ry + 18, Px.PAL.brassHi, true);
     if (casHighlight === 'bj') Px.strokeEllipse(c, BJ_CX, casTop() + 14, 58, 42, Px.PAL.brassHi, true);
     if (casHighlight === 'bac') Px.strokeEllipse(c, BAC_X + 40, casTop() + 14, 52, 40, Px.PAL.brassHi, true);
@@ -733,6 +740,7 @@ const Scene = (() => {
     setTag('lockZone', 180, OY() + 100, 'tag locked vert', `${LOCK}錦標賽區<small>之後的版本推出</small>`);
     if (p4) updateBuffTags();
     annexTags();
+    overlays.forEach(o => { if (o.tags) { try { o.tags(setTag); } catch (e) { console.warn(e); } } });
     tagEls.forEach((el, k) => { if (!el._seen) { el.remove(); tagEls.delete(k); } });
   }
 
@@ -841,6 +849,7 @@ const Scene = (() => {
   function onTap(clientX, clientY) {
     const r = mapEl.getBoundingClientRect();
     const lx = (clientX - r.left) / S, ly = (clientY - r.top) / S + camY;
+    if (overlays.some(o => o.tap && o.tap(lx, ly))) return;   // P10a：心願泡泡、選桌
     if (hitBoard(lx, ly) && onBoardTap) { onBoardTap(); return; }
     if (hitAnnex(lx, ly) && onAnnexTap) { onAnnexTap(); return; }
     const gh = hitGuest(lx, ly);
@@ -850,6 +859,9 @@ const Scene = (() => {
     const ck = ti < 0 ? hitCasino(lx, ly) : null;
     if (ck && onCasinoTap) onCasinoTap(ck);
   }
+  // ---- P10a：外掛圖層（畫在場景最上層、地圖標籤、優先處理點擊）----
+  const overlays = [];
+  function addOverlay(o) { overlays.push(o); }
   let onGuestTap = null, onCasinoTap = null, onCasinoOpen = null, onBoardTap = null, onAnnexTap = null;
   function bindInput() {
     let down = null;
@@ -908,6 +920,7 @@ const Scene = (() => {
   return {
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
+    pathSeatToSeat, addOverlay, hitTable, TABLE_CX,   // P10a
     casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
     ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },

@@ -212,7 +212,7 @@ const SocialUI = (() => {
     if (Social.bound()) Social.loadFriends(false);
   }
   function render(sh, force) {
-    const b = Social.bound(), key = [tab, Social.ver, b, Social.myId(), fStatus.text].join('|');
+    const b = Social.bound(), key = [tab, Social.ver, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : ''].join('|');
     if (!force && key === builtKey) return;
     builtKey = key;
     const keepVal = sh.querySelector('.fr-in') ? sh.querySelector('.fr-in').value : '';
@@ -263,7 +263,8 @@ const SocialUI = (() => {
     const cls = ['rk-row', 'px'];
     if (no >= 1 && no <= 3) cls.push('top' + no);
     if (r.me) cls.push('me');
-    const b = el('button', cls.join(' '), null, { 'data-act': 'rk-visit' });
+    // P10b：互加好友、好友互助開放後，點好友 → 好友小卡（三個互助鈕＋去參觀）；其他照舊直接參觀
+    const b = el('button', cls.join(' '), null, { 'data-act': opt.card ? 'fr-card' : 'rk-visit' });
     b.dataset.uid = r.uid || '';
     b.dataset.name = r.name;
     const noEl = el('span', 'rk-no num');
@@ -316,10 +317,17 @@ const SocialUI = (() => {
     const F = Social.friends;
     if (!F.list) { if (F.loading || !F.err) stateCard(body, 'loading'); else stateCard(body, 'error', 'fr-retry'); return; }
     if (F.err) body.appendChild(el('div', 'rk-stale', '沒有網路・顯示之前讀到的好友'));
-    const rows = F.list.map(f => ({ r: f, opt: { friend: f.mutual ? 'mutual' : 'one', fresh: F.fresh.has(f.uid), sub: f.mutual ? '' : '等對方也加你' } }));
+    const helpOn = typeof Help !== 'undefined' && Help.unlocked();
+    const rows = F.list.map(f => ({ r: f, opt: { friend: f.mutual ? 'mutual' : 'one', fresh: F.fresh.has(f.uid), sub: f.mutual ? '' : '等對方也加你', card: helpOn && f.mutual } }));
     rows.push({ r: Social.selfRow(), opt: {} });
     rows.sort((a, b) => b.r.life - a.r.life);
     body.appendChild(el('div', 'rk-cap', '好友之間的排名'));
+    // P10b：還沒有互加好友 → 提示可以互相幫忙；有了 → 提示點好友可以互助
+    if (typeof Help !== 'undefined' && Help.on()) {
+      const mutual = F.list.some(f => f.mutual);
+      const tip = !mutual ? HelpUI.NO_HELP_HINT : helpOn ? '點互加的好友：介紹客人、借荷官、按讚' : '名氣段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放好友互助';
+      body.appendChild(el('div', 'fr-help-tip', tip));
+    }
     if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 加好友，互相加了就是好友'));
     rows.forEach((x, i) => body.appendChild(rowEl(x.r, i + 1, x.opt)));
   }
@@ -332,6 +340,7 @@ const SocialUI = (() => {
     ['① 綁定 Google', '② 拿到遊戲 ID', '③ 和朋友互加'].forEach(t => steps.appendChild(el('span', 'px', t)));
     c.appendChild(steps);
     c.appendChild(el('button', 'btn btn-felt px', '綁定 Google', { 'data-act': 'bind' }));
+    if (typeof HelpUI !== 'undefined') c.appendChild(el('div', 'fr-help-tip', HelpUI.NO_HELP_HINT));   // P10b
     return c;
   }
   function addCard() {
@@ -518,6 +527,8 @@ const SocialUI = (() => {
     else if (Social.bound()) {
       const f = (Social.friends.list || []).find(x => x.uid === V.uid);
       if (f) {
+        // P10b：參觀互加好友時也能打開好友小卡（介紹客人、借荷官、按讚）
+        if (f.mutual && typeof Help !== 'undefined' && Help.unlocked()) fs.appendChild(el('button', 'v-help px', '互助', { 'data-v': 'help' }));
         fs.appendChild(el('span', 'rk-tag fr', f.mutual ? '好友' : '已加'));
         fs.appendChild(el('button', 'v-rm', '移除', { 'data-v': 'remove' }));
       } else fs.appendChild(el('button', 'btn btn-felt px v-add', '＋好友', { 'data-v': 'add' }));
@@ -537,6 +548,7 @@ const SocialUI = (() => {
     if (!b || !V) return;
     const a = b.dataset.v;
     if (a === 'back') closeVisit();
+    else if (a === 'help') HelpUI.openCard(V.uid);   // P10b
     else if (a === 'home') { closeVisit(); UI.closeSheet(); }
     else if (a === 'add') {
       b.disabled = true;
@@ -742,6 +754,7 @@ const SocialUI = (() => {
     if (act === 'rk-retry') { Social.loadRank(true); return true; }
     if (act === 'fr-retry') { Social.loadFriends(true); return true; }
     if (act === 'rk-visit') { visit(b.dataset.uid, b.dataset.name); return true; }
+    if (act === 'fr-card') { if (!HelpUI.openCard(b.dataset.uid)) visit(b.dataset.uid, b.dataset.name); return true; }   // P10b 好友小卡
     if (act === 'fr-add') { addFriend(); return true; }
     if (act === 'fr-copy') { copyId(); return true; }
     return false;

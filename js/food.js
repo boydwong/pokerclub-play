@@ -50,8 +50,9 @@ const Food = (() => {
     return CONFIG.tiers[id - 1];
   }
   // 升級費 = 店內最高盲注那一級的升級基準價 × 設施係數 × 1.15^(目前等級 − 1)
-  const upCost = (k, lv) => topTier().levelBase * C()[k].costFactor * Math.pow(C().level.costGrowth, (lv == null ? F()[k].lv : lv) - 1);
-  const buildCost = k => C()[k].buildCost;
+  const pcost = () => (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1);   // P10a 省錢日
+  const upCost = (k, lv) => topTier().levelBase * C()[k].costFactor * Math.pow(C().level.costGrowth, (lv == null ? F()[k].lv : lv) - 1) * pcost();
+  const buildCost = k => C()[k].buildCost * pcost();
   // 吧台：等開桌的客人耐心 +20%，每升 1 級再 +1%（最多 +60%）
   function barPatience(lv) {
     const B = C().bar;

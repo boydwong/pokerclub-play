@@ -538,6 +538,7 @@ const P4UI = (() => {
     get cardOpen() { return cardOpen; },
     get busy() { return cardOpen || celeOpen || !$('#p4Detail').classList.contains('hidden'); },
     get celeOpen() { return celeOpen; },
+    get celePending() { return celeQueue.length > 0; },   // P10a：慶祝還在排隊
     get notes() { return noteQueue.slice(); },
   };
 })();

@@ -196,8 +196,27 @@ const Cloud = (() => {
           const id = db.myid[uid];
           if (id && db.ids[id] && db.ids[id].uid === uid) delete db.ids[id];
           delete db.myid[uid]; delete db.pub[uid]; delete db.friends[uid];
+          if (db.inbox) delete db.inbox[uid];   // P10b 我的收件匣
         });
       },
+      // ---- P10b 好友互助收件匣 inbox/{收件人}/items/{文件 ID}（照 firestore.rules 同樣的檢查）----
+      async sendHelp(from, to, docId, doc) {
+        return op(db => {
+          own(from); soc(db); db.inbox = db.inbox || {};
+          const now = Date.now();
+          if (!db.users[from] || !db.users[from].email) throw err('permission-denied', '訪客不能互助');
+          if (!to || to === from) throw err('permission-denied', '不能送給自己');
+          // 互加檢查：我加了他、他也加了我
+          if (!(db.friends[to] && db.friends[to][from]) || !(db.friends[from] && db.friends[from][to])) throw err('permission-denied', '要互加好友');
+          const why = inboxBad(docId, doc, from, now);
+          if (why) throw err('permission-denied', why);
+          const box = db.inbox[to] = db.inbox[to] || {};
+          if (box[docId]) throw err('permission-denied', '文件已經存在（今天送過了）');   // 不能覆蓋
+          box[docId] = Object.assign({}, doc, { createdAt: now });
+        });
+      },
+      async listInbox(uid) { return op(db => { own(uid); const box = (db.inbox && db.inbox[uid]) || {}; return Object.keys(box).map(id => Object.assign({ id }, box[id])); }); },
+      async deleteInbox(uid, id) { return op(db => { own(uid); if (db.inbox && db.inbox[uid]) delete db.inbox[uid][id]; }); },
       // 除錯用：直接把一份存檔放到雲端（測衝突）
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
     };
@@ -224,6 +243,33 @@ const Cloud = (() => {
       && typeof d.look === 'string' && LOOK_RE.test(d.look) && (d.av === null || (typeof d.av === 'string' && AV_RE.test(d.av)))
       && isInt(d.codexMask) && d.codexMask >= 0 && d.codexMask <= 1048575 && isInt(d.tierLv) && d.tierLv >= 1 && d.tierLv <= 10
       && isInt(d.tables) && d.tables >= 1 && d.tables <= 8 && isInt(d.days) && d.days >= 0 && d.days <= 100000 && (d.v === 1 || d.v === 2);
+  }
+
+  // ---- P10b 收件匣文件格式（和 firestore.rules 的 inbox 規則一樣；模擬後端拿來擋，真後端由規則擋）----
+  // day：用伺服器時間算的「台灣時間（UTC+8）減 5 小時」日期；docId＝{day}_{from}_{type}_0（每種每天一份，不能覆蓋＝每日上限）
+  function twDay(ms) {
+    const d = new Date(ms + (8 - 5) * 3600000);
+    const p = n => (n < 10 ? '0' : '') + n;
+    return d.getUTCFullYear() + '-' + p(d.getUTCMonth() + 1) + '-' + p(d.getUTCDate());
+  }
+  const SP_LIST = ['fast', 'lucky', 'fortune', 'kind', 'steady'];
+  const has = (o, keys) => { const ks = Object.keys(o); return ks.length === keys.length && keys.every(k => ks.includes(k)); };
+  // 不合格回傳原因（字串），合格回傳空字串
+  function inboxBad(docId, d, from, now) {
+    if (!d || typeof d !== 'object' || !has(d, ['type', 'from', 'fromName', 'day', 'payload'])) return '欄位不對';
+    if (d.from !== from) return '寄件人要是自己';
+    if (!['intro', 'lend', 'like'].includes(d.type)) return '種類不對';
+    if (!okStr(d.fromName, 48)) return '名字不對';
+    if (d.day !== twDay(now)) return '日期要用伺服器時間算';
+    if (docId !== d.day + '_' + from + '_' + d.type + '_0') return '文件 ID 不對';
+    const p = d.payload;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return '內容不對';
+    if (d.type === 'like') return Object.keys(p).length === 0 ? '' : '讚不能有內容';
+    if (d.type === 'intro') return has(p, ['guest']) && typeof p.guest === 'string' && /^[a-z0-9]{1,16}$/.test(p.guest) ? '' : '客人不對';
+    const ok = has(p, ['dealerId', 'nick', 'star', 'sp', 'g', 'lv', 'until']) && typeof p.dealerId === 'string' && /^[a-z0-9_]{1,24}$/.test(p.dealerId)
+      && (p.nick === null || okStr(p.nick, 36)) && isInt(p.star) && p.star >= 1 && p.star <= 3 && SP_LIST.includes(p.sp) && (p.g === 'f' || p.g === 'm')
+      && isInt(p.lv) && p.lv >= 0 && p.lv <= 10 && isInt(p.until) && p.until > now && p.until <= now + 15000000;
+    return ok ? '' : '荷官資料不對';
   }
 
   // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡
@@ -397,7 +443,18 @@ const Cloud = (() => {
         await withTimeout(db.collection('public').doc(uid).delete());
         const fr = await withTimeout(db.collection('users').doc(uid).collection('friends').get());
         await Promise.all(fr.docs.map(d => withTimeout(d.ref.delete())));
+        const ib = await withTimeout(db.collection('inbox').doc(uid).collection('items').get());   // P10b 我的收件匣
+        await Promise.all(ib.docs.map(d => withTimeout(d.ref.delete())));
       },
+      // ---- P10b 好友互助收件匣（規則：只有寄件人本人、互加好友、每種每天一份、不能覆蓋；只有收件人能讀和刪）----
+      async sendHelp(from, to, docId, doc) {
+        await withTimeout(db.collection('inbox').doc(to).collection('items').doc(docId).set(Object.assign({}, doc, { createdAt: FV.serverTimestamp() })));
+      },
+      async listInbox(uid) {
+        const q = await withTimeout(db.collection('inbox').doc(uid).collection('items').limit(60).get({ source: 'server' }));
+        return q.docs.map(d => { const x = d.data(); return Object.assign({}, x, { id: d.id, createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0 }); });
+      },
+      async deleteInbox(uid, id) { await withTimeout(db.collection('inbox').doc(uid).collection('items').doc(id).delete()); },
       setOffline(v) { off = v; v ? db.disableNetwork() : db.enableNetwork(); },
       get offline() { return off || navigator.onLine === false; },
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
@@ -465,13 +522,17 @@ const Cloud = (() => {
     addFriend: (fid, id) => be.addFriend(needUid(), fid, id),
     removeFriend: fid => be.removeFriend(needUid(), fid),
     friendsBack: fids => fids.length ? be.friendsBack(needUid(), fids) : Promise.resolve([]),
+    // P10b 好友互助
+    sendHelp: (to, docId, doc) => be.sendHelp(needUid(), to, docId, doc),
+    listInbox: () => be.listInbox(needUid()),
+    deleteInbox: id => be.deleteInbox(needUid(), id),
   };
   async function deleteUser() { await be.deleteUser(user); user = null; }
   async function signOut() { await be.signOut(); user = null; }
 
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
-    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE,
+    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE, inboxBad, twDay,
     get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),
     debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),

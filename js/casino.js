@@ -57,7 +57,8 @@ const Casino = (() => {
   }
   const topBB = () => topTier().bb;
   const topBase = () => topTier().levelBase;
-  const openCost = k => topBase() * cfg(k).openCostLevelBase;
+  const pcost = () => (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1);   // P10a 省錢日
+  const openCost = k => topBase() * cfg(k).openCostLevelBase * pcost();
   // 下注上限倍率 =(1 + 0.10 ×(等級 − 1))× 1.5^(達到的里程碑數)
   function betMult(lv) {
     const B = C().betLevel;
@@ -65,7 +66,7 @@ const Casino = (() => {
     return (1 + B.step * (lv - 1)) * Math.pow(B.milestoneMult, ms);
   }
   const nextBetMilestone = lv => C().betLevel.milestones.find(m => m > lv) || null;
-  const betCost = (k, fromLv) => topBase() * cfg(k).costFactor * Math.pow(C().betLevel.costGrowth, fromLv - 1);
+  const betCost = (k, fromLv) => topBase() * cfg(k).costFactor * Math.pow(C().betLevel.costGrowth, fromLv - 1) * pcost();
   function betCostN(k, n) { let s = 0; for (let i = 0; i < n; i++) s += betCost(k, T(k).betLv + i); return s; }
   function betMaxAffordable(k, coins) {
     const t = T(k), max = C().betLevel.max;
@@ -73,7 +74,7 @@ const Casino = (() => {
     while (t.betLv + n < max) { const c = betCost(k, t.betLv + n); if (sum + c > coins) break; sum += c; n++; }
     return { n, cost: sum };
   }
-  const sideCost = k => topBase() * cfg(k).sideBet.costLevelBase;
+  const sideCost = k => topBase() * cfg(k).sideBet.costLevelBase * pcost();
   const sideAvailable = k => T(k).betLv >= C().unlock.sideBetAtBetLv;
   // P9：派了正式荷官 → 每級 ×0.92、快手再快；代班荷官固定 15／20 秒（企劃 31-3）
   const roundSec = k => typeof Dealers !== 'undefined' ? Dealers.casinoRoundSec(k, cfg(k).roundSec) : cfg(k).roundSec;
@@ -98,7 +99,8 @@ const Casino = (() => {
     // P9 招財荷官：大戶（科技新貴、陳董、王總、Vivi）來這桌的權重 ×1.3／×1.6／×2
     const lucky = typeof Dealers !== 'undefined' ? Dealers.casinoWhaleMult(k) : 1;
     const big = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.proto9 ? CONFIG_P5.proto9.bigBettors : ['techie', 'tycoon'];
-    const w = list.map(ty => C().guests[ty.id][key] * gw(ty.id) * (big.includes(ty.id) ? lucky : 1));
+    const pw = typeof Policy !== 'undefined' ? Policy.mult('whale') : 1;   // P10a 每日方針的大戶出現
+    const w = list.map(ty => C().guests[ty.id][key] * gw(ty.id) * (big.includes(ty.id) ? lucky : 1) * (ty.whale ? pw : 1));
     const sum = w.reduce((a, b) => a + b, 0);
     if (!sum) return null;
     let r = Math.random() * sum;
@@ -197,6 +199,8 @@ const Casino = (() => {
     if (!t.guests.length) return null;
     const out = k === 'bj' ? rollBJ(k) : rollBac(k);
     if (forceNext && forceNext.k === k) { out.R = forceNext.R; forceNext = null; }
+    const pi = typeof Policy !== 'undefined' ? Policy.mult('casinoIncome') : 1;   // P10a 娛樂桌之夜：店的輸贏 ×1.4
+    out.E *= pi; out.R *= pi;
     const amt = Math.round(out.E + cfg(k).swing * (out.R - out.E));
     s.coins = Math.max(C().maxCoinsFloor, s.coins + amt);
     s.lifetimeEarned += out.E;
@@ -272,7 +276,13 @@ const Casino = (() => {
     KINDS.forEach(k => {
       const t = T(k);
       if (!t.open) return;
-      if (Math.random() < arrivalPerMin(k) / 60 * dt) seatGuest(k, pickType(k));
+      if (Math.random() < arrivalPerMin(k) / 60 * dt) {
+        const tid = pickType(k);
+        // P10a 貴賓之夜：一般來客 ×0.85（大戶不受影響，和離線一致）
+        const nw = typeof Policy !== 'undefined' ? Policy.mult('nonWhale') : 1;
+        const isWhale = tid && CONFIG_P4.guests.types.some(ty => ty.id === tid && ty.whale);
+        if (!(nw < 1 && !isWhale && Math.random() > nw)) seatGuest(k, tid);
+      }
       const stayRate = 1 / Game.modMult('stayMult');
       t.guests.forEach(g => { g.stay -= dt * stayRate; });
       if (!t.guests.length && t.timer === 0) return;          // 沒客人：荷官等著
@@ -306,7 +316,7 @@ const Casino = (() => {
     KINDS.forEach(k => {
       if (!T(k).open) return;
       const n = fillLookup(demandD(k, heat, slotM, fameM), cfg(k).seats);
-      out[k] = n * (60 / roundSec(k)) * avgBet(k) * avgEdge(k) * w;
+      out[k] = n * (60 / roundSec(k)) * avgBet(k) * avgEdge(k) * w * (typeof Policy !== 'undefined' ? Policy.mult('casinoIncome') : 1);
     });
     return out;
   }
