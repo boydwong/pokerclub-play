@@ -84,13 +84,22 @@ const Jackpot = (() => {
 
   const nameOf = (typeId, whale) => (typeId && Game.p4On() && typeof P4 !== 'undefined') ? P4.typeName(typeId) : (whale ? '大戶' : '散客');
 
+  // 分配金額：輸家／贏家／同桌／底金；同桌沒有其他人（只有 2 人）時，同桌那份留回彩池：
+  //   table＝0、back＝留回去的那份、seed＝底金＋back（四份加起來仍是 100%）
+  function splitOf(amount, others) {
+    const sp = C().split, tbl = amount * sp.table;
+    return others > 0
+      ? { loser: amount * sp.loser, winner: amount * sp.winner, table: tbl, seed: amount * sp.seed, back: 0 }
+      : { loser: amount * sp.loser, winner: amount * sp.winner, table: 0, seed: amount * sp.seed + tbl, back: tbl };
+  }
+
   // 開出：分配、店的好處、圖鑑、紀錄
   function doHit(o) {
-    const b = B(), sp = C().split, H = C().onHit;
+    const b = B(), H = C().onHit;
     const amount = b.pool;
     const others = Math.max(0, o.n - 2);
-    const shares = { loser: amount * sp.loser, winner: amount * sp.winner, table: amount * sp.table, seed: amount * sp.seed };
-    b.pool = shares.seed;                           // 留 10% 當下一輪底金
+    const shares = splitOf(amount, others);
+    b.pool = shares.seed;                           // 留 10% 當下一輪底金（同桌只有 2 人時再加上同桌那 15%）
     // 店的好處：熱度 +30、全城話題（來客 ×1.5，30 分鐘）；彩池是客人的錢，店的金幣不會增加
     if (Game.p4On() && typeof P4 !== 'undefined') P4.addHeat(H.heat, 'bbj'); else Game.addHeat(H.heat, 'bbj');
     Game.activeMods().push({ id: 'bbj' + Math.floor(o.at), kind: 'arrival', arrivalMult: H.arrivalMult, until: o.at + H.buzzMin * 60, table: null, src: 'bbj' });
@@ -175,7 +184,7 @@ const Jackpot = (() => {
     return {
       at: num(r.at, 0, 0), date: num(r.date, 0, 0), table: Math.round(num(r.table, 1, 1, CONFIG.table.maxTables)), amount, others,
       each: others ? amount * sp.table / others : 0,
-      shares: { loser: amount * sp.loser, winner: amount * sp.winner, table: amount * sp.table, seed: amount * sp.seed },
+      shares: splitOf(amount, others),
       loser: L, winner: W, board: Bd, loserHand: str(r.loserHand, 20), winnerHand: str(r.winnerHand, 20),
       lType: ids.includes(r.lType) ? r.lType : null, wType: ids.includes(r.wType) ? r.wType : null,
       lName: str(r.lName, 20) || '散客', wName: str(r.wName, 20) || '散客', offline: r.offline === true,

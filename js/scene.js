@@ -93,12 +93,15 @@ const Scene = (() => {
   const SIGN = { get x() { return fameWallOn() ? 33 : 6; }, y: 4 };
   const signW = () => (st() && st().fameTierLv >= 5 ? 72 : 84) - SIGN.x;
   // P8：牆上 BBJ 看板（x4、y2，美術規範 10-2）會佔掉左邊牆 → 招牌搬家（Stark 決定，記在 DECISIONS）：
-  //   有餐飲擴建區：掛到擴建區後牆中間（取代展示架）；還沒擴建：縮小掛在右邊酒櫃上
-  //   回傳 { x, y（整個場景的 y）, w }
+  //   有餐飲擴建區：掛到擴建區後牆中間（取代展示架）
+  //   還沒擴建（P8 修正，原本縮成寬 36 掛酒櫃上，10 字店名被截斷）：掛在拱門上方 x108～190、寬 82
+  //     （左邊讓出段位 5 金招牌 x75～105；拱門標籤在 y20 以下，招牌 y4～18 不重疊）
+  //     娛樂區開放後拱門布簾每格都重畫，所以這個位置的招牌改在 render 裡畫在拱門之後（over:true）
+  //   回傳 { x, y（整個場景的 y）, w, over? }
   function signRect() {
     if (!jpOn()) return { x: SIGN.x, y: OY() + SIGN.y, w: signW() };
-    if (ANNEX()) return { x: 102, y: 4, w: 56 };
-    return { x: 157, y: OY() + 4, w: 36 };
+    if (ANNEX()) return { x: 100, y: 4, w: 60 };   // 中心不變（x130），左右各放寬 2：菜單板到 x98、飲料櫃從 x161
+    return { x: 108, y: OY() + 4, w: 82, over: true };
   }
   // 名人牆（段位 5＋圖鑑全收錄）：有看板時改掛到右邊酒櫃上（招牌在擴建區時才放得下）
   function fameWallSpot() {
@@ -144,7 +147,7 @@ const Scene = (() => {
       c.restore();
       [80, 102].forEach(x => Px.box(c, x, oy - 4, 3, 38, Px.PAL.brass, Px.PAL.brassHi));
     }
-    if (typeof SocialPx !== 'undefined') SocialPx.drawSign(c, sg.x, sg.y, sg.w);   // P7 牆上招牌（取代掛畫，美術規範 13-2 選項 A）
+    if (typeof SocialPx !== 'undefined' && !sg.over) SocialPx.drawSign(c, sg.x, sg.y, sg.w);   // P7 牆上招牌（取代掛畫，美術規範 13-2 選項 A）
     for (let i = 0; i < n; i++) Px.drawRug(c, TABLE_CX, slotCy(i));
     Px.drawLockedZone(c, 164, oy + 80, 31, H - 134 - oy);
     Px.drawPlant(c, 182, H - 30); Px.drawPlant(c, 138, H - 12);
@@ -291,6 +294,7 @@ const Scene = (() => {
     if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
     Px.drawBar(c, tt, 164, OY() + 48);
     drawCasino(c, tt);
+    { const sg = signRect(); if (sg.over && typeof SocialPx !== 'undefined') SocialPx.drawSign(c, sg.x, sg.y, sg.w); }   // 拱門上方的招牌（畫在拱門之後）
     Px.drawDesk(c, tt, 164, H - 36);
     drawRope(c, 4, H - 26);
     Px.drawDoorMat(c, 72, H);
@@ -877,7 +881,7 @@ const Scene = (() => {
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
-    ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect,   // P8
+    ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },
     get reducedMotion() { return reducedMotion; },
     get scale() { return S; },

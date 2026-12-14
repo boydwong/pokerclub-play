@@ -145,17 +145,32 @@ const SocialUI = (() => {
   // ================= 牆上招牌（主場景，Scene 呼叫）=================
   let signEl = null;
   function signEl0(layer) {
-    if (!signEl || !signEl.isConnected) { signEl = el('div', 'signtx'); layer.appendChild(signEl); }
+    if (!signEl || !signEl.isConnected) {
+      signEl = el('div', 'signtx'); layer.appendChild(signEl);
+      const e = signEl;
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { e._fitKey = null; });   // 字型載入後重量一次
+    }
     return signEl;
   }
   function placeSign(layer, S, x, y, w) {
     const e = signEl0(layer), name = Social.clubName();
     if (e.textContent !== name) e.textContent = name;
-    SocialPx.signFont(e, name);
     const left = ((x + w / 2) * S) + 'px', top = ((y + 7) * S) + 'px', mw = ((w - 6) * S) + 'px';
     if (e.style.left !== left) e.style.left = left;
     if (e.style.top !== top) e.style.top = top;
     if (e.style.maxWidth !== mw) e.style.maxWidth = mw;
+    // 字級照美術規範 13-2；店名或招牌寬度變了才重算。還是放不下（例如擴建區招牌較窄、英文字很寬）→ 字距歸 0、
+    // 每次縮 1px，最小 10px，盡量讓整個店名顯示完整（不出現「…」）
+    const key = name + '|' + mw;
+    if (e._fitKey !== key) {
+      SocialPx.signFont(e, name);
+      if (e.clientWidth > 0) e._fitKey = key;   // 還沒排版（看不到）時下次再量
+      if (e.scrollWidth > e.clientWidth) {
+        e.style.letterSpacing = '0px';
+        let fs = parseFloat(e.style.fontSize) || 14;
+        while (e.scrollWidth > e.clientWidth && fs > 10) { fs -= 1; e.style.fontSize = fs + 'px'; }
+      }
+    }
   }
   function flashSign() {
     if (!signEl) return;

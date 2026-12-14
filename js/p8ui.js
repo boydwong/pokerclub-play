@@ -140,10 +140,12 @@ const P8UI = (() => {
     const g = Object.assign({}, typeId ? Px.typedLook(typeId, seed) : Px.makeGuest(seed), { cheer: !!cheer, phase: 0 });
     return pxCanvas(16, 18, K, c => Px.drawGuest(c, g, 2, 6, 'front', 0), '#3C2414');
   }
-  function splitBar() {
-    const sp = CONFIG_P5.bbj.split;
-    return `<div class="sp-bar"><i style="width:${pct(sp.loser)}%;background:var(--gold)"></i><i style="width:${pct(sp.winner)}%;background:var(--ok)"></i><i style="width:${pct(sp.table)}%;background:var(--cold)"></i><i style="width:${pct(sp.seed)}%;background:#B5452E"></i></div>
-      <div class="sp-legend num"><span style="color:var(--gold)">輸家 ${pct(sp.loser)}%</span><span style="color:var(--ok)">贏家 ${pct(sp.winner)}%</span><span style="color:var(--cold)">同桌 ${pct(sp.table)}%</span><span style="color:#E07A6A">底金 ${pct(sp.seed)}%</span></div>`;
+  // 比例條：rec 是同桌只有 2 人的那次（others＝0）時，同桌那段併進底金（同桌 0%、底金 25%），不畫同桌段
+  function splitBar(rec) {
+    const sp = CONFIG_P5.bbj.split, alone = !!rec && !rec.others;
+    const tbl = alone ? 0 : sp.table, seed = alone ? sp.seed + sp.table : sp.seed;
+    return `<div class="sp-bar"><i style="width:${pct(sp.loser)}%;background:var(--gold)"></i><i style="width:${pct(sp.winner)}%;background:var(--ok)"></i>${alone ? '' : `<i style="width:${pct(tbl)}%;background:var(--cold)"></i>`}<i style="width:${pct(seed)}%;background:#B5452E"></i></div>
+      <div class="sp-legend num"><span style="color:var(--gold)">輸家 ${pct(sp.loser)}%</span><span style="color:var(--ok)">贏家 ${pct(sp.winner)}%</span><span style="color:var(--cold)">同桌 ${pct(tbl)}%</span><span style="color:#E07A6A">底金 ${pct(seed)}%</span></div>`;
   }
   function toSplit(rec) {
     closeOverlay();
@@ -153,11 +155,13 @@ const P8UI = (() => {
     splitEl.innerHTML = `
       <div class="sp-head">彩池分配</div>
       <div class="sp-total num">$${Fmt.num(rec.amount)}</div>
-      ${splitBar()}
+      ${splitBar(rec)}
       <div class="sp-row" data-r="lose"><div class="sp-mid"><div class="sp-nm"><span class="who lose">輸家</span>${esc(rec.lName)}</div><div class="sp-why">${esc(rec.loserHand)} 還輸了・得到「壞牌傳奇」徽章</div></div><div class="sp-amt num" style="color:var(--gold)">+${Fmt.num(rec.shares.loser)}</div></div>
       <div class="sp-row" data-r="win"><div class="sp-mid"><div class="sp-nm"><span class="who win">贏家</span>${esc(rec.wName)}</div><div class="sp-why">${esc(rec.winnerHand)} 贏了這手</div></div><div class="sp-amt num" style="color:var(--ok)">+${Fmt.num(rec.shares.winner)}</div></div>
-      <div class="sp-row" data-r="tbl"><div class="sp-mid"><div class="sp-nm"><span class="who tbl">同桌</span>${rec.others ? '其他 ' + rec.others + ' 人平分' : '沒有其他人'}</div><div class="sp-why">坐在同一桌就有份</div></div><div class="sp-amt num" style="color:var(--cold)">${rec.others ? '各 +' + Fmt.num(rec.each) : '+0'}</div></div>
-      <div class="sp-seed num"><span>留作下一輪底金</span><b>${Fmt.num(rec.shares.seed)}</b></div>
+      ${rec.others
+        ? `<div class="sp-row" data-r="tbl"><div class="sp-mid"><div class="sp-nm"><span class="who tbl">同桌</span>其他 ${rec.others} 人平分</div><div class="sp-why">坐在同一桌就有份</div></div><div class="sp-amt num" style="color:var(--cold)">各 +${Fmt.num(rec.each)}</div></div>`
+        : `<div class="sp-row" data-r="tbl"><div class="sp-mid"><div class="sp-nm"><span class="who tbl">同桌</span>沒有其他人</div><div class="sp-why">這桌只有兩人，這份留回彩池</div></div><div class="sp-amt num" style="color:#E07A6A">留回 ${Fmt.num(rec.shares.back != null ? rec.shares.back : rec.shares.seed - rec.amount * CONFIG_P5.bbj.split.seed)}</div></div>`}
+      <div class="sp-seed num"><span>${rec.others ? '留作下一輪底金' : '留作下一輪底金（含同桌那份）'}</span><b>${Fmt.num(rec.shares.seed)}</b></div>
       <div class="gain"><h4>店裡的收穫</h4><div class="fxs">
         <span class="fx fxu">熱度 +${H.heat}</span><span class="fx fxu">全城話題：來客 ×${H.arrivalMult}（${H.buzzMin} 分鐘）</span>${Game.p4On() ? `<span class="fx fxu">兩位客人圖鑑 見過 +${H.sightBonus}</span>` : ''}</div></div>
       <div class="sp-note">彩池是客人的錢，開出時你的金幣不會增加。</div>
@@ -165,7 +169,14 @@ const P8UI = (() => {
     const seed = Math.floor(rec.at) || 1;
     splitEl.querySelector('[data-r="lose"]').prepend(guestCanvas(rec.lType, seed, 3, true));
     splitEl.querySelector('[data-r="win"]').prepend(guestCanvas(rec.wType, seed + 1, 3, true));
-    splitEl.querySelector('[data-r="tbl"]').prepend(pxCanvas(36, 18, 2, c => [0, 1, 2, 3].forEach(i => Px.drawGuest(c, Px.makeGuest(seed + 41 + i), 1 + i * 7, 2 + (i % 2), 'front', 0)), '#3C2414'));
+    // 同桌小人：畫的人數＝其他 N 人（多於 4 人時擠一點）；沒有其他人時畫一疊金幣（留回彩池）
+    const on = rec.others || 0, gap = on > 4 ? 5 : 7, tw = Math.max(36, gap * (on - 1) + 9);
+    const tc = pxCanvas(tw, 18, 2, c => {
+      if (!on) { [[11, 9], [17, 9], [14, 5], [20, 5]].forEach(([x, y]) => Px.drawCoinPx(c, x, y, false)); return; }
+      for (let i = 0; i < on; i++) Px.drawGuest(c, Px.makeGuest(seed + 41 + i), 1 + i * gap, 2 + (i % 2), 'front', 0);
+    }, '#3C2414');
+    tc.dataset.people = on;
+    splitEl.querySelector('[data-r="tbl"]').prepend(tc);
     splitEl.querySelector('[data-act="bbjOk"]').addEventListener('click', closeSplit);
     $('#app').appendChild(scrimEl); $('#app').appendChild(splitEl);
   }
