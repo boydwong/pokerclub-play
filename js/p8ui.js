@@ -232,11 +232,13 @@ const P8UI = (() => {
   }
 
   // ================= 餐飲面板（k2）=================
-  function foodKey() { const f = st().food; return ['food', f.bar.built, f.bar.lv, f.kitchen.built, f.kitchen.lv, Food.barUnlocked(), Food.kitchenUnlocked(), Food.lateOn()].join('|'); }
+  function foodKey() { const f = st().food; return ['food', st().staffNick ? JSON.stringify(st().staffNick) : '', f.bar.built, f.bar.lv, f.kitchen.built, f.kitchen.lv, Food.barUnlocked(), Food.kitchenUnlocked(), Food.lateOn()].join('|'); }
   const x2 = v => '×' + v.toFixed(2);
   function facRow(k) {
     const C = CONFIG_P5.food[k], f = st().food[k], G = k === 'bar' ? P5Px.MAI : P5Px.PANG;
-    const nm = `${C.name}（${C.staff}）`;
+    // P9：師傅改名後用新名字（textContent 以外的地方一律跳脫）
+    const who = typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.staffName(k === 'bar' ? 'bartender' : 'chef') : C.staff;
+    const nm = `${C.name}（${String(who).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';')}）`;
     const ic = `<div class="ic" data-staff="${k}"></div>`;
     if (!f.built) {
       if (!Food.unlockedOf(k)) {

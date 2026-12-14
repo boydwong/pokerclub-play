@@ -11,6 +11,7 @@ const Debug = (() => {
     if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
     if (typeof Casino !== 'undefined') Object.assign(window.PC, { CONFIG_CASINO, Casino, CasinoUI: typeof CasinoUI !== 'undefined' ? CasinoUI : null, CasinoPx: typeof CasinoPx !== 'undefined' ? CasinoPx : null });
     if (typeof Jackpot !== 'undefined') Object.assign(window.PC, { CONFIG_P5, Jackpot, Food, HandEval, P5Px, P8UI: typeof P8UI !== 'undefined' ? P8UI : null });   // P8
+    if (typeof Dealers !== 'undefined') Object.assign(window.PC, { Dealers, Chars: typeof Chars !== 'undefined' ? Chars : null, P9UI: typeof P9UI !== 'undefined' ? P9UI : null, Px, Bus });   // P9
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
@@ -34,6 +35,7 @@ const Debug = (() => {
       <div class="dbg-row"><b>底池</b><button data-p4="big">下一手大底池</button><button data-p4="royal">下一手皇家同花順</button></div>
       ${typeof Jackpot !== 'undefined' ? `<div class="dbg-row"><b>P8</b><button data-p8="hit">下一手彩池開出</button>${CONFIG_P5.proto.debugPool.map(v => `<button data-pool="${v}">彩池 +${Fmt.num(v)}</button>`).join('')}</div>
       <div class="dbg-row"><b>餐飲</b><button data-p8="bar">蓋吧台</button><button data-p8="kitchen">蓋廚房</button><button data-p8="lv10">兩邊 +10 級</button></div>` : ''}
+      ${typeof Dealers !== 'undefined' ? `<div class="dbg-row"><b>P9</b><button data-p9="refresh">市場換一批</button><button data-p9="legend">黑桃夫人來店</button><button data-p9="group">阿桃姨揪團</button></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -48,6 +50,9 @@ const Debug = (() => {
       // ---- P4 工具 ----
       // ---- P8 工具 ----
       if (b.dataset.pool) { Jackpot.S.pool += Number(b.dataset.pool); }
+      if (b.dataset.p9 === 'refresh') { Dealers.debug.refresh(); UI.refreshSheet(); }
+      if (b.dataset.p9 === 'legend' && typeof Chars !== 'undefined') Chars.debug.legend();
+      if (b.dataset.p9 === 'group' && typeof Chars !== 'undefined') Chars.debug.group('auntie');
       if (b.dataset.p8 === 'hit') { Jackpot.debug.forceNext(Math.floor(Math.random() * CONFIG_P5.bbj.showcases.length)); UI.toast('下一手打牌的桌會開出彩池（要先有第 4 張桌）'); }
       if (b.dataset.p8 === 'bar' || b.dataset.p8 === 'kitchen') { const F = Food.S, k = b.dataset.p8; if (k === 'kitchen') F.bar.built = true; F[k].built = true; UI.toast(CONFIG_P5.food[k].name + '蓋好了'); }
       if (b.dataset.p8 === 'lv10') { const F = Food.S; ['bar', 'kitchen'].forEach(k => { if (F[k].built) F[k].lv = Math.min(CONFIG_P5.food.level.max, F[k].lv + 10); }); }

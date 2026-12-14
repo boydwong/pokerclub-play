@@ -109,7 +109,8 @@ const Food = (() => {
       const playing = t.state === 'playing' && seated.length >= tier.minPlayers;
       seated.forEach(g => {
         // 打牌中的客人：飲料＋正餐＋宵夜；坐著等開桌的客人只點飲料（企劃 22-2）
-        const rates = cats.map(c => (c === 'bar' || playing) && menuOf(c).length && (c !== 'late' || lateServing()) ? catRate(c) : 0);
+        const dm = typeof Chars !== 'undefined' ? Chars.drinkMultAt(t) : 1;   // P9：Vivi 那桌點飲料 ×2
+        const rates = cats.map(c => (c === 'bar' || playing) && menuOf(c).length && (c !== 'late' || lateServing()) ? catRate(c) * (c === 'bar' ? dm : 1) : 0);
         const sum = rates.reduce((a, b) => a + b, 0);
         if (!sum || Math.random() >= sum * dt / 60) return;
         let r = Math.random() * sum, cat = 'bar';
@@ -122,6 +123,16 @@ const Food = (() => {
     const cut = s.clubAgeSec - P().ratioWindowMin * 60;
     while (rakeLog.length && rakeLog[0][0] < cut) rakeLog.shift();
     while (foodLog.length && foodLog[0][0] < cut) foodLog.shift();
+  }
+  // P9 王總請客：全店撲克桌在座的每位客人各點一杯飲料（照飲料單價＋吧台加成，算吧台收入）；回傳總金額
+  function treatAll() {
+    const s = st();
+    if (!built('bar')) return 0;
+    const list = menuOf('bar');
+    if (!list.length) return 0;
+    let sum = 0;
+    s.tables.forEach((t, ti) => t.guests.filter(g => g.phase === 'seated').forEach(g => { sum += sell(t, ti, g, 'bar', list[Math.floor(Math.random() * list.length)]); }));
+    return sum;
   }
   function sell(t, ti, g, cat, item) {
     const s = st(), f = F();
@@ -208,7 +219,7 @@ const Food = (() => {
   return {
     KINDS, newState, barUnlocked, kitchenUnlocked, unlockedOf, built, lateOn, lateServing, facMult, nextMilestone, upCost, buildCost,
     barPatience, patienceMult, guestWeight, rakePerGuestBB, capScale, menuOf, priceBBOf, avgPriceBB, perGuestBB, iconOf, tick, sell, ratio, estRatio,
-    build, upgrade, offlineStart, offlineMinute, offlineTotal, afterOffline, sanitize, on,
+    build, upgrade, offlineStart, offlineMinute, offlineTotal, afterOffline, sanitize, on, treatAll,
     get S() { return F(); },
   };
 })();

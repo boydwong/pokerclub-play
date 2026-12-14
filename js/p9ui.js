@@ -1,0 +1,399 @@
+// 撲克俱樂部｜P9 畫面：本桌荷官卡、人力市場、我的荷官、場務經理、荷官／店員改名、娛樂桌荷官卡
+// 規格：docs/企劃/3 第 23～26 節、docs/企劃/5 第 38～39 節；畫面：docs/美術規範.md 第 11 節、design/mockup-p5.html
+// 文字一律 textContent 或 esc()，玩家取的名字不會被當成 HTML
+const P9UI = (() => {
+  const st = () => Game.S;
+  const $ = s => document.querySelector(s);
+  const esc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fill = (s, o) => s.replace(/\{(\w+)\}/g, (m, k) => o[k] != null ? o[k] : m);
+  const on = () => typeof Dealers !== 'undefined' && Dealers.on();
+  const D = () => CONFIG_P5.dealers;
+  const stars = n => '★'.repeat(n);
+  const secTxt = v => (Math.round(v * 10) / 10).toFixed(1);
+  const hms = sec => { sec = Math.max(0, Math.ceil(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+  const pen = (attr) => `<button class="pen9 px" ${attr} aria-label="改名"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas></button>`;
+
+  // ---- 荷官頭像（canvas 16×18：上半身＋木地板）----
+  function lookOf(d, at) {
+    if (d) return Px.dealerLook(d.id);
+    return Px.tempDealerLook(typeof at === 'number' ? at + 1 : at === 'bac' ? 2 : 1);
+  }
+  function paintPortraits(root) {
+    root.querySelectorAll('canvas[data-dl]').forEach(cv => {
+      const key = cv.dataset.dl;
+      if (cv._k === key) return;
+      cv._k = key;
+      const [id, at] = key.split('@');
+      const d = id && id !== '-' ? Dealers.byId(id) || { id } : null;
+      const c = cv.getContext('2d');
+      c.clearRect(0, 0, cv.width, cv.height);
+      if (cv.dataset.floor) { c.fillStyle = '#5A3A1E'; c.fillRect(0, 13, cv.width, cv.height - 13); c.fillStyle = '#4A2E14'; for (let x = 0; x < cv.width; x += 4) c.fillRect(x, 13, 1, cv.height - 13); }
+      const look = lookOf(d, at === '' || at == null ? null : (/^\d+$/.test(at) ? Number(at) : at));
+      Px.drawRows(c, Px.styleRows(Px.DEALER_ROWS(false), look, false), (cv.width - 12) >> 1, 1, look, cv.dataset.full ? 16 : 13);
+    });
+    root.querySelectorAll('canvas[data-icon]').forEach(cv => { if (!cv._p) { Px.paintIcon(cv, cv.dataset.icon); cv._p = 1; } });
+  }
+  const portrait = (d, at, big) => `<canvas class="dl-pic${big ? ' big' : ''}" data-dl="${d ? d.id : '-'}@${at == null ? '' : at}"${big ? ' data-floor="1" data-full="1"' : ''} width="16" height="${big ? 18 : 14}"></canvas>`;
+
+  // ================= 升級面板：本桌荷官卡（美術規範 11-2）=================
+  function tableCardHtml() { return on() ? '<div class="dealer-card px" data-k="dcard"></div>' : ''; }
+  function updateTableCard(sh, ti) {
+    const el = sh.querySelector('[data-k="dcard"]');
+    if (!el) return;
+    const d = Dealers.atTable(ti);
+    const html = d
+      ? `<div class="ic">${portrait(d, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
+          <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span><span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div></div>
+         <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button>`
+      : `<div class="ic">${portrait(null, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
+          <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">不能升級，每手固定 ${D().tempDealerHandSec} 秒</div></div>
+         <button class="btn btn-gold px dc-swap" data-act="market" data-v="${Dealers.list().some(x => x.at == null) ? 'mine' : 'hire'}">派人 ›</button>`;
+    if (el._html !== html) { el.innerHTML = html; el._html = html; paintPortraits(el); }
+  }
+  // 荷官升級列（ui.js 的 data-row="dealer"）
+  function dealerRowState(t, ti, q, btnState) {
+    const d = Dealers.atTable(ti);
+    const nm = q('dlName'), lv = q('dlLv'), ef = q('dlEf'), ef2 = q('dlEf2'), btn = q('dlBtn');
+    if (!btn) return;
+    const hs = Game.baseHandSec(t);
+    if (!d) {
+      setT(nm, '荷官 ' + CONFIG_P5.rename.tempDealer); setT(lv, '');
+      setH(ef, `每手固定 ${secTxt(hs)} 秒`); setT(ef2, '');
+      btnState(btn, { disabledText: '不能升級' });
+      return;
+    }
+    setT(nm, '荷官 ' + Dealers.nameOf(d)); setT(lv, `Lv.${d.lv} ${stars(Dealers.starOf(d))} ${Dealers.specName(Dealers.spOf(d))}`);
+    setT(ef2, Dealers.specText(d, 'poker'));
+    if (d.lv >= Dealers.maxLv(d)) { setH(ef, `發牌更快：每手 ${secTxt(hs)} 秒（最快）`); btnState(btn, { disabledText: '已滿級' }); }
+    else { setH(ef, `發牌更快：每手 ${secTxt(hs)} 秒 → <b>${secTxt(hs * CONFIG.upgrades.dealer.handTimeMult)} 秒</b>`); btnState(btn, { cost: Dealers.costOf(d) }); }
+  }
+  const setT = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
+  const setH = (el, v) => { if (el && el._html !== v) { el.innerHTML = v; el._html = v; } };
+
+  // ================= 人力市場（整頁，kind 'market'）=================
+  let tab = 'hire', pick = null;   // pick：{ id } 換這位荷官的位置／{ at } 幫這個位置派人
+  function open(v) { tab = v === 'mine' ? 'mine' : 'hire'; pick = null; UI.openSheetKind('market'); }
+  function places() {
+    const out = st().tables.map((t, i) => i);
+    if (typeof Casino !== 'undefined' && Casino.on() && st().casino) Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) out.push(k); });
+    return out;
+  }
+  function key() {
+    const s = st(), m = s.market || {};
+    return ['mk', tab, JSON.stringify(pick), JSON.stringify(s.dealers), JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
+  }
+  function build() {
+    const s = st();
+    return `<div class="page-head">
+        <div class="ph-row"><button class="back px" data-act="mkBack" aria-label="返回">‹</button><h2>人力市場</h2><span class="ph-count num">荷官 ${Dealers.list().length} / ${Dealers.cap()}</span></div>
+        <div class="ph-bar"><span data-k="mkTimer"></span><span style="margin-left:auto">上限＝桌數 + ${D().market.rosterExtra}</span></div>
+        <div class="seg mk-seg"><button class="sg ${tab === 'hire' ? 'on' : ''}" data-act="mkTab" data-v="hire">招募</button><button class="sg ${tab === 'mine' ? 'on' : ''}" data-act="mkTab" data-v="mine">我的荷官</button></div>
+      </div>
+      <div class="mk-body">${tab === 'hire' ? hireHtml(s) : mineHtml(s)}</div>`;
+  }
+  function candHtml(id, slot, bonus) {
+    const r = Dealers.R(id), d = { id, lv: 0 };
+    return `<div class="cand px s${r.star}${bonus ? ' bonus' : ''}">
+      ${bonus ? '<div class="cand-tag">應徵者</div>' : ''}
+      ${portrait(d, null, true)}
+      <div class="cn">${esc(r.name)}</div><div class="cs">${stars(r.star)}<span class="spec">${esc(Dealers.specName(r.sp))}</span></div>
+      <div class="ce">${esc(Dealers.specText(d, 'poker'))}</div>
+      <div class="cp">${esc(r.per || '')}</div>
+      <button class="btn px" data-act="mkHire" data-slot="${slot}" data-k="hire${slot}"></button></div>`;
+  }
+  function hireHtml(s) {
+    if (!Dealers.marketUnlocked()) return `<p class="sheet-p">擁有 ${D().market.unlockAtTables} 張牌桌後開放人力市場。</p>`;
+    const m = s.market;
+    let h = '';
+    if (Dealers.isFull()) h += `<p class="mk-note">荷官人數已滿（${Dealers.list().length}/${Dealers.cap()}）。多開一張桌就能再請一位。</p>`;
+    h += '<div class="cands">';
+    m.slots.forEach((x, i) => {
+      h += x && x.id ? candHtml(x.id, i) : `<div class="cand px empty"><div class="cn">${esc(CONFIG_CHARS.hints.noCandidate)}</div><div class="cp" data-k="refill${i}"></div></div>`;
+    });
+    if (m.bonus) h += candHtml(m.bonus.id, 'bonus', true);
+    h += '</div><p class="mk-note">招募後先補到「代班荷官」的撲克桌，沒有就當替補。換桌免費、隨時可換。</p>';
+    return h;
+  }
+  function placeLine(d) {
+    if (d.at == null) return '替補（隨時免費換桌）';
+    if (d.at === 'bj' || d.at === 'bac') return `${Dealers.placeName(d.at)}・每局 ${Casino.roundSec(d.at)} 秒`;
+    const t = st().tables[d.at];
+    return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(Game.baseHandSec(t))} 秒`;
+  }
+  function pickerHtml(cur) {
+    // 換到哪裡：每張撲克桌、開著的娛樂桌、替補
+    const opts = places().map(at => {
+      const o = typeof at === 'number' ? Dealers.atTable(at) : Dealers.atCasino(at);
+      const who = o ? (o.id === cur ? '（現在）' : '（和 ' + Dealers.nameOf(o) + ' 對調）') : '（代班荷官）';
+      return `<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="${at}" ${o && o.id === cur ? 'disabled' : ''}>${esc(Dealers.placeName(at) + who)}</button>`;
+    });
+    const d = Dealers.byId(cur);
+    opts.push(`<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="bench" ${d && d.at == null ? 'disabled' : ''}>替補</button>`);
+    return `<div class="picker">${opts.join('')}</div>`;
+  }
+  function mineHtml(s) {
+    let h = '<div class="roster">';
+    Dealers.list().forEach(d => {
+      h += `<div class="ros px"><div class="ic">${portrait(d, d.at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+          <div class="rn-at">${esc(placeLine(d))}</div></div>
+        <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button></div>`;
+      if (pick && pick.id === d.id) h += pickerHtml(d.id);
+    });
+    // 代班荷官的位置（橘色）
+    places().forEach(at => {
+      const has = typeof at === 'number' ? Dealers.atTable(at) : Dealers.atCasino(at);
+      if (has) return;
+      h += `<div class="ros px sub"><div class="ic">${portrait(null, at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.placeName(at))}：${esc(CONFIG_P5.rename.tempDealer)}</div>
+          <div class="rn-at">不能升級，每${typeof at === 'number' ? '手固定 ' + D().tempDealerHandSec : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
+        <button class="btn btn-gold px" data-act="mkFor" data-at="${at}">派人</button></div>`;
+      if (pick && pick.at === String(at)) {
+        const cands = Dealers.list();
+        h += `<div class="picker">${cands.length ? cands.map(d => `<button class="btn px pk-opt" data-act="mkPlace" data-id="${d.id}" data-at="${at}">${esc(Dealers.nameOf(d) + '（' + (d.at == null ? '替補' : Dealers.placeName(d.at)) + '）')}</button>`).join('') : '<span class="mk-note">還沒有正式荷官，先去「招募」吧。</span>'}</div>`;
+      }
+    });
+    h += '</div>';
+    // 其他店員（可以改名）
+    const staff = Dealers.STAFF.filter(k => Dealers.staffAvailable(k));
+    if (staff.length) {
+      h += '<div class="mk-sec">店員</div><div class="roster">';
+      const job = { bartender: '飲料吧台', chef: '簡餐廚房', manager: '場務經理' };
+      staff.forEach(k => { h += `<div class="ros px"><div class="rn"><div class="rn-nm">${esc(Dealers.staffName(k))} <em>${job[k]}</em>${pen(`data-act="rnStaff" data-k2="${k}"`)}</div></div></div>`; });
+      h += '</div>';
+    }
+    return h;
+  }
+  let sheetKey = '';
+  function render(sh, force) {
+    const k = key();
+    if (force || k !== sheetKey) { const top = sh.scrollTop; sheetKey = k; sh.innerHTML = build(); paintPortraits(sh); sh.scrollTop = top; }
+    update(sh);
+  }
+  function update(sh) {
+    const m = st().market;
+    const tm = sh.querySelector('[data-k="mkTimer"]');
+    if (tm) setT(tm, Dealers.marketUnlocked() && m.nextRefreshAt != null ? '免費換一批：還有 ' + hms(m.nextRefreshAt - st().clubAgeSec) : '');
+    if (!m) return;
+    m.slots.forEach((x, i) => {
+      const b = sh.querySelector(`[data-k="hire${i}"]`);
+      if (b) UI.btnState(b, Dealers.isFull() ? { disabledText: '人數已滿' } : { cost: Dealers.hireCost(x.id), label: '招募', col: true });
+      const r = sh.querySelector(`[data-k="refill${i}"]`);
+      if (r) setT(r, x && x.refillAt != null ? '下一位：還有 ' + hms(x.refillAt - st().clubAgeSec) : '');
+    });
+    const bb = sh.querySelector('[data-k="hirebonus"]');
+    if (bb && m.bonus) UI.btnState(bb, Dealers.isFull() ? { disabledText: '人數已滿' } : { cost: Dealers.hireCost(m.bonus.id), label: '招募', col: true });
+  }
+
+  // ================= 俱樂部分頁：人力市場、場務經理 =================
+  function clubRows() {
+    if (!on()) return '';
+    const icon = n => `<canvas data-icon="${n}" width="14" height="14" style="width:28px;height:28px"></canvas>`;
+    let h = '';
+    if (Dealers.marketUnlocked()) h += `<button class="up px p4row" data-act="market" data-v="hire"><div class="ic px">${icon('dealer')}</div>
+      <div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募荷官、換桌・荷官 ${Dealers.list().length} / ${Dealers.cap()}</div></div><span class="go">›</span></button>`;
+    else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募正式荷官</div></div><span class="lock-cond">擁有 ${D().market.unlockAtTables} 張桌開放</span></div>`;
+    if (Game.p4On()) {
+      const M = CONFIG_P5.staff.manager;
+      if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div></div></div>`;
+      else if (Dealers.managerUnlocked()) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">請場務經理・${esc(M.name)}</div><div class="ef">你不在時，事件卡照經理的建議處理（選最不吃虧的）</div></div><button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
+      else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">場務經理</div><div class="ef">你不在時幫你處理事件</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
+    }
+    return h;
+  }
+  function updateClub(sh) {
+    const b = sh.querySelector('[data-k="mgrBtn"]');
+    if (b) UI.btnState(b, { cost: Dealers.managerCost() });
+  }
+
+  // ================= 娛樂桌荷官卡（企劃 4 第 31-3 節）=================
+  function casinoCardHtml(k) {
+    const d = Dealers.atCasino(k);
+    const sec = Math.round(Casino.roundSec(k) * 10) / 10;
+    if (!d) return `<div class="dealer-card px"><div class="ic">${portrait(null, k)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
+        <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">每局固定 ${sec} 秒・娛樂桌很適合放替補荷官。</div></div>
+        <button class="btn btn-gold px dc-swap" data-act="market" data-v="mine">派人 ›</button></div>`;
+    const max = d.lv >= Dealers.maxLv(d);
+    return `<div class="dealer-card px"><div class="ic">${portrait(d, k)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
+        <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span><span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+        <div class="dc-sub">Lv.${d.lv}・每局 ${sec} 秒${max ? '（最快）' : ''}・${esc(Dealers.specText(d, 'casino'))}</div></div>
+        <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button></div>
+      ${max ? '' : `<div class="up px" data-row="cdealer"><div class="up-mid"><div class="nm">荷官升級</div><div class="ef">每局 ${sec} 秒 → <b>${Math.round(sec * CONFIG.upgrades.dealer.handTimeMult * 10) / 10} 秒</b></div></div><button class="btn px" data-act="cDealerUp" data-k="cdBtn"></button></div>`}`;
+  }
+  function updateCasino(sh, k) {
+    const el = sh.querySelector('[data-k="cDealer"]');
+    if (!el) return;
+    // 事件 #19 生效中：「下注上限 ×2（剩 N 分）」小標
+    const bb = Casino.betBuff ? Casino.betBuff(k) : 1;
+    const bm = bb > 1 ? Game.activeMods().filter(m => m.casino === k && m.betMult).reduce((a, m) => Math.max(a, m.until), 0) : 0;
+    const tag = bb > 1 ? `<div class="bet-tag px">下注上限 ×${Math.round(bb * 10) / 10}（剩 ${Math.max(1, Math.ceil((bm - st().clubAgeSec) / 60))} 分）</div>` : '';
+    const html = tag + casinoCardHtml(k);
+    if (el._html !== html) { el.innerHTML = html; el._html = html; paintPortraits(el); }
+    const b = el.querySelector('[data-k="cdBtn"]'), d = Dealers.atCasino(k);
+    if (b && d) UI.btnState(b, { cost: Dealers.costOf(d) });
+  }
+
+  // ================= 荷官／店員改名（企劃 39-1、39-2、39-5）=================
+  let rnOpen = false;
+  function openRename(self) {
+    const H = CONFIG_CHARS.hints, max = CONFIG_CHARS.rename.staffMaxUnits;
+    const cur = self.dealer ? Dealers.nameOf(Dealers.byId(self.dealer)) : Dealers.staffName(self.staff);
+    const def = Dealers.defaultName(self);
+    const m = $('#modal');
+    m.innerHTML = `
+      <div class="ribbon px rn-rib"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas><span class="rn-title"></span></div>
+      <div class="rn-sub">名字會顯示在桌邊、面板和提示裡</div>
+      <div class="rn-box px"><input class="rn-in" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="名字"><button class="rn-clr" data-rn="clear" aria-label="清空">×</button></div>
+      <div class="rn-line"><span class="rn-msg"></span><span class="rn-cnt num"></span></div>
+      <button class="rn-restore" data-rn="restore"></button>
+      <div class="rn-btns"><button class="btn btn-ghost px" data-rn="cancel">取消</button><button class="btn btn-felt px" data-rn="ok">確定</button></div>`;
+    m.classList.add('rn');
+    m.querySelector('.rn-title').textContent = '幫 ' + cur + ' 改名';
+    paintPortraits(m);
+    const inp = m.querySelector('.rn-in'), msg = m.querySelector('.rn-msg'), cnt = m.querySelector('.rn-cnt'), ok = m.querySelector('[data-rn=ok]'), box = m.querySelector('.rn-box');
+    const restoreBtn = m.querySelector('[data-rn=restore]');
+    restoreBtn.textContent = '還原預設名字「' + def + '」';
+    restoreBtn.disabled = cur === def;
+    inp.value = cur;
+    let badShown = false, composing = false;
+    function refresh() {
+      if (!composing) { const v = inp.value.replace(/[\r\n]/g, ''); const f = Names.fit(v, max); if (f !== inp.value) inp.value = f; }
+      const name = Names.clean(inp.value), u = Names.units(name);
+      cnt.textContent = Math.ceil(u / 2) + '／' + (max / 2);
+      cnt.classList.toggle('full', u >= max - 1);
+      const r = Dealers.checkName(inp.value, self);
+      let err = '', cls = '';
+      if (r.err === 'empty' || !name) { err = H.emptyName; cls = 'empty'; }
+      else if (r.err === 'char') { err = H.badChar; cls = 'bad'; }
+      else if (r.err === 'bad' || badShown) { err = badShown || r.err === 'bad' ? H.badName : ''; cls = 'bad'; }
+      else if (r.err === 'dup') { err = H.dupName; cls = 'bad'; }
+      // 不雅字：按「確定」才說（和店名一樣），之前只檢查符號、空白、撞名
+      if (r.err === 'bad' && !badShown) { err = ''; cls = ''; }
+      msg.textContent = err || '最多 ' + (max / 2) + ' 個中文字（英文、數字算半個）';
+      msg.className = 'rn-msg ' + (err ? 'err ' + cls : '');
+      box.className = 'rn-box px ' + (cls === 'bad' ? 'bad' : cls === 'empty' ? 'empty' : '');
+      const off = !!err;
+      ok.className = 'btn px ' + (off ? 'btn-off' : 'btn-felt');
+      ok.disabled = off;
+    }
+    inp.addEventListener('compositionstart', () => { composing = true; });
+    inp.addEventListener('compositionend', () => { composing = false; refresh(); });
+    inp.addEventListener('input', () => { badShown = false; refresh(); });
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } });
+    function submit() {
+      if (ok.disabled) return;
+      const before = cur;
+      const r = Dealers.rename(self, inp.value);
+      if (r.err) { if (r.err === 'bad') badShown = true; refresh(); return; }
+      close();
+      Game.save();
+      if (r.name !== before) UI.toast(fill(H.renamed, { name: r.name }));
+      UI.refreshSheet();
+    }
+    function onClick(e) {
+      const b = e.target.closest('[data-rn]');
+      if (!b) return;
+      const a = b.dataset.rn;
+      if (a === 'clear') { inp.value = ''; badShown = false; refresh(); inp.focus(); }
+      else if (a === 'cancel') close();
+      else if (a === 'ok') submit();
+      else if (a === 'restore' && !b.disabled) {
+        const r = Dealers.rename(self, null);
+        if (r.err) { msg.textContent = r.err === 'dup' ? H.dupName : H.badName; msg.className = 'rn-msg err bad'; return; }
+        close(); Game.save(); UI.toast(fill(H.renamed, { name: r.name })); UI.refreshSheet();
+      }
+    }
+    function close() {
+      m.removeEventListener('click', onClick);
+      m.classList.add('hidden'); m.classList.remove('rn');
+      $('#modalScrim').classList.add('hidden');
+      rnOpen = false;
+    }
+    m.addEventListener('click', onClick);
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    UI.hideHint();
+    rnOpen = true;
+    refresh();
+    try { inp.focus(); inp.select(); } catch (e) { /* 忽略 */ }
+  }
+
+  // ================= 舊存檔轉換說明（Thor 退回 4）=================
+  // 讀到舊存檔、荷官熟練度轉成荷官角色時跳一次：小雨幾級、退多少、哪幾桌由誰接手。按「知道了」才清掉。
+  function noticeText(N) {
+    const lines = [];
+    lines.push('荷官改成「角色制」了：每張桌由一位有名字的荷官負責。');
+    if (N.oldRain > N.rain) lines.push(`1 號桌由小雨接手（最高 Lv${N.rain}），原本多出來的等級退還 ${Fmt.num(N.refund)} 金幣。`);
+    else lines.push(`1 號桌由小雨接手（Lv${N.rain}）。`);
+    N.handed.forEach(h => { const r = Dealers.R(h.id); lines.push(`${h.t} 號桌由${r ? r.name : ''}接手（Lv${h.lv}），發牌速度和原本一樣。`); });
+    if (N.refund > 0 && !(N.oldRain > N.rain)) lines.push(`超過荷官等級上限的部分，退還 ${Fmt.num(N.refund)} 金幣。`);
+    lines.push('沒練過荷官的桌，先由代班荷官顧著；可以到人力市場招募。');
+    return lines;
+  }
+  function checkNotice() {
+    const s = st();
+    if (!on() || !s || !s.p9Notice || UI.modalOpen() || UI.newsOpen) return;
+    if (typeof P4UI !== 'undefined' && P4UI.busy) return;
+    const m = $('#modal');
+    m.innerHTML = '<div class="ribbon px">荷官改版說明</div><div class="away p9-notice"></div><div class="ask-btns"><button class="btn btn-gold px" data-p9n="ok">知道了</button></div>';
+    const box = m.querySelector('.p9-notice');
+    noticeText(s.p9Notice).forEach(t => { const p = document.createElement('p'); p.textContent = t; box.appendChild(p); });
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    UI.hideHint();
+    const onClick = e => {
+      if (!e.target.closest('[data-p9n]')) return;
+      m.removeEventListener('click', onClick);
+      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
+      delete st().p9Notice; delete st().flags.p9Refund; Game.save();
+    };
+    m.addEventListener('click', onClick);
+  }
+
+  // ================= 按鈕 =================
+  // 回傳 'render'（要重畫面板）、true（處理了）、false（不是 P9 的按鈕）
+  function onAct(act, b, ctx) {
+    if (!on()) return false;
+    switch (act) {
+      case 'market': open(b.dataset.v); return true;
+      case 'mkBack': UI.closeSheet(); return true;
+      case 'mkTab': tab = b.dataset.v === 'mine' ? 'mine' : 'hire'; pick = null; return 'render';
+      case 'mkHire': {
+        const slot = b.dataset.slot === 'bonus' ? 'bonus' : Number(b.dataset.slot);
+        const d = Dealers.hire(slot);
+        if (d) { Game.save(); UI.toast(Dealers.nameOf(d) + ' 加入了！' + (d.at == null ? '（替補）' : '（' + Dealers.placeName(d.at) + '）')); }
+        return 'render';
+      }
+      case 'mkPick': pick = pick && pick.id === b.dataset.id ? null : { id: b.dataset.id }; return 'render';
+      case 'mkFor': pick = pick && pick.at === b.dataset.at ? null : { at: b.dataset.at }; return 'render';
+      case 'mkPlace': {
+        const v = b.dataset.at;
+        const at = v === 'bench' ? null : /^\d+$/.test(v) ? Number(v) : v;
+        if (Dealers.assign(b.dataset.id, at)) { Game.save(); pick = null; if (typeof Scene !== 'undefined' && Scene.render) Scene.render(); }
+        return 'render';
+      }
+      case 'rnDealer': openRename({ dealer: b.dataset.id }); return true;
+      case 'rnStaff': openRename({ staff: b.dataset.k2 }); return true;
+      case 'hireMgr': if (Dealers.hireManager()) { Game.save(); UI.toast(Dealers.staffName('manager') + ' 加入了！'); } return 'render';
+      case 'cDealerUp': { const d = ctx != null ? Dealers.atCasino(ctx) : null; if (d && Dealers.buyLevel(d)) Game.save(); return 'render'; }
+    }
+    return false;
+  }
+
+  // ================= 事件通知（Bus）=================
+  function init() {
+    if (!on()) return;
+    const H = CONFIG_CHARS.hints;
+    Bus.on('bossTreat', e => { if (typeof Scene !== 'undefined') Scene.bigText(e.ti, H.bossTreat); });
+    Bus.on('rivalMeet', () => UI.toast(H.rivalFirst));
+    Bus.on('legendArrive', () => UI.toast(H.legendArrive));
+    Bus.on('legendLeave', () => UI.toast(H.legendLeave));
+    // 舊存檔轉換說明：讀檔後（沒有其他視窗時）跳一次
+    setInterval(checkNotice, 1000);
+  }
+
+  return {
+    init, checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, paintPortraits,
+    get tab() { return tab; }, get rnOpen() { return rnOpen; },
+  };
+})();

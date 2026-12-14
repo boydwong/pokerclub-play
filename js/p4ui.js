@@ -8,18 +8,34 @@ const P4UI = (() => {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const paintIcons = root => root.querySelectorAll('canvas[data-icon]').forEach(cv => { if (!cv._p) { Px.paintIcon(cv, cv.dataset.icon); cv._p = 1; } });
   const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
-  const SHORT = { clerk: '小陳', student: '阿哲', teacher: '林伯', driver: '阿明', owl: '夜貓設計師', mom: '家管美玲', prof: '數學教授', streamer: '直播主', pro: '老 K', tourist: '觀光客', techie: '科技新貴', tycoon: '陳董' };
-  const RARITY = { common: '普通', uncommon: '少見', rare: '稀有' };
+  const SHORT = { clerk: '小陳', student: '阿哲', teacher: '林伯', driver: '阿明', owl: '夜貓設計師', mom: '家管美玲', prof: '數學教授', streamer: '直播主', pro: '老 K', tourist: '觀光客', techie: '科技新貴', tycoon: '陳董',
+    auntie: '阿桃姨', ol: '小琪', nurse: '小婷', boss: '王總', heir: 'Kevin', shark: 'Ace', madam: 'Vivi', spade: '黑桃夫人' };   // P9 新客人
+  const RARITY = { common: '普通', uncommon: '少見', rare: '稀有', legend: '傳說' };
   const QUOTES = {
     clerk: '主管今天又臨時開會，我需要打兩手牌冷靜一下。', student: '我這手是詐唬，你猜到了嗎？', teacher: '教了三十年數學，現在換我算你們的牌。',
     driver: '凌晨收班，來這裡比回家看電視有趣。', owl: '白天畫圖，晚上看牌，靈感都是從這裡來的。', mom: '六點前一定要走喔，孩子要吃飯！',
     prof: '從期望值來看，我應該棄牌……但我想看看。', streamer: '大家好～今天帶你們來看一間很有氣氛的牌館！', pro: '以前在大比賽打過決賽桌，現在只想輕鬆玩。',
     tourist: '我們那裡沒有這樣的地方，太有趣了！', techie: '剛結束一個專案，今天全部押上也沒關係。', tycoon: '年輕人，這間店經營得不錯。',
+    // P9 新客人（企劃 5 第 36 節的個性；台詞 Stark 依個性寫）
+    auntie: '來來來，我把隔壁攤的也叫來了，湊一桌！', ol: '小陳你等我一下，我打完這份報告就下來。', nurse: '剛下夜班，坐一下就好……再一手。',
+    boss: '今天大家喝的都算我的！', heir: '這點錢？輸了就算了，走啦！', shark: '……換桌。這桌太軟了。',
+    madam: '親愛的，陪我玩兩把再去吃宵夜。', spade: '……今晚的牌，很美。',
   };
   const PERSONA = {
     clerk: '下班來放鬆，話不多', student: '愛詐唬，輸了也笑嘻嘻', teacher: '慢條斯理，很有耐心', driver: '收班後來，一坐就很久',
     owl: '只在夜裡出沒，安靜專注', mom: '開朗健談，要趕回家煮飯', prof: '打法很緊，算機率算到一半', streamer: '熱鬧外向，到哪都想拍',
     pro: '傳奇人物，大家都想跟他過招', tourist: '好奇什麼都想試，玩一下就走', techie: '錢多、愛冒險，大戶', tycoon: '低調的老派大老闆，大戶中的大戶',
+    auntie: '熱心又大嗓門，到哪都揪人', ol: '小陳的同事，下班一起來', nurse: '下夜班來放鬆，安靜有耐心', boss: '豪爽愛請客，大家都叫他王老闆',
+    heir: '出手闊氣，輸了就走', shark: '冷靜的職業玩家，專挑軟桌', madam: '優雅有派頭，總帶著閨蜜', spade: '沒人知道她是誰，只在深夜出現在最好的那桌',
+  };
+  // P9：剪影提示（企劃 37-1、37-2）
+  const SIL_HINT = { ol: '常和某位上班族一起來', spade: '聽說有位神秘女士，只在深夜出現在最好的那桌……（收錄 15 位客人後才有機會遇到）' };
+  // P9：圖鑑頭銜（6／12／16／20）
+  const titleSteps = () => {
+    const T = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled && CONFIG_CHARS.codexReward ? CONFIG_CHARS.codexReward.titles : { 6: '熟面孔' };
+    const out = Object.keys(T).map(Number).sort((a, b) => a - b).map(n => ({ n, name: T[n] }));
+    if (!(typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled)) out.push({ n: C().guests.types.length, name: '閱人無數' });
+    return out;
   };
   // 名氣段位面板：每段解鎖什麼（美術規範 h1）
   const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '活動（即將開放）；新客人：直播主、老 K、觀光客',
@@ -106,7 +122,7 @@ const P4UI = (() => {
     Px.drawFloor(c, W, H, 0);
     Px.box(c, 6, H - 6, 34, 6, '#3C2414'); c.fillStyle = '#7A4A28'; for (let i = 8; i < 38; i += 4) c.fillRect(i, H - 4, 2, 4);
     const t = P.table != null ? st().tables[P.table] : null;
-    const tb = { cx: 112, cy: 40, state: t && t.state !== 'playing' ? 'wait' : 'run', game: 'holdem', seated: [], guests: {}, dealer: Px.dealerOf(t ? t.dealerSeed : 3) };
+    const tb = { cx: 112, cy: 40, state: t && t.state !== 'playing' ? 'wait' : 'run', game: 'holdem', seated: [], guests: {}, dealer: (() => { const d = t && typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atTable(P.table) : null; return d ? Px.dealerLook(d.id) : Px.tempDealerLook((P.table || 0) + 1); })() };   // P9：那桌的荷官本人
     const seated = t ? t.guests.filter(g => g.phase !== 'walkIn') : [];
     (seated.length ? seated : [{ seat: 1, typeId: 'clerk', seed: 11 }, { seat: 4, typeId: 'teacher', seed: 12 }, { seat: 6, typeId: 'driver', seed: 13 }]).forEach(g => {
       tb.seated.push(g.seat);
@@ -338,6 +354,7 @@ const P4UI = (() => {
     return 'sil';
   }
   function slotHint(ty) {
+    if (SIL_HINT[ty.id] && !P4.got(ty.id)) return SIL_HINT[ty.id];
     const keys = Object.keys(ty.slotMult || {}).filter(k => k !== '_other');
     if (!keys.length) return '偶爾會出現';
     return keys.join('、') + '比較常出現';
@@ -360,24 +377,35 @@ const P4UI = (() => {
   }
   function codexSheetHtml() {
     const n = Game.codexGotCount(), total = C().guests.types.length;
-    const nextTitle = n < 6 ? `收錄 6 位得頭銜「熟面孔」` : n < total ? `全收錄得頭銜「閱人無數」` : '頭銜「閱人無數」';
-    const goal = n < 6 ? 6 : total;
-    const cells = C().guests.types.map((ty, i) => {
+    const steps = titleSteps(), nx = steps.find(x => n < x.n), cur = steps.filter(x => n >= x.n).pop();
+    const nextTitle = nx ? `收錄 ${nx.n} 位得頭銜「${nx.name}」` : `頭銜「${cur.name}」`;
+    const goal = nx ? nx.n : total;
+    const cell = (ty, i) => {
       const m = dexState(ty), c = st().codex[ty.id] || { seen: 0 };
       const open = ty.fameLv <= st().fameTierLv;
       let sub;
       if (m === 'got') sub = `<div class="sub">${RARITY[ty.rarity]}・${esc(slotHint(ty).replace('比較常出現', '常客'))}</div>`;
       else if (m === 'seen') sub = `<div class="cnt num">見過 ${c.seen} / ${P4.needOf(ty)} 次</div><div class="mini"><i style="width:${Math.min(100, c.seen / P4.needOf(ty) * 100)}%"></i></div>`;
       else sub = `<div class="sub">${open ? esc(slotHint(ty)) : esc(P4.tierInfo(ty.fameLv).name) + '後出現'}</div>`;
-      return `<div class="cell px ${m}${dexSel === ty.id ? ' sel' : ''}" data-act="dex" data-id="${ty.id}" data-i="${i}">
-        ${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}<span class="dexpic"></span>
+      // P8 小修：開過壞牌彩池的輸家，圖鑑卡畫「壞牌傳奇」徽章
+      const bbjLegend = m === 'got' && st().bbj && Array.isArray(st().bbj.legends) && st().bbj.legends.includes(ty.id);
+      return `<div class="cell px ${m}${ty.rarity === 'legend' ? ' legend' : ''}${dexSel === ty.id ? ' sel' : ''}" data-act="dex" data-id="${ty.id}" data-i="${i}">
+        ${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}${bbjLegend ? '<span class="bbjl" title="壞牌傳奇">壞牌傳奇</span>' : ''}<span class="dexpic"></span>
         <div class="nm">${m === 'sil' ? '？？？' : esc(ty.name)}</div>${sub}</div>`;
-    }).join('');
+    };
+    // P9：分成「常客」「稀客」「傳說」三區（企劃 37-4）；沒開 P9 時照舊一整格
+    const all = C().guests.types.map((ty, i) => ({ ty, i }));
+    const P9 = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled;
+    const grid = list => `<div class="grid">${list.map(x => cell(x.ty, x.i)).join('')}</div>`;
+    const cells = P9
+      ? [['常客', x => x.ty.rarity === 'common'], ['稀客', x => x.ty.rarity === 'uncommon' || x.ty.rarity === 'rare'], ['傳說', x => x.ty.rarity === 'legend']]
+          .map(([nm, f]) => { const l = all.filter(f); return l.length ? `<div class="dex-sec">${nm}<span class="num">${l.filter(x => P4.got(x.ty.id)).length} / ${l.length}</span></div>` + grid(l) : ''; }).join('')
+      : null;
     return `<div class="page-head">
         <div class="ph-row"><button class="back px" data-act="dexBack" aria-label="返回">‹</button><h2>客人圖鑑</h2><span class="ph-count num">收錄 ${n} / ${total}</span></div>
         <div class="ph-bar"><div class="meter" style="flex:1"><i style="width:${Math.min(100, n / goal * 100).toFixed(1)}%"></i></div><span>${nextTitle}</span></div>
-        <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%${n >= total ? '・頭銜「閱人無數」' : n >= 6 ? '・頭銜「熟面孔」' : ''}</div>
-      </div><div class="grid">${cells}</div>`;
+        <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%${cur ? '・頭銜「' + cur.name + '」' : ''}</div>
+      </div>${cells != null ? cells : grid(all)}`;
   }
   function paintDex(sh) {
     sh.querySelectorAll('.cell[data-id]').forEach(cell => {
@@ -400,6 +428,13 @@ const P4UI = (() => {
     if (M.bigPotChance) fx.push('他坐的桌大底池機率 ×' + M.bigPotChance);
     if (M.heatOnArrive) fx.push('走進門時熱度 +' + M.heatOnArrive);
     if (M.tableStayTick) fx.push('同桌客人待得更久');
+    // P9 特殊行為
+    if (ty.group) fx.push(ty.group.sharePatience ? '一定帶閨蜜，一起等、一起走' : '常揪朋友一起來');
+    if (ty.partner) fx.push('和小陳同桌時兩人都多坐一會');
+    if (ty.treat) fx.push('他那桌開出大底池就請全店喝飲料');
+    if (ty.shark) fx.push('那桌抽水 ×' + ty.shark.tableRakeMult + '，但同桌散客坐得短');
+    if (ty.drinkChanceMult) fx.push('那桌點飲料 ×' + ty.drinkChanceMult);
+    if (ty.rarity === 'legend') fx.push('離開時留下一張黑桃 A');
     if (ty.minTier) fx.push('只去' + CONFIG.tiers[ty.minTier - 1].name + '以上');
     let most = -1; (c.tc || []).forEach((v, i) => { if (v > 0 && (most < 0 || v > c.tc[most])) most = i; });
     const chips = `<span class="chip" style="color:var(--brass-light)">${m === 'got' ? '收錄' : m === 'seen' ? '見過' : '未見過'}</span><span class="chip">${RARITY[ty.rarity]}</span>` + (m === 'got' ? `<span class="chip">${esc(slotHint(ty).replace('比較常出現', '常客'))}</span>` : '');
@@ -411,6 +446,8 @@ const P4UI = (() => {
           <div><span>效果</span><span style="color:var(--ok)">${esc(fx.join('、') || '標準客人')}</span></div>
           <div><span>常出現</span><span>${esc(Object.keys(ty.slotMult || {}).filter(k => k !== '_other').join('、') || '不挑時段')}</span></div>
           <div><span>來店紀錄</span><span>見過 ${c.seen} 次${most >= 0 ? '・最常坐 ' + (most + 1) + ' 號桌' : ''}</span></div>
+          ${id === 'clerk' && P4.got('ol') ? '<div><span>好同事</span><span>小琪</span></div>' : ''}
+          ${st().bbj && Array.isArray(st().bbj.legends) && st().bbj.legends.includes(id) ? '<div><span>徽章</span><span style="color:var(--gold)">壞牌傳奇</span></div>' : ''}
         </div>`;
     } else if (m === 'seen') {
       body = `<div class="kv num"><div><span>來店紀錄</span><span>見過 ${c.seen} / ${P4.needOf(ty)} 次</span></div><div><span>收錄後</span><span>看得到個性、效果和小故事</span></div></div>`;
@@ -482,7 +519,8 @@ const P4UI = (() => {
       Game.save();
       UI.refreshSheet();
     });
-    Bus.on('autoResolved', () => { notice(esc(C().hints.autoResolved)); if (cardOpen) closeCard(); });
+    // P9：有場務經理時寫「蘇經理幫你處理了」（改名後用暱稱）
+    Bus.on('autoResolved', () => { notice(esc(P4.managerDid && typeof Dealers !== 'undefined' ? Dealers.staffName('manager') + '幫你處理了。' : C().hints.autoResolved)); if (cardOpen) closeCard(); });
     Bus.on('eventPending', () => updateEnv());
   }
   function frame(dtMs) {

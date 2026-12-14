@@ -28,7 +28,7 @@ const Game = (() => {
   // 每個效果：{ id, until(俱樂部秒數，含離線時間＝現實時間), table(第幾張桌，從 0 算；null＝全店),
   //            arrivalMult 來客、rakeMult 抽水、stayMult 停留、patienceMult 耐心、handTimeMult 發牌時間、guestWeight{客人id:倍率} }
   // 沒寫的倍率視為 1。離線計算不套用（企劃 P4 實作備註）。
-  const MOD_KEYS = ['arrivalMult', 'rakeMult', 'stayMult', 'patienceMult', 'handTimeMult'];
+  const MOD_KEYS = ['arrivalMult', 'rakeMult', 'stayMult', 'patienceMult', 'handTimeMult', 'betMult'];   // betMult：P9 事件 #19 娛樂桌下注上限（只作用在 m.casino 那張娛樂桌）
   function activeMods() {
     if (!S.mods) S.mods = [];
     if (S.mods.some(m => m.until != null && m.until <= S.clubAgeSec)) S.mods = S.mods.filter(m => m.until == null || m.until > S.clubAgeSec);
@@ -42,19 +42,15 @@ const Game = (() => {
 
   // ---- 新存檔 ----
   function newTable(idx) {
-    const names = CONFIG.proto.dealerNames;
     return {
       id: idx + 1,            // 第幾號桌
       tierId: 1,              // 盲注等級
       tableLevel: 1,          // 牌桌等級
-      dealerLv: 0,            // 荷官熟練度
-      serviceLv: 0,           // 桌邊服務
+      serviceLv: 0,           // 座椅舒適（P9 前叫「桌邊服務」）；荷官改成角色，存在 S.dealers（js/dealers.js）
       guests: [],             // 這桌的客人（含正在走過來的）
       state: 'waiting',       // 'waiting' 等人中 ／ 'playing' 發牌中
       handTimer: 0,           // 這一手已經打了幾秒
       hands: 0,               // 這桌累計手數
-      dealerName: names[idx % names.length],
-      dealerSeed: 3 + idx * 4,
       noRake: 0,              // P4 事件：接下來幾手不抽水
       pausedUntil: 0,         // P4 事件：暫停發牌到俱樂部第幾秒（客人不會因此流失）
     };
@@ -120,6 +116,10 @@ const Game = (() => {
       clubNameChangedAt: null,// 上次改名的時間（毫秒；冷卻用）
       gameId: null,           // 8 位數字遊戲 ID（綁定 Google 後才有）
       gameIdUid: null,        // 這個 ID 屬於哪個帳號（換帳號時不會拿錯）
+      // ---- P9 荷官、人力市場、店員（js/dealers.js）、新客人（js/chars.js）----
+      ...(typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.fresh() : {}),
+      treatAt: null,          // 王總上次請客（俱樂部秒數）
+      legend: { lastDay: null, rollDay: null },   // 黑桃夫人：上次出現的現實日期、上次擲骰的遊戲日
     };
   }
 
@@ -128,7 +128,9 @@ const Game = (() => {
   const nextTierOf = t => CONFIG.tiers[t.tierId] || null;
 
   // 發牌秒數 = 12 × 0.92^荷官等級（× P4 事件的發牌時間效果）
-  const handSec = t => CONFIG.time.baseHandSec * Math.pow(CONFIG.upgrades.dealer.handTimeMult, t.dealerLv) * modMult('handTimeMult', t);
+  // P9：荷官是角色，速度看這桌的荷官（代班荷官固定 12 秒；js/dealers.js）
+  const baseHandSec = t => typeof Dealers !== 'undefined' ? Dealers.baseHandSec(t) : CONFIG.time.baseHandSec;
+  const handSec = t => baseHandSec(t) * modMult('handTimeMult', t);
 
   // 牌桌等級倍率 = (1 + 0.1 ×(等級−1)) × 2^(已達里程碑數)
   function levelMult(lv) {
@@ -142,8 +144,10 @@ const Game = (() => {
 
   // 桌邊服務加成
   // P8：彩池提撥讓客人坐得比較短（Jackpot.stayMult）；飲料吧台讓等開桌的客人更有耐心（Food.patienceMult）
-  const stayBonus = t => (1 + CONFIG.upgrades.service.stayBonus * t.serviceLv) * (typeof Jackpot !== 'undefined' ? Jackpot.stayMult() : 1);
-  const patienceBonus = t => (1 + CONFIG.upgrades.service.patienceBonus * t.serviceLv) * (typeof Food !== 'undefined' ? Food.patienceMult() : 1);
+  // P9：「桌邊服務」改成「座椅舒適」：每級停留 +10%，不再加耐心
+  const p9 = () => typeof Dealers !== 'undefined' && Dealers.on();
+  const stayBonus = t => (p9() ? Dealers.seatStayMult(t) : 1 + CONFIG.upgrades.service.stayBonus * t.serviceLv) * (typeof Jackpot !== 'undefined' ? Jackpot.stayMult() : 1);
+  const patienceBonus = t => (p9() ? 1 : 1 + CONFIG.upgrades.service.patienceBonus * t.serviceLv) * (typeof Food !== 'undefined' ? Food.patienceMult() : 1);
 
   // 每手抽水（n 在座人數，whales 在座大戶數；potAdd：P4 依客人種類加總的底池加成，有給就用它取代 whales × 30%）
   function rakeFor(t, n, whales, potAdd) {
@@ -151,16 +155,17 @@ const Game = (() => {
     const add = potAdd != null ? potAdd : CONFIG.guest.whale.potBonus * (whales || 0);
     const pot = tier.bb * c.potPerPlayerBB * n * Math.max(0, 1 + add);
     const base = Math.min(pot * c.rakeRate, tier.bb * c.rakeCapBB);
-    return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult();
+    return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult() * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1);   // P9：鯊魚 Ace 在桌 ×1.15
   }
   // ---- P4 客人圖鑑 ----
   const codexGotCount = () => p4On() ? Object.keys(S.codex || {}).filter(k => S.codex[k] && S.codex[k].got).length : 0;
-  // 圖鑑的永久抽水加成：每收錄 1 位 +0.2%；收錄 6 位再 +1%；全收錄再 +2%
+  // 圖鑑的永久抽水加成：每收錄 1 位 +0.2%；收錄 6 位再 +1%；12 位再 +2%；P9：16 位再 +1%、20 位（全滿）再 +1%（企劃 37-4）
   function codexRakeBonus(n) {
     if (!p4On()) return 0;
-    const R = CONFIG_P4.guests.reward, total = CONFIG_P4.guests.types.length;
+    const R = CONFIG_P4.guests.reward, X = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled ? CONFIG_CHARS.codexReward : null;
     if (n == null) n = codexGotCount();
-    return n * R.perCollectRake + (n >= 6 ? R.set6Rake : 0) + (n >= total ? R.set12Rake : 0);
+    const at12 = X ? 12 : CONFIG_P4.guests.types.length;
+    return n * R.perCollectRake + (n >= 6 ? R.set6Rake : 0) + (n >= at12 ? R.set12Rake : 0) + (X && n >= 16 ? X.set16Rake : 0) + (X && n >= 20 ? X.set20Rake : 0);
   }
   const codexRakeMult = () => 1 + codexRakeBonus();
 
@@ -230,9 +235,10 @@ const Game = (() => {
     }
     return { n, cost: sum };
   }
+  // P9：升的是這桌荷官本人（代班荷官不能升級 → Infinity）
   function dealerCost(t) {
-    const u = CONFIG.upgrades.dealer;
-    return tierOf(t).levelBase * u.costMult * Math.pow(u.costGrowth, t.dealerLv);
+    const d = typeof Dealers !== 'undefined' ? Dealers.dealerOf(t) : null;
+    return d ? Dealers.costOf(d) : Infinity;
   }
   function serviceCost(t) {
     const u = CONFIG.upgrades.service;
@@ -243,7 +249,7 @@ const Game = (() => {
 
   // ---- 解鎖狀態 ----
   const dealerVisible = () => !!S.flags.dealerUnlocked;
-  const serviceVisible = () => S.tables.length >= CONFIG.unlocks.serviceAtTables;
+  const serviceVisible = () => p9() ? Dealers.seatVisible() : S.tables.length >= CONFIG.unlocks.serviceAtTables;
   const tierUpVisible = () => S.lifetimeEarned >= CONFIG.tiers[1].unlockLifetime || S.tables.some(t => t.tierId > 1);
   const heatVisible = () => S.tables.length >= CONFIG.unlocks.heatBarAtTables;
   // 「活動（即將開放）」：P4 開啟時改成名氣段位 3（企劃第 18 節）
@@ -277,11 +283,8 @@ const Game = (() => {
     return true;
   }
   function buyDealer(t) {
-    if (t.dealerLv >= CONFIG.upgrades.dealer.max) return false;
-    if (!spend(dealerCost(t))) return false;
-    t.dealerLv++;
-    Bus.emit('upgrade', { table: t, kind: 'dealer' });
-    return true;
+    const d = typeof Dealers !== 'undefined' ? Dealers.dealerOf(t) : null;
+    return d ? Dealers.buyLevel(d) : false;
   }
   function buyService(t) {
     if (t.serviceLv >= CONFIG.upgrades.service.max) return false;
@@ -337,6 +340,7 @@ const Game = (() => {
       S.lastSaveTime = DeviceClock.now();
       S.rev = (S.rev || 0) + 1;
       localStorage.setItem(CONFIG.save.key, JSON.stringify(toSave()));
+      if (typeof Dealers !== 'undefined') Dealers.writeBackup(S);   // P9 版本保護：另外留一份荷官資料（見 DECISIONS P9 修正）
       return true;
     } catch (e) {
       console.warn('存檔失敗（不影響遊戲）', e);
@@ -378,6 +382,7 @@ const Game = (() => {
       phase: 'seated',
       isRegular: g.isRegular === true,
       visits: int(g.visits, 1, 1),
+      pt: g.pt === true, sk: g.sk === true, legend: g.legend === true,   // P9：搭檔加過、被鯊魚扣過、傳說客人
     };
   }
   function sanitizeTable(t, i) {
@@ -387,15 +392,12 @@ const Game = (() => {
     // 盲注等級不是 1～7 的整數 → 當作壞資料，回到入門桌（不夾到 7，免得壞存檔反而變最高級）
     base.tierId = (Number.isInteger(t.tierId) && t.tierId >= 1 && t.tierId <= CONFIG.tiers.length) ? t.tierId : 1;
     base.tableLevel = int(t.tableLevel, 1, 1, U.tableLevel.max);
-    base.dealerLv = int(t.dealerLv, 0, 0, U.dealer.max);
     base.serviceLv = int(t.serviceLv, 0, 0, U.service.max);
     base.hands = num(t.hands, 0, 0);
     base.state = t.state === 'playing' ? 'playing' : 'waiting';
     base.handTimer = num(t.handTimer, 0, 0, CONFIG.time.baseHandSec);
     base.noRake = int(t.noRake, 0, 0, 100);
     base.pausedUntil = num(t.pausedUntil, 0, 0);
-    if (typeof t.dealerName === 'string' && t.dealerName) base.dealerName = t.dealerName.slice(0, 8);
-    base.dealerSeed = int(t.dealerSeed, base.dealerSeed, 0);
     const used = new Set();
     base.guests = (Array.isArray(t.guests) ? t.guests : []).map(g => sanitizeGuest(g, used)).filter(Boolean);
     base.id = i + 1;                                // 桌號一律依順序重編（數字）
@@ -443,6 +445,7 @@ const Game = (() => {
         Object.keys(m.guestWeight).forEach(k => { if (guestTypeIds().includes(k)) o.guestWeight[k] = num(m.guestWeight[k], 1, 0.01, 100); });
       }
       if (typeof m.kind === 'string') o.kind = m.kind.slice(0, 20);
+      if (m.casino === 'bj' || m.casino === 'bac') o.casino = m.casino;   // P9 事件 #19：作用在哪張娛樂桌
       return o;
     });
     sanitizeP4(d, s);
@@ -450,6 +453,10 @@ const Game = (() => {
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
     if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
     if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值
+    if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
+    s.treatAt = d.treatAt == null ? null : num(d.treatAt, null, 0);
+    const lg = d.legend && typeof d.legend === 'object' ? d.legend : {};
+    s.legend = { lastDay: typeof lg.lastDay === 'string' ? lg.lastDay.slice(0, 12) : null, rollDay: Number.isInteger(lg.rollDay) ? lg.rollDay : null };
     // 客人 id 不能跟已有的重複
     const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);
@@ -489,6 +496,7 @@ const Game = (() => {
         shown: num(p.shown, 0, 0),
         offline: p.offline === true,
       };
+      if (p.casino === 'bj' || p.casino === 'bac') s.events.pending.casino = p.casino;   // P9 #19
     }
     s.codex = {};
     if (d.codex && typeof d.codex === 'object') ids.forEach(id => {
@@ -533,11 +541,12 @@ const Game = (() => {
   }
   function clearSave() {
     try { localStorage.removeItem(CONFIG.save.key); } catch (e) { /* 忽略 */ }
+    if (typeof Dealers !== 'undefined') Dealers.clearBackup();
   }
 
   return {
     get S() { return S; }, set S(v) { S = v; },
-    newState, newTable, tierOf, nextTierOf, handSec, levelMult, nextMilestone, stayBonus, patienceBonus,
+    newState, newTable, tierOf, nextTierOf, handSec, baseHandSec, levelMult, nextMilestone, stayBonus, patienceBonus,
     rakeFor, fameLevel, fameMult, gameMinutes, timeSlotsUnlocked, slotAt, slotMult, heatMult, openingMult,
     heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods, p4On, codexGotCount, codexRakeBonus, qualifiedTier, newEvents,
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, dealerCost, serviceCost, newTableCost, canAddTable,

@@ -75,7 +75,10 @@ const Casino = (() => {
   }
   const sideCost = k => topBase() * cfg(k).sideBet.costLevelBase;
   const sideAvailable = k => T(k).betLv >= C().unlock.sideBetAtBetLv;
-  const roundSec = k => cfg(k).roundSec;   // P5 前固定（企劃 31-3）
+  // P9：派了正式荷官 → 每級 ×0.92、快手再快；代班荷官固定 15／20 秒（企劃 31-3）
+  const roundSec = k => typeof Dealers !== 'undefined' ? Dealers.casinoRoundSec(k, cfg(k).roundSec) : cfg(k).roundSec;
+  // P9 事件 #19：這張娛樂桌下注上限 ×2（30 分）
+  const betBuff = k => Game.activeMods().reduce((m, x) => x.casino === k && x.betMult ? m * x.betMult : m, 1);
   // 平均每注（畫面與離線用）：最高大盲 × betBB × 下注上限倍率 × 平均下注習慣
   const avgBet = (k, lv) => topBB() * cfg(k).betBB * betMult(lv == null ? T(k).betLv : lv) * cfg(k).avgBetHabit;
   // 平均莊家優勢（每 1 單位主注）
@@ -92,7 +95,10 @@ const Casino = (() => {
     const s = st(), top = topTier().id, key = k === 'bj' ? 'w21' : 'wBac';
     const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1);
     const list = CONFIG_P4.guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || top >= ty.minTier) && C().guests[ty.id] && C().guests[ty.id][key] > 0);
-    const w = list.map(ty => C().guests[ty.id][key] * gw(ty.id));
+    // P9 招財荷官：大戶（科技新貴、陳董、王總、Vivi）來這桌的權重 ×1.3／×1.6／×2
+    const lucky = typeof Dealers !== 'undefined' ? Dealers.casinoWhaleMult(k) : 1;
+    const big = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.proto9 ? CONFIG_P5.proto9.bigBettors : ['techie', 'tycoon'];
+    const w = list.map(ty => C().guests[ty.id][key] * gw(ty.id) * (big.includes(ty.id) ? lucky : 1));
     const sum = w.reduce((a, b) => a + b, 0);
     if (!sum) return null;
     let r = Math.random() * sum;
@@ -118,7 +124,10 @@ const Casino = (() => {
     t.guests.push(g);
     // 圖鑑：坐娛樂桌一樣算「走進店裡」；直播主進門熱度 +2（企劃 30-1）
     if (typeId && Game.p4On() && typeof P4 !== 'undefined') {
+      // P9 親切荷官：還沒收錄的客人第一次來，圖鑑多算幾次
+      const ex = typeof Dealers !== 'undefined' && !P4.got(typeId) ? Dealers.casinoExtraSight(k) : 0;
       P4.seeType(typeId, 1, null, null);
+      if (ex && !P4.got(typeId)) P4.seeType(typeId, ex, null, null);
       const ty = P4.typeOf(typeId);
       if (!quiet && ty && ty.mods.heatOnArrive && Game.heatVisible()) Game.addHeat(ty.mods.heatOnArrive, 'streamer');
     }
@@ -127,7 +136,7 @@ const Casino = (() => {
 
   // ================= 每局 =================
   // 每位客人下注 = 最高大盲 × betBB × 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5
-  const betOf = (k, g) => topBB() * cfg(k).betBB * betMult(T(k).betLv) * g.habit * rand(0.5, 1.5);
+  const betOf = (k, g) => topBB() * cfg(k).betBB * betMult(T(k).betLv) * g.habit * rand(0.5, 1.5) * betBuff(k);
   function rollBJ(k) {
     const F = cfg(k), t = T(k);
     let R = 0, E = 0, sumBet = 0;
@@ -198,7 +207,7 @@ const Casino = (() => {
     const B = C().bigWin;
     let bigWin = false, heat = 0;
     if (out.R <= -B.lossVsAvgBet * out.avgBet && s.clubAgeSec - t.lastBigAt >= B.cooldownSec) {
-      bigWin = true; heat = B.heat;
+      bigWin = true; heat = typeof Dealers !== 'undefined' && Dealers.casinoFortune(k) ? 2 : B.heat;   // P9 好運荷官：+1 改 +2
       t.lastBigAt = s.clubAgeSec; t.bigWins++; t.bigHeat += heat;
       if (Game.p4On() && typeof P4 !== 'undefined') P4.addHeat(heat, 'casino'); else Game.addHeat(heat, 'casino');
       s.flags.casinoBigWin = true;
@@ -418,7 +427,7 @@ const Casino = (() => {
   return {
     on, KINDS, cfg, newCasino, newTable, areaOpen, bacUnlocked, canOpen, isOpen, anyOpen, bacByFame, areaNeed, pokerTables,
     topTier, topBB, openCost, betMult, nextBetMilestone, betCost, betCostN, betMaxAffordable, sideCost, sideAvailable,
-    roundSec, avgBet, avgEdge, arrivalPerMin, pickType, seatGuest, settle, stats, tick, offlineMinute, afterOffline, repopulate,
+    roundSec, betBuff, avgBet, avgEdge, arrivalPerMin, pickType, seatGuest, settle, stats, tick, offlineMinute, afterOffline, repopulate,
     openTable, buyBet, buySide, share, sanitize, fillLookup, demandD, debug,
     T,
   };

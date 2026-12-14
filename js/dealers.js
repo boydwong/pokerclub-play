@@ -1,0 +1,422 @@
+// P9 荷官角色（取代「荷官熟練度」）、人力市場、座椅舒適、場務經理、店員名字（規則）
+// 規格：docs/企劃/3_彩池餐飲荷官.md 第 23～26 節、docs/企劃/5_角色擴充與改名.md 第 38、39 節、docs/企劃/4_娛樂桌.md 第 31-3 節
+// 數字在 CONFIG_P5.dealers／seat／staff（js/config.js）；畫面在 js/p9ui.js
+// 存檔欄位（Game.S）：
+//   dealers: [{ id 名冊 id, lv 等級, at 在哪（撲克桌的索引 0～／'bj'／'bac'／null＝替補）, nick 暱稱（沒改＝null）}]
+//   market:  { slots: [{ id }｜{ id:null, refillAt }]（3 格）, nextRefreshAt（俱樂部秒數）, bonus: { id, until }｜null }
+//   manager: 有沒有請場務經理；staffNick: { bartender, chef, manager }（沒改＝null）
+// 會發出的 Bus 事件：dealerHire {d}、dealerMove {d}、dealerUp {d}、managerHire
+const Dealers = (() => {
+  const C = () => CONFIG_P5.dealers;
+  const st = () => Game.S;
+  const on = () => typeof CONFIG_P5 !== 'undefined' && !!CONFIG_P5.enabled && !!CONFIG_P5.dealers;
+  const HOUR = 3600;
+  const roster = () => C().roster;
+  const R = id => roster().find(x => x.id === id) || null;
+  const ids = () => roster().map(x => x.id);
+  const list = () => (st() && st().dealers) || [];
+  const byId = id => list().find(d => d.id === id) || null;
+  const starOf = d => (R(d.id) || { star: 1 }).star;
+  const spOf = d => (R(d.id) || { sp: 'steady' }).sp;
+  const specName = sp => C().specialties[sp] ? C().specialties[sp].name : '';
+  const maxLv = d => C().maxLvByStar[starOf(d)] || 6;
+  const fameOk = lv => !Game.p4On() || st().fameTierLv >= lv;
+  const M = () => (Game.p4On() && typeof P4 !== 'undefined') ? P4.M() : (typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.M.baseM : 100);
+
+  // ================= 新遊戲 =================
+  function fresh() {
+    return {
+      dealers: [{ id: C().starter, lv: 0, at: 0, nick: null }],
+      market: { slots: [], nextRefreshAt: null, bonus: null },
+      manager: false,
+      staffNick: { bartender: null, chef: null, manager: null },
+      saveVer: 9,                // 存檔結構版本（P9 起）
+    };
+  }
+
+  // ================= 名字、性別、在哪 =================
+  // 顯示名字一律走這裡（企劃 39-2）：有暱稱用暱稱，沒有用名冊名字
+  const nameOf = d => (d && d.nick) || (d && R(d.id) ? R(d.id).name : '');
+  const genderOf = d => (d && R(d.id) && R(d.id).g) || 'm';
+  const pron = d => (CONFIG_CHARS.pronoun || { f: '她', m: '他' })[genderOf(d)] || '他';
+  const STAFF = ['bartender', 'chef', 'manager'];
+  const staffName = k => (st() && st().staffNick && st().staffNick[k]) || CONFIG_P5.staff[k].name;
+  const atTable = ti => list().find(d => d.at === ti) || null;
+  const atCasino = k => list().find(d => d.at === k) || null;
+  const placeName = at => at == null ? '替補' : at === 'bj' ? '21 點桌' : at === 'bac' ? '百家樂桌' : (at + 1) + ' 號桌';
+  const tiOf = t => st().tables.indexOf(t);
+  const dealerOf = t => atTable(tiOf(t));
+
+  // ================= 發牌速度 =================
+  const U = () => CONFIG.upgrades.dealer;
+  function fastMult(d) {
+    if (!d || spOf(d) !== 'fast') return 1;
+    return C().specialties.fast.handTimeMult[starOf(d)] || 1;
+  }
+  // 荷官本人的每手秒數倍率（等級 ×0.92^lv × 快手）
+  const speedMult = d => Math.pow(U().handTimeMult, d.lv) * fastMult(d);
+  // 撲克桌每手秒數（不含事件效果）：正式荷官 12 × 0.92^lv × 快手；代班荷官固定 12 秒
+  function baseHandSec(t) {
+    if (!on()) return CONFIG.time.baseHandSec * Math.pow(U().handTimeMult, t.dealerLv || 0);
+    const d = dealerOf(t);
+    return d ? CONFIG.time.baseHandSec * speedMult(d) : C().tempDealerHandSec;
+  }
+  // 娛樂桌每局秒數：正式荷官照撲克的倍率；代班荷官固定 15／20 秒（企劃 31-3）
+  function casinoRoundSec(k, base) {
+    if (!on()) return base;
+    const d = atCasino(k);
+    return d ? base * speedMult(d) : base;
+  }
+
+  // ================= 升級費用 =================
+  const topTier = () => CONFIG.tiers[st().tables.reduce((m, t) => Math.max(m, t.tierId), 1) - 1];
+  // 撲克桌上：那桌盲注的基準價；娛樂桌、替補：店內最高盲注的基準價（企劃 31-3，避免在便宜的地方練等）
+  const levelBaseOf = d => (typeof d.at === 'number' && st().tables[d.at]) ? Game.tierOf(st().tables[d.at]).levelBase : topTier().levelBase;
+  const costOf = d => levelBaseOf(d) * U().costMult * Math.pow(U().costGrowth, d.lv);
+  function buyLevel(d) {
+    if (!d || d.lv >= maxLv(d)) return false;
+    if (!Game.spend(costOf(d))) return false;
+    d.lv++;
+    Bus.emit('dealerUp', { d });
+    Bus.emit('upgrade', { table: typeof d.at === 'number' ? st().tables[d.at] : null, kind: 'dealer' });
+    return true;
+  }
+
+  // ================= 專長效果 =================
+  const spAt = (d, sp) => !!d && spOf(d) === sp;
+  // 招財：這桌大戶的權重 ×1.3／×1.6／×2
+  function whaleMultOf(d) { return spAt(d, 'lucky') ? C().specialties.lucky.whaleMult[starOf(d)] : 1; }
+  // 好運：這桌大底池機率 ×1.2／×1.4／×1.6
+  function bigPotMultOf(d) { return spAt(d, 'fortune') ? C().specialties.fortune.bigPotMult[starOf(d)] : 1; }
+  // 親切：還沒收錄的客人來這桌，圖鑑多算 1／1／2 次
+  function extraSightOf(d) { return spAt(d, 'kind') ? C().specialties.kind.extraSight[starOf(d)] : 0; }
+  const whaleMultAt = ti => on() ? whaleMultOf(atTable(ti)) : 1;
+  const bigPotMultAt = ti => on() ? bigPotMultOf(atTable(ti)) : 1;
+  const extraSightAt = ti => on() ? extraSightOf(atTable(ti)) : 0;
+  // 穩重：這桌不會抽到「荷官發錯牌」；2★ 起負面事件對這桌效果減半
+  const steadyAt = ti => on() && spAt(atTable(ti), 'steady');
+  const negHalfAt = ti => { const d = on() ? atTable(ti) : null; return spAt(d, 'steady') && starOf(d) >= C().specialties.steady.negHalfFromStar; };
+  // 娛樂桌（企劃 31-3）：招財＝大戶權重、好運＝客人大贏熱度 +2、親切同撲克、穩重沒有作用
+  const casinoWhaleMult = k => on() ? whaleMultOf(atCasino(k)) : 1;
+  const casinoFortune = k => on() && spAt(atCasino(k), 'fortune');
+  const casinoExtraSight = k => on() ? extraSightOf(atCasino(k)) : 0;
+
+  // 專長說明（畫面用；where：'poker'／'casino'）
+  function specText(d, where) {
+    const sp = spOf(d), s = starOf(d), S = C().specialties[sp];
+    const pct = v => Math.round(Math.abs(1 - v) * 100);
+    if (where === 'casino') {
+      if (sp === 'fast') return `快手：每局時間再 −${pct(S.handTimeMult[s])}%`;
+      if (sp === 'lucky') return `招財：大戶來這桌 ×${S.whaleMult[s]}`;
+      if (sp === 'fortune') return '好運：客人大贏時熱度 +2';
+      if (sp === 'kind') return `親切：新客第一次來，圖鑑多算 ${S.extraSight[s]} 次`;
+      return '穩重：在娛樂桌沒有作用';
+    }
+    if (sp === 'fast') return `快手：每手時間再 −${pct(S.handTimeMult[s])}%`;
+    if (sp === 'lucky') return `招財：這桌大戶來的機率 ×${S.whaleMult[s]}`;
+    if (sp === 'fortune') return `好運：這桌大底池機率 ×${S.bigPotMult[s]}`;
+    if (sp === 'kind') return `親切：新客第一次來，圖鑑多算 ${S.extraSight[s]} 次`;
+    return s >= S.negHalfFromStar ? '穩重：這桌不會發錯牌，負面事件效果減半' : '穩重：這桌不會發錯牌';
+  }
+
+  // ================= 人數上限、人力市場 =================
+  const casinoOpenCount = () => (typeof Casino !== 'undefined' && Casino.on() && st().casino) ? Casino.KINDS.filter(k => Casino.isOpen(k)).length : 0;
+  const cap = () => st().tables.length + casinoOpenCount() + C().market.rosterExtra;
+  const isFull = () => list().length >= cap();
+  const marketUnlocked = () => on() && !!st() && st().tables.length >= C().market.unlockAtTables;
+  const hired = id => !!byId(id);
+  // 抽一位候選人：先依機率決定星等（沒開放的星等改抽 1★），再從「該星等、還沒招募、不在候選格」的人裡抽；
+  // 該星等沒人就往低一級抽（企劃 38-2），全部沒人回傳 null（格子顯示「目前沒有應徵者」）
+  function rollStar() {
+    const P = C().market.starChance, r = Math.random();
+    let s = r < P[3] ? 3 : r < P[3] + P[2] ? 2 : 1;
+    if (!fameOk(C().market.starFameLv[s])) s = 1;
+    return s;
+  }
+  // 候選人的預設名字已經被玩家拿去當暱稱（例如把小雨改名「阿凱」）→ 這一批不出現他
+  const nickTaken = name => { const k = Names.clean(name).toLowerCase(); return list().some(d => d.nick && Names.clean(d.nick).toLowerCase() === k) || STAFF.some(x => st().staffNick && st().staffNick[x] && Names.clean(st().staffNick[x]).toLowerCase() === k); };
+  function pickCandidate(star, exclude) {
+    for (let s = star; s >= 1; s--) {
+      const pool = roster().filter(r => r.star === s && !hired(r.id) && !exclude.includes(r.id) && !nickTaken(r.name));
+      if (pool.length) return pool[Math.floor(Math.random() * pool.length)].id;
+      if (!CONFIG_CHARS.marketFallbackLowerStar) break;
+    }
+    return null;
+  }
+  const mk = () => { const s = st(); if (!s.market) s.market = { slots: [], nextRefreshAt: null, bonus: null }; return s.market; };
+  const shownIds = () => { const m = mk(); return m.slots.map(x => x.id).filter(Boolean).concat(m.bonus ? [m.bonus.id] : []); };
+  function refresh() {
+    const m = mk(), s = st();
+    const keep = m.bonus ? [m.bonus.id] : [];
+    m.slots = [];
+    for (let i = 0; i < C().market.slots; i++) {
+      const id = pickCandidate(rollStar(), keep.concat(m.slots.map(x => x.id).filter(Boolean)));
+      m.slots.push(id ? { id } : { id: null, refillAt: null });
+    }
+    m.nextRefreshAt = s.clubAgeSec + C().market.refreshHours * HOUR;
+    Bus.emit('marketRefresh', {});
+  }
+  // 每一步（Sim.step 呼叫）：到時間換一批、招募後的空位 1 小時補上、2★ 面試候選人到期
+  function tick() {
+    if (!marketUnlocked()) return;
+    const m = mk(), s = st();
+    if (m.nextRefreshAt == null || s.clubAgeSec >= m.nextRefreshAt) { refresh(); return; }
+    m.slots.forEach((x, i) => {
+      if (x.id || x.refillAt == null || s.clubAgeSec < x.refillAt) return;
+      const id = pickCandidate(rollStar(), shownIds());
+      m.slots[i] = id ? { id } : { id: null, refillAt: null };
+    });
+    if (m.bonus && (s.clubAgeSec >= m.bonus.until || hired(m.bonus.id))) m.bonus = null;
+  }
+  // 事件 #9「新荷官來應徵」：人力市場多一位 2★ 候選人（不佔原本 3 格，24 小時內有效）
+  function addBonus(star, hours) {
+    const m = mk(), s = st();
+    const id = pickCandidate(star, shownIds());
+    if (!id) return null;
+    m.bonus = { id, until: s.clubAgeSec + hours * HOUR };
+    return id;
+  }
+  const hireCost = id => C().market.hireCostM[R(id).star] * M();
+  // 招募：slot＝0～2 或 'bonus'。招來的人先補到「代班荷官」的撲克桌，沒有就當替補
+  function hire(slot) {
+    if (!marketUnlocked() || isFull()) return null;
+    const m = mk();
+    const src = slot === 'bonus' ? m.bonus : m.slots[slot];
+    if (!src || !src.id || hired(src.id)) return null;
+    if (!Game.spend(hireCost(src.id))) return null;
+    const d = { id: src.id, lv: 0, at: null, nick: null };
+    // 保險：候選人出現後玩家才把別人改成同名 → 那位的暱稱還原成預設名字（不讓店裡出現兩個同名）
+    const nm = Names.clean(R(src.id).name).toLowerCase();
+    list().forEach(x => { if (x.nick && Names.clean(x.nick).toLowerCase() === nm) x.nick = null; });
+    STAFF.forEach(k => { const v = st().staffNick && st().staffNick[k]; if (v && Names.clean(v).toLowerCase() === nm) st().staffNick[k] = null; });
+    const empty = st().tables.findIndex((t, i) => !atTable(i));
+    if (empty >= 0) d.at = empty;
+    list().push(d);
+    if (slot === 'bonus') m.bonus = null;
+    else m.slots[slot] = { id: null, refillAt: st().clubAgeSec + C().market.refillAfterHireHours * HOUR };
+    st().flags.dealerHired = true;
+    Bus.emit('dealerHire', { d });
+    return d;
+  }
+  // 換桌（免費、不限次數）：目的地已經有人就兩人對調
+  function validPlace(at) {
+    if (at == null) return true;
+    if (at === 'bj' || at === 'bac') return typeof Casino !== 'undefined' && Casino.on() && Casino.isOpen(at);
+    return Number.isInteger(at) && at >= 0 && at < st().tables.length;
+  }
+  function assign(id, at) {
+    const d = byId(id);
+    if (!d || !validPlace(at) || d.at === at) return false;
+    const other = at == null ? null : list().find(x => x !== d && x.at === at);
+    if (other) other.at = d.at;
+    d.at = at;
+    Bus.emit('dealerMove', { d });
+    return true;
+  }
+
+  // ================= 場務經理 =================
+  const managerUnlocked = () => on() && Game.p4On() && st().fameTierLv >= CONFIG_P5.staff.manager.unlockFameLv;
+  const managerCost = () => CONFIG_P5.staff.manager.hireCostM * M();
+  function hireManager() {
+    if (!managerUnlocked() || st().manager) return false;
+    if (!Game.spend(managerCost())) return false;
+    st().manager = true;
+    Bus.emit('managerHire', {});
+    return true;
+  }
+  // 事件卡沒處理時：有經理就用「經理建議」的選項，沒有回傳 null（照預設）
+  function managerPick(cardId) {
+    if (!on() || !st().manager) return null;
+    const v = CONFIG_P5.staff.manager.autoPick[cardId];
+    return Number.isInteger(v) ? v : null;
+  }
+
+  // ================= 座椅舒適（取代桌邊服務）=================
+  const seatVisible = () => on() && st().tables.some(t => t.tableLevel >= CONFIG_P5.seat.unlockAtTableLevel || t.serviceLv > 0);
+  const seatStayMult = t => 1 + CONFIG_P5.seat.stayBonusPerLv * t.serviceLv;
+
+  // ================= 改名（荷官、吧台師傅、廚師、場務經理）=================
+  // 誰可以改：已招募的荷官、蓋好的吧台／廚房的師傅、請來的經理（企劃 39-1）
+  function staffAvailable(k) {
+    if (k === 'manager') return !!st().manager;
+    if (typeof Food === 'undefined') return false;
+    return Food.built(k === 'bartender' ? 'bar' : 'kitchen');
+  }
+  // 店裡目前所有荷官、店員的名字（排除 self：{dealer:id} 或 {staff:k}）
+  function takenNames(self) {
+    const out = [];
+    list().forEach(d => { if (!(self && self.dealer === d.id)) out.push(nameOf(d)); });
+    STAFF.forEach(k => { if (!(self && self.staff === k)) out.push(staffName(k)); });
+    return out.map(x => Names.clean(x).toLowerCase());
+  }
+  // 檢查：{ name, err: ''|'empty'|'char'|'long'|'bad'|'dup' }
+  function checkName(raw, self) {
+    const r = Names.check(raw, CONFIG_CHARS.rename.staffMaxUnits, false);
+    if (!r.err && takenNames(self).includes(r.name.toLowerCase())) r.err = 'dup';
+    return r;
+  }
+  const defaultName = self => self.dealer ? R(self.dealer).name : CONFIG_P5.staff[self.staff].name;
+  // 改名：raw＝null 代表還原預設名字
+  function rename(self, raw) {
+    const restore = raw == null;
+    const r = checkName(restore ? defaultName(self) : raw, self);
+    if (r.err) return r;
+    const nick = r.name === defaultName(self) ? null : r.name;
+    if (self.dealer) { const d = byId(self.dealer); if (!d) return { name: r.name, err: 'empty' }; d.nick = nick; }
+    else st().staffNick[self.staff] = nick;
+    Bus.emit('staffRename', self);
+    return r;
+  }
+
+  // ================= 舊存檔轉換、讀檔清洗 =================
+  const num = (v, def, lo, hi) => { if (typeof v !== 'number' || !Number.isFinite(v)) return def; if (lo != null && v < lo) v = lo; if (hi != null && v > hi) v = hi; return v; };
+  const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
+  const cleanNick = v => { if (typeof v !== 'string') return null; const r = Names.check(v, CONFIG_CHARS.rename.staffMaxUnits, false); return r.err ? null : r.name; };
+  // 舊存檔（P9 之前，每張桌有「荷官熟練度」dealerLv）：見 docs/DECISIONS.md「P9 修正」
+  //  1 號桌 → 小雨（最多 Lv6；超過的部分退錢，企劃 26 實作備註）
+  //  其他桌 Lv0 → 代班荷官（一樣 12 秒，沒有損失）
+  //  其他桌 Lv1 以上 → 免費派一位穩重／親切的名冊荷官接手、等級照舊，發牌速度和收入都不變
+  //  等級超過上限、或名冊派完 → 多的等級退錢
+  // 退錢一律用「入門桌」的升級價（Thor 退回 1）：舊版升盲注不會把熟練度歸零，大多數等級是在便宜桌升的，
+  // 用現在的盲注計價會退太多（頂級桌可以退到上兆）。寧可少退、不要白送。
+  const refundOf = (from, to) => { const base = CONFIG.tiers[0].levelBase; let r = 0; for (let k = from; k < to; k++) r += base * U().costMult * Math.pow(U().costGrowth, k); return r; };
+  // 接手的荷官只挑「不會讓收入變多」的專長（Thor 退回 2）：穩重優先、再來親切；不派快手、招財、好運。
+  // 星等只決定等級上限，不影響速度；挑「上限夠用的最低星等」，都不夠就派上限最高的那位、多的等級退錢。
+  const CONVERT_SP = ['steady', 'kind'];
+  function convertOld(d, s) {
+    const raw = Array.isArray(d.tables) ? d.tables : [];
+    const lvOf = i => int(raw[i] && raw[i].dealerLv, 0, 0, U().max);
+    const used = new Set([C().starter]);
+    const out = [], handed = [];
+    let refund = 0;
+    const lv0 = lvOf(0), cap1 = C().maxLvByStar[1];
+    out.push({ id: C().starter, lv: Math.min(lv0, cap1), at: 0, nick: null });
+    refund += refundOf(cap1, lv0);
+    const rank = r => CONVERT_SP.indexOf(r.sp);
+    for (let i = 1; i < s.tables.length; i++) {
+      const L = lvOf(i);
+      if (L <= 0) continue;
+      const pool = roster().filter(r => !used.has(r.id) && rank(r) >= 0);
+      const fit = pool.filter(r => C().maxLvByStar[r.star] >= L).sort((a, b) => a.star - b.star || rank(a) - rank(b))[0];
+      const pick = fit || pool.sort((a, b) => b.star - a.star || rank(a) - rank(b))[0];
+      if (!pick) { refund += refundOf(0, L); continue; }
+      const lv = Math.min(L, C().maxLvByStar[pick.star]);
+      used.add(pick.id);
+      out.push({ id: pick.id, lv, at: i, nick: null });
+      handed.push({ t: i + 1, id: pick.id, lv });
+      refund += refundOf(lv, L);
+    }
+    s.dealers = out;
+    refund = Math.round(refund);
+    if (refund > 0) { s.coins += refund; s.flags.p9Refund = true; }
+    s.p9Refund = refund;
+    // 讀檔後跳一次說明（P9UI 顯示，看過就清掉）；完全沒升過荷官的舊存檔不用說
+    if (lv0 > 0 || handed.length || refund > 0) s.p9Notice = { rain: Math.min(lv0, cap1), oldRain: lv0, refund, handed };
+  }
+  // ================= 版本保護（Captain 要求 5）=================
+  // 每次存檔另外在本機留一份「P9 才有的資料」。舊版程式（P8）讀了 P9 存檔再存回去，荷官資料會消失；
+  // 這時讀到「舊格式」存檔、而本機有同一個帳號的 P9 備份 → 用備份還原，不重新轉換成 Lv0。
+  const BK = () => CONFIG.save.key + '_p9';
+  const P9_GUESTS = () => (CONFIG_CHARS.newGuests || []).map(g => g.id);
+  function writeBackup(s) {
+    if (!on() || !s || !Array.isArray(s.dealers)) return;
+    try {
+      const codex = {};
+      P9_GUESTS().forEach(id => { if (s.codex && s.codex[id]) codex[id] = s.codex[id]; });
+      localStorage.setItem(BK(), JSON.stringify({ v: SAVE_VER, uid: s.ownerUid || null, saveId: s.saveId || null, at: DeviceClock.now(), dealers: s.dealers, market: s.market, staffNick: s.staffNick, manager: !!s.manager, codex }));
+    } catch (e) { /* 忽略 */ }
+  }
+  function readBackup(uid) {
+    try {
+      const b = JSON.parse(localStorage.getItem(BK()) || 'null');
+      if (!b || typeof b !== 'object' || !Array.isArray(b.dealers) || (b.uid || null) !== (uid || null)) return null;
+      return b;
+    } catch (e) { return null; }
+  }
+  const clearBackup = () => { try { localStorage.removeItem(BK()); } catch (e) { /* 忽略 */ } };
+  const SAVE_VER = 9;
+  function sanitize(d, s) {
+    if (!on()) return;
+    const known = ids();
+    if (Array.isArray(d.dealers)) {
+      const used = new Set(), places = new Set();
+      s.dealers = [];
+      d.dealers.slice(0, 40).forEach(x => {
+        if (!x || typeof x !== 'object' || !known.includes(x.id) || used.has(x.id)) return;
+        used.add(x.id);
+        let at = null;
+        if (Number.isInteger(x.at) && x.at >= 0 && x.at < s.tables.length) at = x.at;
+        else if ((x.at === 'bj' || x.at === 'bac') && s.casino && s.casino[x.at] && s.casino[x.at].open) at = x.at;
+        if (at != null && places.has(at)) at = null;
+        if (at != null) places.add(at);
+        const r = R(x.id);
+        s.dealers.push({ id: x.id, lv: int(x.lv, 0, 0, C().maxLvByStar[r.star]), at, nick: cleanNick(x.nick) });
+      });
+      if (!s.dealers.length) s.dealers.push({ id: C().starter, lv: 0, at: places.has(0) ? null : 0, nick: null });
+    } else {
+      // 舊格式：先看本機有沒有同帳號的 P9 備份（被舊版程式蓋掉的情況），有就還原；沒有才是真的舊存檔 → 轉換
+      // 只有「從那份 P9 存檔接下去」的舊格式存檔才還原（Thor 第 2 輪）：存檔代號一樣，或代號歷史（hist／roots，舊版同步會保留）裡有它。
+      // 別台還沒更新的裝置用 P8 正常玩出來的較新進度，代號線不同 → 照舊存檔轉換。
+      // 保險：舊格式存檔任一桌荷官熟練度 > 0（P8 真的花錢升過）→ 一律轉換，不用備份。
+      const bk = readBackup(d.ownerUid);
+      const strs = v => Array.isArray(v) ? v.filter(x => typeof x === 'string') : [];
+      const sameLine = bk && ((d.saveId || null) === (bk.saveId || null) || (bk.saveId && strs(d.hist).concat(strs(d.roots)).includes(bk.saveId)));
+      const anyLv = (Array.isArray(d.tables) ? d.tables : []).some(t => t && Number(t.dealerLv) > 0);
+      if (bk && sameLine && !anyLv) {
+        const keep = Object.assign({}, d, { dealers: bk.dealers, market: bk.market, staffNick: bk.staffNick, manager: bk.manager });
+        sanitize(keep, s);
+        // 舊版不認得的新客人，圖鑑紀錄也一起補回（舊格式那份沒有才補）
+        if (bk.codex && s.codex) P9_GUESTS().forEach(id => { const c = bk.codex[id];
+          if (c && typeof c === 'object' && !s.codex[id]) s.codex[id] = { seen: int(c.seen, 0, 0, 1e9), got: c.got === true, isNew: c.isNew === true, tc: (Array.isArray(c.tc) ? c.tc : []).slice(0, CONFIG.table.maxTables).map(v => int(v, 0, 0, 1e9)) };
+        });
+        s.flags.p9Restored = true;
+        return;
+      }
+      convertOld(d, s);
+    }
+    // 店員暱稱
+    s.staffNick = { bartender: null, chef: null, manager: null };
+    if (d.staffNick && typeof d.staffNick === 'object') STAFF.forEach(k => { s.staffNick[k] = cleanNick(d.staffNick[k]); });
+    s.manager = d.manager === true;
+    s.saveVer = SAVE_VER;   // 存檔結構版本（P9＝9）
+    // 舊存檔轉換說明：沒看過就保留
+    const N = d.p9Notice;
+    if (N && typeof N === 'object' && !s.p9Notice) s.p9Notice = { rain: int(N.rain, 0, 0, 10), oldRain: int(N.oldRain, 0, 0, 99), refund: num(N.refund, 0, 0), handed: (Array.isArray(N.handed) ? N.handed : []).slice(0, 12).filter(h => h && R(h.id)).map(h => ({ t: int(h.t, 1, 1, 99), id: h.id, lv: int(h.lv, 0, 0, 10) })) };
+    // 暱稱撞名（被改過的存檔）：後面的人還原成預設名字
+    const seen = new Set();
+    const keyOf = v => Names.clean(v).toLowerCase();
+    s.dealers.forEach(x => { const n = keyOf(x.nick || R(x.id).name); if (seen.has(n)) x.nick = null; seen.add(keyOf(x.nick || R(x.id).name)); });
+    STAFF.forEach(k => { const n = keyOf(s.staffNick[k] || CONFIG_P5.staff[k].name); if (seen.has(n)) s.staffNick[k] = null; seen.add(keyOf(s.staffNick[k] || CONFIG_P5.staff[k].name)); });
+    // 人力市場
+    const m = d.market && typeof d.market === 'object' ? d.market : {};
+    const hiredIds = new Set(s.dealers.map(x => x.id));
+    const okId = v => known.includes(v) && !hiredIds.has(v) ? v : null;
+    s.market = { slots: [], nextRefreshAt: m.nextRefreshAt == null ? null : num(m.nextRefreshAt, null, 0), bonus: null };
+    const src = Array.isArray(m.slots) ? m.slots.slice(0, C().market.slots) : [];
+    const inSlots = new Set();
+    src.forEach(x => {
+      const id = x && okId(x.id);
+      if (id && !inSlots.has(id)) { inSlots.add(id); s.market.slots.push({ id }); }
+      // refillAt：null＝抽不到人、等下次換一批（照存）；原本有人但不能用（已招募、名冊沒有）→ 0＝馬上補
+      else s.market.slots.push({ id: null, refillAt: x && x.id == null && x.refillAt === null ? null : x && x.refillAt != null ? num(x.refillAt, 0, 0) : 0 });
+    });
+    if (s.market.slots.length && s.market.slots.length < C().market.slots) while (s.market.slots.length < C().market.slots) s.market.slots.push({ id: null, refillAt: 0 });
+    if (m.bonus && typeof m.bonus === 'object' && okId(m.bonus.id) && !inSlots.has(m.bonus.id)) s.market.bonus = { id: m.bonus.id, until: num(m.bonus.until, 0, 0) };
+  }
+
+  // ================= 除錯 =================
+  const debug = {
+    hireFree(id) { if (hired(id) || !R(id)) return null; const d = { id, lv: 0, at: null, nick: null }; list().push(d); return d; },
+    refresh() { refresh(); },
+  };
+
+  return {
+    on, roster, R, list, byId, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
+    speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
+    whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
+    cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,
+    managerUnlocked, managerCost, hireManager, managerPick,
+    writeBackup, readBackup, clearBackup, SAVE_VER,
+    seatVisible, seatStayMult, staffAvailable, checkName, defaultName, rename, sanitize, convertOld, debug,
+  };
+})();

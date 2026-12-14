@@ -220,12 +220,15 @@ const Scene = (() => {
       st().tables.forEach((t, ti) => { if (ti === fx.ti) return; t.guests.forEach(g => { if (g.phase === 'walkIn') return; const [x, y] = seatPos(ti, g.seat); Px.drawExcl(c, x + 5, y - 9); }); });
     }
   }
-  const dealerLooks = {};
-  const dealerLook = t => dealerLooks[t.dealerSeed] || (dealerLooks[t.dealerSeed] = Px.dealerOf(t.dealerSeed));
+  // P9：荷官是角色 → 畫那桌荷官本人的造型；沒人就是代班荷官（單數桌男、雙數桌女）
+  function dealerLookAt(i) {
+    const d = typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atTable(i) : null;
+    return d ? Px.dealerLook(d.id) : Px.tempDealerLook(i + 1);
+  }
 
   // 把一張桌子的遊戲資料轉成畫圖用的樣子
   function tableView(t, i) {
-    const v = { cx: TABLE_CX, cy: slotCy(i), state: t.state === 'playing' ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: dealerLook(t) };
+    const v = { cx: TABLE_CX, cy: slotCy(i), state: t.state === 'playing' ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: dealerLookAt(i) };
     const full = CONFIG.guest.patienceSec * Game.patienceBonus(t);
     t.guests.forEach(g => {
       if (g.phase === 'walkIn') return;
@@ -254,7 +257,10 @@ const Scene = (() => {
     const oy = OY(), an = ANNEX();
     const rowA = slotCy(0) + 34;
     const rowB = st().tables.length > 1 ? slotCy(1) + 34 : rowA;
-    const Wk = (seed, offT, pts, staff) => ({ g: staff ? { h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'bun' } : Px.makeGuest(seed), off: offT, staff, path: Px.buildPath(pts) });
+    // P9：服務生依出現順序男女交替（企劃 38-3）
+    let waiterN = 0;
+    const waiter = () => (waiterN++ % 2 === 0) ? { v2: true, h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'short' } : { v2: true, fem: true, h: '#2A1A12', s: '#F0B080', p: '#1E1A22', a: '#000', hair: 'bun' };
+    const Wk = (seed, offT, pts, staff) => ({ g: staff ? waiter() : Px.makeGuest(seed), off: offT, staff, path: Px.buildPath(pts) });
     ambient = [
       // 服務生：吧台 ↔ 桌邊，端托盤
       Wk(0, 0, [{ x: 150, y: oy + 50, w: 10, c: 'tray' }, { x: 150, y: rowA, c: 'tray' }, { x: 110, y: rowA, w: 14, c: 'tray' }, { x: 150, y: rowA }, { x: 150, y: oy + 50 }], true),
@@ -485,6 +491,8 @@ const Scene = (() => {
   const annexPoint = () => ({ x: 52, y: 34, y2: 70 });
 
   // ---- P4 場上記號：收錄愛心、事件驚嘆號、門口等位的客人、段位 5 金色招牌、名人牆 ----
+  let legendFx = 0;   // 黑桃夫人進門光暈結束的時間（performance.now 毫秒）
+  if (typeof Bus !== 'undefined') Bus.on('legendArrive', () => { legendFx = performance.now() + CONFIG_P5.proto9.legendAuraSec * 1000; });
   function drawP4Marks(c, H) {
     if (!Game.p4On() || typeof P4 === 'undefined') return;
     const s = st();
@@ -499,9 +507,28 @@ const Scene = (() => {
     // 門口紅繩：事件叫來、在等位的客人
     const q = (s.waitlist || []).filter(w => s.clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
     q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
-    if (s.fameTierLv >= 5) Px.drawGoldSign(c, DOOR_X - 15, OY() + 1);
+    if (s.fameTierLv >= 5) {
+      Px.drawGoldSign(c, DOOR_X - 15, OY() + 1);
+      if (Game.codexGotCount() >= CONFIG_P4.guests.types.length && CONFIG_P4.guests.types.length >= 20) Px.drawSpadeCard(c, DOOR_X + 17, OY() + 2);   // P9：圖鑑全滿 → 招牌多一張黑桃 A
+    }
     const fw = fameWallSpot();
-    if (fw && s.fameTierLv >= 5 && Game.codexGotCount() >= CONFIG_P4.guests.types.length) Px.drawFameWall(c, fw.x, fw.y);
+    // 名人牆：收錄 12 位（P9 起不用全滿）；20 位全滿換金框（企劃 37-4）
+    const need12 = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled ? 12 : CONFIG_P4.guests.types.length;
+    if (fw && s.fameTierLv >= 5 && Game.codexGotCount() >= need12) {
+      Px.drawFameWall(c, fw.x, fw.y);
+      if (Game.codexGotCount() >= CONFIG_P4.guests.types.length && need12 < CONFIG_P4.guests.types.length) { c.fillStyle = '#FFD77A'; c.fillRect(fw.x - 1, fw.y - 1, 28, 1); c.fillRect(fw.x - 1, fw.y + 14, 28, 1); c.fillRect(fw.x - 1, fw.y - 1, 1, 16); c.fillRect(fw.x + 26, fw.y - 1, 1, 16); }
+    }
+    // P9 黑桃夫人：坐下後桌邊淡淡一圈紫黑光暈；剛進門時門口亮 1 秒（企劃 37-2）
+    s.tables.forEach((t, ti) => t.guests.forEach(g => {
+      if (g.typeId !== 'spade' || g.phase === 'walkIn') return;
+      const [x, y] = seatPos(ti, g.seat); Px.drawSpadeAura(c, x + 6, y + 14, reducedMotion ? 0 : tick, 0);
+    }));
+    if (legendFx && performance.now() < legendFx) Px.drawSpadeAura(c, DOOR_X + 6, H - 14, tick, 1);
+    // 搭檔（小琪＋小陳）：坐下時頭上冒小對話泡泡
+    s.tables.forEach((t, ti) => t.guests.forEach(g => {
+      if (g._chatAt == null || s.clubAgeSec - g._chatAt > CONFIG_P5.proto9.sharkHintSec || g.phase === 'walkIn') return;
+      const [x, y] = seatPos(ti, g.seat); Px.drawBubble(c, x + 8, y - 12, reducedMotion ? null : tick);
+    }));
   }
 
   // ================= P6 娛樂桌區 =================
@@ -517,7 +544,8 @@ const Scene = (() => {
     }
     return L;
   }
-  const casDealer = { bj: Px.dealerOf(41), bac: Px.dealerOf(58) };
+  // P9：娛樂桌也照派的荷官畫；代班荷官 21 點男、百家樂女
+  const casDealerOf = k => { const d = typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atCasino(k) : null; return d ? Px.dealerLook(d.id) : Px.tempDealerLook(k === 'bj' ? 1 : 2); };
   // 一局進行到第幾格（0～31，照 roundSec 等比拉長）
   const roundFrame = k => { const t = Casino.T(k); return Math.min(31, Math.floor(t.timer / Casino.roundSec(k) * 32)); };
   function casState(k) {
@@ -527,7 +555,7 @@ const Scene = (() => {
   }
   function casView(k) {
     const t = Casino.T(k), L = t._last || {};
-    const v = { state: casState(k), seated: [], guests: {}, dealer: casDealer[k], res: L.res, result: L.result, pair: L.pair, tie: L.tie, pick: {}, bigwin: L.bigWin };
+    const v = { state: casState(k), seated: [], guests: {}, dealer: casDealerOf(k), res: L.res, result: L.result, pair: L.pair, tie: L.tie, pick: {}, bigwin: L.bigWin };
     t.guests.forEach(g => { v.seated.push(g.seat); v.guests[g.seat] = casLook(g); if (g.pick) v.pick[g.seat] = g.pick; });
     v.seated.sort((a, b) => a - b);
     return v;

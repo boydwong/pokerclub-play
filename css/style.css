@@ -728,3 +728,51 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .tag.annex .dot{background:var(--gold)}
 .float.food{color:var(--ok);font-size:13px}
 @media (prefers-reduced-motion:reduce){.bbj-chip.hit,.bbj-chip.hit .v,.bbj-flash,.bbj-title.pop{animation:none}}
+
+/* ===== P9 荷官角色、人力市場、改名（美術規範 11-2、11-6；design/mockup-p5.html）===== */
+.dealer-card{display:flex;align-items:center;gap:10px;background:#4A2E14;padding:8px 8px 8px 10px;margin-bottom:10px;box-shadow:inset 0 0 0 2px var(--brass-light)}
+.dealer-card .ic{width:44px;height:44px;background:var(--outline);display:flex;align-items:center;justify-content:center;flex:none}
+.dealer-card .dc-mid{min-width:0;flex:1}
+.dc-k{font-size:11px;color:var(--muted);font-weight:800}
+.dc-nm{font-size:17px;font-weight:900;display:flex;align-items:center;flex-wrap:wrap}
+.dc-sub{font-size:11.5px;color:var(--cream-2);font-weight:800;margin-top:2px}
+.stars-s{color:var(--gold);font-size:14px;margin-left:2px}
+.spec{font-size:11px;font-weight:900;background:var(--outline);color:var(--cream-2);padding:2px 6px;margin-left:6px;vertical-align:2px}
+.dc-swap{margin-left:auto;min-height:44px;font-size:15px;flex:none}
+canvas.dl-pic{width:32px;height:28px;image-rendering:pixelated}
+canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
+.ef.ef2{color:var(--ok)}
+.pen9{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;margin:-10px -8px -10px 0;flex:none}
+.pen9 canvas{width:18px;height:18px}
+.mk-seg{margin-top:9px}
+.mk-body{padding:10px 0 4px}
+.mk-note{font-size:12px;color:var(--muted);padding:8px 12px;font-weight:800;line-height:1.4}
+.mk-sec{font-size:13px;font-weight:900;color:var(--brass-light);padding:12px 12px 6px}
+.cands{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:0 10px}
+.cand{background:var(--panel-2);padding:6px 5px;text-align:center;box-shadow:inset 0 -3px 0 var(--wood-700);position:relative;min-width:0}
+.cand.s2{box-shadow:inset 0 0 0 2px #A8B0BC,inset 0 -3px 0 var(--wood-700)}
+.cand.s3{box-shadow:inset 0 0 0 2px var(--gold),inset 0 -3px 0 var(--wood-700)}
+.cand.bonus{grid-column:1 / -1}
+.cand-tag{position:absolute;left:4px;top:4px;font-size:10.5px;font-weight:900;background:var(--ok);color:var(--outline);padding:1px 5px}
+.cand.empty{display:flex;flex-direction:column;justify-content:center;min-height:120px}
+.cand .cn{font-size:15px;font-weight:900;margin-top:4px}
+.cand .cs{color:var(--gold);font-size:12px}
+.cand .ce{font-size:11px;color:var(--ok);margin-top:3px;line-height:1.3}
+.cand .cp{font-size:10.5px;color:var(--muted);margin-top:3px;line-height:1.3}
+.cand .btn{width:100%;margin-top:6px;min-height:44px}
+.roster{padding:0 10px;display:flex;flex-direction:column;gap:5px}
+.ros{display:flex;align-items:center;gap:8px;background:var(--panel-2);min-height:48px;padding:4px 6px}
+.ros .ic{width:36px;height:36px;background:var(--outline);display:flex;align-items:center;justify-content:center;flex:none}
+.ros .rn{min-width:0;flex:1}
+.ros .rn-nm{font-size:15px;font-weight:900;display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.ros .rn em{font-size:11px;color:var(--brass-light);font-style:normal}
+.ros .rn-at{font-size:11.5px;color:var(--cream-2);font-weight:800}
+.ros .btn{margin-left:auto;min-height:44px;flex:none}
+.ros.sub{background:#3A1E05;box-shadow:inset 0 0 0 2px var(--wait)}
+.picker{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0 6px 20px}
+.picker .pk-opt{min-height:44px;font-size:13px}
+.dex-sec{display:flex;justify-content:space-between;padding:12px 12px 0;font-size:14px;font-weight:900;color:var(--brass-light)}
+.cell.legend{background:#120A18;box-shadow:inset 0 0 0 2px var(--gold),inset 0 -4px 0 #000}
+.cell .bbjl{position:absolute;right:2px;top:2px;font-size:9.5px;font-weight:900;background:#7A1E2E;color:var(--gold);padding:1px 4px;z-index:1}
+.bet-tag{display:inline-block;font-size:12px;font-weight:900;background:#1E5A2E;color:var(--cream);padding:3px 8px;margin-bottom:6px;box-shadow:inset 0 0 0 2px var(--ok)}
+.p9-notice p{margin:0 0 6px;text-align:left;line-height:1.45}

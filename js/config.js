@@ -758,3 +758,238 @@ CONFIG_P5.proto = {
   // 0.33 → 餐飲最多約佔總收入 25%。只有設施等級遠高於牌桌等級時才會碰到
   foodCapOfRake: 0.33,
 };
+
+// =====================================================================
+// P9 荷官角色、人力市場、座椅舒適、場務經理、8 位新客人、改名（企劃 3 第 23～26 節、企劃 5 第 36～41 節、企劃 4 第 31-3／31-4 節）
+// 企劃第 26 節 CONFIG_P5 的荷官部分、第 41 節 CONFIG_CHARS 的角色部分，原樣補進原本的物件
+// =====================================================================
+Object.assign(CONFIG_P5, {
+  // ===== 座椅舒適（取代「桌邊服務」）=====
+  seat: {
+    name: '座椅舒適',
+    stayBonusPerLv: 0.10,        // 每級停留 +10%（不再加耐心）
+    unlockAtTableLevel: 15,      // 任一桌牌桌等級 15 時出現
+    // 等級上限、費用照 CONFIG.upgrades.service
+  },
+
+  // ===== 荷官角色（取代「荷官熟練度」）=====
+  dealers: {
+    starter: 'd_rain',           // 1 號桌起始荷官：小雨
+    maxLvByStar: { 1: 6, 2: 8, 3: 10 },
+    // 每級發牌時間 ×0.92、升級費用公式照 CONFIG.upgrades.dealer
+    tempDealerHandSec: 12,       // 代班荷官：每手固定 12 秒、不能升級
+    market: {
+      unlockAtTables: 2,
+      slots: 3,
+      refreshHours: 4,           // 每 4 小時免費換一批
+      refillAfterHireHours: 1,   // 招募後 1 小時補一位
+      starChance: { 1: 0.70, 2: 0.25, 3: 0.05 },
+      starFameLv: { 1: 1, 2: 2, 3: 3 },   // 幾段開放該星等
+      hireCostM: { 1: 20, 2: 60, 3: 200 },
+      rosterExtra: 2,            // 荷官人數上限 = 桌數 + 2
+    },
+    specialties: {
+      fast:   { name: '快手', desc: '發牌再快一點',         handTimeMult: { 1: 0.95, 2: 0.90, 3: 0.85 } },
+      lucky:  { name: '招財', desc: '這桌比較容易來大戶',   whaleMult: { 1: 1.3, 2: 1.6, 3: 2.0 } },
+      fortune:{ name: '好運', desc: '這桌比較容易出大底池', bigPotMult: { 1: 1.2, 2: 1.4, 3: 1.6 } },
+      kind:   { name: '親切', desc: '客人比較快變熟面孔',   extraSight: { 1: 1, 2: 1, 3: 2 } },
+      steady: { name: '穩重', desc: '不出包',               noMisdeal: true, negHalfFromStar: 2 },
+    },
+    roster: [
+      { id: 'd_rain',  name: '小雨',   star: 1, sp: 'steady',  look: '綁低馬尾、戴圓框眼鏡的年輕女生', per: '認真到有點緊張的新人，每手都數兩次' },
+      { id: 'd_kai',   name: '阿凱',   star: 1, sp: 'fast',    look: '短刺蝟頭男生，袖子捲到手肘', per: '急性子，發牌像在趕公車' },
+      { id: 'd_jia',   name: '佳佳',   star: 1, sp: 'fortune', look: '齊瀏海短髮女生，手腕綁紅繩', per: '相信幸運物，手腕綁紅繩' },
+      { id: 'd_bear',  name: '大熊',   star: 1, sp: 'steady',  look: '高壯光頭大叔，笑容和善', per: '高大溫和，吵架的客人看到他就安靜' },
+      { id: 'd_fang',  name: '芳芳',   star: 1, sp: 'kind',    look: '短捲髮、笑起來有酒窩的女生', per: '記得每位客人喜歡喝什麼' },
+      { id: 'd_cheng', name: '阿誠',   star: 2, sp: 'fast',    look: '油頭、細框眼鏡、手指修長的男生', per: '前職業比賽荷官，手法俐落' },
+      { id: 'd_wen',   name: '雯姐',   star: 2, sp: 'kind',    look: '盤髮、珍珠耳環的成熟女性', per: '資深大姐，客人都叫她雯姐' },
+      { id: 'd_hei',   name: '小黑',   star: 2, sp: 'lucky',   look: '皮膚黝黑、金色袖扣的年輕男生', per: '帥氣健談，大戶都指名他' },
+      { id: 'd_hao',   name: '阿豪',   star: 2, sp: 'fortune', look: '平頭、一邊耳釘的男生', per: '嘴上常說「這手會很精彩」' },
+      { id: 'd_chou',  name: '周師傅', star: 3, sp: 'fast',    look: '白髮梳得整齊、背心燙得筆挺的老先生', per: '發了三十年牌的老師傅，從不出錯' },
+      { id: 'd_lily',  name: '莉莉',   star: 3, sp: 'lucky',   look: '長捲髮、紅領結換成紅緞帶的女生', per: '明星荷官，很多人為了她來' },
+      { id: 'd_rui',   name: '芮芮',   star: 3, sp: 'fortune', look: '雙丸子頭、戴星星髮夾的女生', per: '她發牌的桌好像特別常出大牌' },
+    ],
+  },
+
+  // ===== 其他店員 =====
+  staff: {
+    manager: {
+      name: '蘇經理', unlockFameLv: 4, hireCostM: 300,
+      look: '短髮、深藍套裝、胸前別名牌、拿平板的女性',
+      // 事件卡沒處理時改用的選項（卡片 id → 選項序號，從 0 起算）
+      autoPick: { 1: 1, 2: 0, 3: 0, 4: 1, 5: 1, 6: 0, 7: 1, 8: 1, 9: 0, 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0 },
+    },
+    bartender: { name: '小麥', look: '戴毛帽、圍黑圍裙、搖雪克杯的年輕男生' },
+    chef:      { name: '胖叔', look: '圓滾滾、白色廚師帽、拿大湯勺的大叔' },
+  },
+
+  // ===== 改名（P5 開啟時取代舊文字）=====
+  rename: {
+    service: '座椅舒適',
+    tempDealer: '代班荷官',
+    tableStats: ['座位', '抽水 / 分鐘', '每手秒數'],
+  },
+
+  // ===== 事件卡調整 =====
+  eventOverrides: {
+    9:  { optionA: { label: '請他來面試', effects: [ { t:'marketCandidate', star:2, hours:24 } ] } }, // 新荷官來應徵 → 人力市場多一位 2★
+    3:  { excludeSteadyDealer: true },   // 荷官發錯牌：穩重荷官的桌不會抽到
+  },
+});
+Object.assign(CONFIG_P5.hints, {
+  dealerLv:   '荷官{name}越熟練，發牌越快。點{pron}升級。',
+  market:     '2 號桌先請代班荷官頂著。去人力市場招募一位正式荷官吧！',
+  seat:       '換上舒服的座椅，客人打牌時會多坐一會。',
+  manager:    '蘇經理想加入！有她在，你不在時店裡的狀況也會處理得好好的。',
+});
+
+// ---- 企劃第 41 節 CONFIG_CHARS 的角色部分 ----
+Object.assign(CONFIG_CHARS, {
+  enabled: true,
+  newGuests: [
+    { id:'auntie', name:'市場阿桃姨',     rarity:'common',   fameLv:2, weight:8,   female:true,
+      slotMult:{ '早上':2, '午後':2 }, mods:{ buyIn:0.8 },
+      group:{ chance1:0.60, chance2:0.20 } },              // 60% 帶 1 位、20% 帶 2 位朋友（普通客人）
+    { id:'ol',     name:'上班族小琪',     rarity:'common',   fameLv:2, weight:10,  female:true,
+      slotMult:{ '晚間':2 }, mods:{},
+      partner:{ with:'clerk', stayMult:1.3 } },            // 和小陳同桌：兩人剩餘停留各 ×1.3（每次來一次）
+    { id:'nurse',  name:'夜班護理師小婷', rarity:'common',   fameLv:2, weight:6,   female:true,
+      slotMult:{ '凌晨':3, '早上':2, '_other':0.5 }, mods:{ patience:1.5, stay:1.2 } },
+    { id:'boss',   name:'建設公司王總',   rarity:'rare',     fameLv:3, weight:2,
+      slotMult:{ '晚間':2 }, whale:true, minTier:2, mods:{ potBonus:0.40, stay:1.5 },
+      treat:{ heat:3, buyDrinksForAll:true, cooldownSec:600 } },   // 他桌出大底池／皇家同花順時請客
+    { id:'heir',   name:'富二代 Kevin',   rarity:'uncommon', fameLv:3, weight:3,
+      slotMult:{ '深夜':1.5 }, mods:{ buyIn:3, stay:0.5, potBonus:0.20, bigPotChance:1.5, heatOnArrive:1 } },
+    { id:'shark',  name:'職業牌手 Ace',   rarity:'uncommon', fameLv:3, weight:3,
+      slotMult:{ '深夜':1.5 }, mods:{},
+      shark:{ tableRakeMult:1.15, othersStayMult:0.8,      // 同桌非大戶停留 ×0.8
+              rival:'pro', rivalBigPotMult:2 } },          // 和老 K 同桌：大底池 ×2，且取消 othersStayMult
+    { id:'madam',  name:'珠寶店老闆娘 Vivi', rarity:'rare',  fameLv:4, weight:1.5, female:true,
+      slotMult:{ '晚間':2, '深夜':1.5 }, whale:true, minTier:3, mods:{ potBonus:0.25, stay:1.2 },
+      group:{ chance1:1.0, chance2:0, sharePatience:true },   // 一定帶 1 位閨蜜，一起等、一起走
+      drinkChanceMult:2, noFoodTableStay:1.1 },               // P5 後她那桌點飲料 ×2；P5 前改成那桌停留 ×1.1
+    { id:'spade',  name:'黑桃夫人',       rarity:'legend',   fameLv:5, weight:0,   female:true,
+      slotMult:{}, mods:{ potBonus:1.00, bigPotChance:3 } },
+  ],
+  collectNeedLegend: 1,
+  legend: {
+    id: 'spade', needFameLv: 5, needCollected: 15, needTimeSlots: true,
+    rollAtGameHour: 23, chance: 0.15, maxPerDay: 1, stayGameHours: 4,
+    toTopTable: true, leaveCoinsM: 30, offline: false,
+  },
+  codexReward: {
+    set16Rake: 0.01,                    // 「老主顧滿堂」
+    set20Rake: 0.01,                    // 「傳說見證人」＋金框名人牆＋招牌黑桃 A
+    titles: { 6:'熟面孔', 12:'閱人無數', 16:'老主顧滿堂', 20:'傳說見證人' },
+  },
+  casinoGuests: {
+    auntie: { w21: 0, wBac: 4, betMult: 0.8 },
+    ol:     { w21: 8, wBac: 4, betMult: 1 },
+    nurse:  { w21: 4, wBac: 0, betMult: 1 },
+    boss:   { w21: 0, wBac: 4, betMult: 5 },
+    heir:   { w21: 6, wBac: 4, betMult: 2.5 },
+    shark:  { w21: 0, wBac: 0, betMult: 1 },
+    madam:  { w21: 2, wBac: 3, betMult: 4 },
+    spade:  { w21: 0, wBac: 0, betMult: 1 },
+  },
+  events: [
+    { id: 20, title: '鯊魚上桌', weight: 10, cooldownH: 6, safe: false,
+      cond: { guestSeated: 'shark', tableSeatedMin: 5 },
+      text: '{table} 的客人小聲抱怨：「Ace 太會打了，我們快輸光了。」',
+      options: [
+        { label: '請 Ace 換到最高的桌', effects: [ { t:'moveGuest', guest:'shark', to:'highest', patienceSec:600 } ] },
+        { label: '送全桌一杯飲料', effects: [ { t:'coins', m:-2 }, { t:'buff', kind:'stay', mult:1.25, min:30, scope:'table' } ] },
+        { label: '讓他繼續', isDefault: true, effects: [] },
+      ] },
+    { id: 21, title: '王總包桌', weight: 8, cooldownH: 24, safe: false,
+      cond: { collected: 'boss', fameLvMin: 3, hasTierMin: 2 },
+      text: '王總打電話來：「今晚想包一桌請生意上的朋友，最好的那桌留給我！」',
+      options: [
+        { label: '答應', effects: [ { t:'clearSeats', to:'highest' }, { t:'heat', v:-3 },
+            { t:'spawn', guest:'boss', n:1, to:'highest' }, { t:'spawn', guest:'_common', n:5, to:'highest' },
+            { t:'buff', kind:'rake', mult:1.5, min:60, scope:'table' } ] },
+        { label: '請他改天再來', isDefault: true, effects: [] },
+      ] },
+  ],
+  managerAutoPick: { 20: 0, 21: 1 },
+  dealerGender: {
+    d_rain:'f', d_kai:'m', d_jia:'f', d_bear:'m', d_fang:'f', d_cheng:'m', d_wen:'f', d_hei:'m',
+    d_hao:'m', d_chou:'m', d_lily:'f', d_rui:'f',
+  },
+  newDealers: [
+    { id:'d_nini', name:'妮妮', g:'f', star:1, sp:'lucky',  look:'高馬尾、大耳環、元氣笑臉的年輕女生', per:'嘴甜愛笑，常客都喜歡找她聊天' },
+    { id:'d_leo',  name:'Leo',  g:'m', star:1, sp:'kind',   look:'微捲棕髮、高個子、笑出虎牙', per:'混血大男孩，中英文切換自如' },
+    { id:'d_an',   name:'安安', g:'f', star:2, sp:'steady', look:'俐落短髮（耳下）、細框眼鏡、站得筆直', per:'冷靜沉著，從來沒看過她慌張' },
+    { id:'d_tsai', name:'蔡哥', g:'m', star:3, sp:'kind',   look:'灰白平頭、粗眉毛、笑起來眼角很多細紋', per:'老店出身的資深荷官，認得每一位熟客' },
+  ],
+  marketFallbackLowerStar: true,
+  tempDealerGenderByTable: true,
+  waiterAlternateGender: true,
+  pronoun: { f: '她', m: '他' },
+});
+CONFIG_CHARS.rename.uniqueAmongStaff = true;
+Object.assign(CONFIG_CHARS.hints, {
+  dupName:      '店裡已經有人叫這個名字了',
+  noCandidate:  '目前沒有應徵者',
+  bossTreat:    '王總請客！',
+  rivalFirst:   '老 K 和 Ace 同桌了！大家都圍過來看這場宿敵對決。',
+  legendArrive: '一位神秘女士走進店裡……',
+  legendLeave:  '黑桃夫人留下一張黑桃 A',
+  dealerLv:     '荷官{name}越熟練，發牌越快。點{pron}升級。',
+});
+
+// ---- 企劃 4 第 31-3、31-4 節：娛樂桌荷官、事件卡 #19 ----
+Object.assign(CONFIG_CASINO, {
+  dealer: {
+    useTopTierLevelBase: true,   // 荷官升級費用用「店內最高盲注」那級的基準價（避免在娛樂桌便宜練等）
+    countInRoster: true,         // 「荷官上限 = 桌數 + 2」的桌數包含娛樂桌
+  },
+  eventCard: {
+    id: 19, title: '客人想加注', weight: 10, cooldownH: 8, safe: false,
+    cond: { bigBettorAtCasino: true },   // 科技新貴或陳董（P9 起也含王總、Vivi）坐在娛樂桌
+    text: '{guest} 說今晚手氣很好，想請 {table} 把下注上限提高一倍。',
+    options: [
+      { label: '今晚破例', effects: [ { t:'buff', kind:'bet', mult:2, min:30, scope:'table' } ] },
+      { label: '照店裡規定', isDefault: true, effects: [] },
+    ],
+    managerPick: 1,
+  },
+});
+
+// ===== P9 實作需要、但企劃沒有規定的數字與文字（Stark 自訂，可以調）=====
+CONFIG_P5.proto9 = {
+  bigBettors: ['techie', 'tycoon', 'boss', 'madam'],   // 事件 #19、娛樂桌招財荷官看的「大戶」
+  sharkHintSec: 4,            // 搭檔小對話泡泡顯示幾秒
+  partnerLine: '今天主管又……',
+  legendAuraSec: 1,           // 黑桃夫人進門時門口黑色光暈
+  tempLookM: { hair: 'short', h: '#8A8A92', s: '#D8C4B0' },   // 代班荷官（單數桌男）
+  tempLookF: { hair: 'bun', h: '#8A8A92', s: '#D8C4B0' },     // 代班荷官（雙數桌女）
+};
+
+// ---- 把 P9 的新內容接到原本的設定上（不用改動上面 P4／P6 的表）----
+(function mergeP9() {
+  if (!CONFIG_CHARS.enabled) return;
+  const G = CONFIG_P4.guests;
+  CONFIG_CHARS.newGuests.forEach(ty => { if (!G.types.some(x => x.id === ty.id)) G.types.push(ty); });
+  G.collectNeed.legend = CONFIG_CHARS.collectNeedLegend;
+  Object.assign(CONFIG_CASINO.guests, CONFIG_CHARS.casinoGuests);
+  // 名冊：12 位加性別，再接 4 位新荷官（男女各 8）
+  const R = CONFIG_P5.dealers.roster;
+  R.forEach(d => { d.g = CONFIG_CHARS.dealerGender[d.id] || 'm'; });
+  CONFIG_CHARS.newDealers.forEach(d => { if (!R.some(x => x.id === d.id)) R.push(d); });
+  // 事件卡 #19～#21
+  const cards = CONFIG_P4.events.cards;
+  [CONFIG_CASINO.eventCard].concat(CONFIG_CHARS.events).forEach(c => { if (!cards.some(x => x.id === c.id)) cards.push(c); });
+  Object.assign(CONFIG_P4.cardKinds, { 19: '客人狀況', 20: '客人狀況', 21: '客人狀況' });
+  Object.assign(CONFIG_P4.resultText, {
+    '9-0': '面試約好了，人力市場多了一位 2★ 候選人（24 小時內有效）。',
+    '19-0': '今晚破例！{table}的下注上限提高一倍。', '19-1': '{guest}笑著說：「規定就是規定。」',
+    '20-0': 'Ace 換到最高的那桌，原本那桌鬆了一口氣。', '20-1': '飲料送上桌，客人願意多坐一會。', '20-2': 'Ace 繼續贏，其他客人苦笑。',
+    '21-0': '王總帶著朋友包下最好的那桌！', '21-1': '王總說：「好，下次再約！」',
+  });
+  // 新荷官來應徵（#9）：改成人力市場多一位 2★ 候選人
+  const c9 = cards.find(c => c.id === 9), o9 = CONFIG_P5.eventOverrides[9];
+  if (c9 && o9) { c9.options[0] = Object.assign({}, c9.options[0], o9.optionA); c9.text = '一位手腳俐落的荷官想來應徵。'; }
+  // 場務經理的建議選項：#19 選 B、#20 選 A、#21 選 B
+  Object.assign(CONFIG_P5.staff.manager.autoPick, { 19: CONFIG_CASINO.eventCard.managerPick }, CONFIG_CHARS.managerAutoPick);
+})();

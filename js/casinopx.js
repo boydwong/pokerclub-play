@@ -39,7 +39,7 @@ const CasinoPx = (() => {
     if (tb.state === 'empty' || tb.state === 'locked') { dashHalf(c, cx, top, rx, ry, tb.state === 'empty' ? PAL.brassHi : '#8A7A6A'); return; }
     const idle = tb.state === 'idle' || !tb.seated.length; const { k, ph } = idle ? roundPh(null) : roundPh(k0);
     const dealing = ph === 'deal' && k % 2 === 0;
-    drawRows(c, DEALER_ROWS(dealing), cx - 6, top - 12, tb.dealer, 16);
+    drawRows(c, Px.styleRows(DEALER_ROWS(dealing), tb.dealer, false), cx - 6, top - 12, tb.dealer, 16);
     fillHalf(c, cx, top + 3, rx + 2, ry + 2, OUT); fillHalf(c, cx, top + 2, rx + 1, ry + 1, PAL.skirt);
     c.fillStyle = OUT; c.fillRect(cx - rx - 2, top - 1, rx * 2 + 4, 2);
     fillHalf(c, cx, top, rx + 1, ry + 1, OUT); fillHalf(c, cx, top, rx, ry, PAL.rail); fillHalf(c, cx, top + 1, rx - 2, ry - 2, PAL.railHi); fillHalf(c, cx, top, rx - 2, ry - 2, PAL.rail);
@@ -94,7 +94,7 @@ const CasinoPx = (() => {
     const cheerAll = !idle && ph === 'result' && tb.pair;
     FAR.forEach((fx, i) => { if (tb.seated.includes(i)) { const g = tb.guests[i]; drawGuest(c, cheerAll ? Object.assign({}, g, { cheer: true }) : g, fx, y - 11, 'front', tt, 16); } else drawChairBack(c, fx, y - 6); });
     const dealing = ph === 'deal' && k < 11 && k % 2 === 0;
-    drawRows(c, DEALER_ROWS(dealing), cx - 6, y - 12, tb.dealer, 16);
+    drawRows(c, Px.styleRows(DEALER_ROWS(dealing), tb.dealer, false), cx - 6, y - 12, tb.dealer, 16);
     fillStadium(c, x - 2, y + 2, w + 4, h + 3, OUT); fillStadium(c, x - 1, y + 2, w + 2, h + 1, PAL.skirt);
     fillStadium(c, x - 1, y - 1, w + 2, h + 2, OUT); fillStadium(c, x, y, w, h, PAL.rail); fillStadium(c, x + 2, y + 1, w - 4, h - 3, PAL.railHi); fillStadium(c, x + 2, y + 2, w - 4, h - 4, PAL.rail);
     fillStadium(c, x + 4, y + 4, w - 8, h - 8, PAL.track); fillStadium(c, x + 6, y + 6, w - 12, h - 12, OUT); fillStadium(c, x + 7, y + 7, w - 14, h - 14, F.felt);

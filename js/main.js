@@ -82,6 +82,7 @@
     });
     Bus.on('casinoRound', e => Scene.casinoFloat(e.kind, e));
     UI.init();
+    if (typeof P9UI !== 'undefined') P9UI.init();
     Debug.init({
       simulateOffline: sec => Sync.catchUp(sec),
       restore: raw => {

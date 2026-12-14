@@ -80,12 +80,12 @@ const UI = (() => {
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
     if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
     setTab(tabOf(kind));
-    sh.classList.toggle('codex', kind === 'codex');
+    sh.classList.toggle('codex', kind === 'codex' || kind === 'market');
     sh.classList.toggle('rankpage', kind === 'rank');
-    if (kind === 'rank') sh.scrollTop = 0;
+    if (kind === 'rank' || kind === 'market') sh.scrollTop = 0;
   }
   // 面板 → 底部哪一格亮起來
-  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
+  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
     if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
@@ -146,6 +146,7 @@ const UI = (() => {
       if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); }
       // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
       setHTML(q('casRows'), casinoClubRows());
+      if (p9On()) { const h9 = P9UI.clubRows(); if (q('p9rows')._html !== h9) { setHTML(q('p9rows'), h9); } P9UI.updateClub(sh); }   // P9 人力市場、場務經理
       if (typeof P8UI !== 'undefined' && q('p8rows')._html !== P8UI.clubRows()) { setHTML(q('p8rows'), P8UI.clubRows()); P8UI.paintClubRows(q('p8rows')); }   // P8 餐飲區、壞牌彩池
       setText(q('lockT'), '之後的版本推出');
       setHTML(q('branch'), p4 && lv >= 5 ? '<div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div><div class="up-mid"><div class="nm">開分店</div><div class="ef">在別的城市開第二間俱樂部</div></div><span class="lock-cond">即將開放</span></div>' : '');
@@ -154,6 +155,8 @@ const UI = (() => {
       const key = P8UI.sheetKey(sheetKind);
       if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = P8UI.build(sheetKind); paintIcons(sh); P8UI.afterRender(sheetKind, sh); sh.scrollTop = top; }
       P8UI.update(sheetKind, sh);
+    } else if (sheetKind === 'market') {
+      if (typeof P9UI !== 'undefined') P9UI.render(sh, force);   // P9 人力市場（js/p9ui.js）
     } else if (sheetKind === 'rank') {
       // P7 排行榜（內容在 js/socialui.js，資料變了才重畫）
       if (typeof SocialUI !== 'undefined') SocialUI.render(sh, force);
@@ -167,6 +170,7 @@ const UI = (() => {
     }
   }
 
+  const p9On = () => typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on();
   function buildTableSheet(t) {
     const rows = [];
     rows.push(`
@@ -178,7 +182,14 @@ const UI = (() => {
           </div></div>
         <button class="btn" data-act="level" data-k="lvBtn"></button>
       </div>`);
-    if (Game.dealerVisible()) rows.push(`
+    const P9 = p9On();
+    // P9：「荷官熟練度」→ 這桌荷官本人的升級（名字、星等、專長）；代班荷官不能升級（企劃 23-1、23-4）
+    if (Game.dealerVisible()) rows.push(P9 ? `
+      <div class="up px" data-row="dealer">
+        <div class="ic px"><canvas data-icon="dealer" width="16" height="16"></canvas></div>
+        <div class="up-mid"><div class="nm"><span data-k="dlName"></span><em data-k="dlLv"></em></div><div class="ef" data-k="dlEf"></div><div class="ef ef2" data-k="dlEf2"></div></div>
+        <button class="btn" data-act="dealer" data-k="dlBtn"></button>
+      </div>` : `
       <div class="up px" data-row="dealer">
         <div class="ic px"><canvas data-icon="dealer" width="16" height="16"></canvas></div>
         <div class="up-mid"><div class="nm">荷官熟練度<em data-k="dlLv"></em></div><div class="ef" data-k="dlEf"></div></div>
@@ -187,7 +198,7 @@ const UI = (() => {
     if (Game.serviceVisible()) rows.push(`
       <div class="up px" data-row="service">
         <div class="ic px"><canvas data-icon="tea" width="16" height="16"></canvas></div>
-        <div class="up-mid"><div class="nm">桌邊服務<em data-k="svLv"></em></div><div class="ef" data-k="svEf"></div></div>
+        <div class="up-mid"><div class="nm">${P9 ? CONFIG_P5.rename.service : '桌邊服務'}<em data-k="svLv"></em></div><div class="ef" data-k="svEf"></div></div>
         <button class="btn" data-act="service" data-k="svBtn"></button>
       </div>`);
     const blind = Game.tierUpVisible() ? `
@@ -205,9 +216,10 @@ const UI = (() => {
       </div>
       <div class="stats">
         <div class="stat px"><div class="k">座位</div><div class="v num"><span data-k="seats"></span><small> / 9</small></div></div>
-        <div class="stat px"><div class="k">抽水 / 小時</div><div class="v num gold" data-k="rph"></div></div>
-        <div class="stat px"><div class="k">手數 / 小時</div><div class="v num" data-k="hph"></div></div>
+        <div class="stat px"><div class="k">${p9On() ? CONFIG_P5.rename.tableStats[1] : '抽水 / 小時'}</div><div class="v num gold" data-k="rph"></div></div>
+        <div class="stat px"><div class="k">${p9On() ? '每手秒數' : '手數 / 小時'}</div><div class="v num" data-k="hph"></div></div>
       </div>
+      ${p9On() ? P9UI.tableCardHtml() : ''}
       ${blind}
       <div class="ups">${rows.join('')}</div>
       <div class="note-line" data-k="note"></div>`;
@@ -221,12 +233,16 @@ const UI = (() => {
     const hs = Game.handSec(t);
     const playing = t.state === 'playing';
     setText(q('tierName'), '德州撲克・' + tier.name);
-    setText(q('status'), (playing ? '營業中' : `等待開桌（${seated.length}/${tier.minPlayers}）`) + '・荷官 ' + t.dealerName);
+    // P9：「營業中・荷官 小雨」／「等開桌（3/4）・荷官 小雨」／「營業中・代班荷官」（美術規範 11-2）
+    const dl = p9On() ? Dealers.atTable(sheetTable) : null;
+    const who = dl ? '荷官 ' + Dealers.nameOf(dl) : CONFIG_P5.rename.tempDealer;
+    setText(q('status'), (playing ? '營業中' : `等開桌（${seated.length}/${tier.minPlayers}）`) + '・' + who);
+    if (p9On()) P9UI.updateTableCard($('#sheet'), sheetTable);
     setText(q('seats'), String(t.guests.length));
     // 「小時」是遊戲內一小時＝現實 1 分鐘
     const whales = seated.filter(g => g.kind === 'whale').length;
     setText(q('rph'), playing ? Fmt.num(Game.rakeFor(t, seated.length, whales) * 60 / hs) : '0');
-    setText(q('hph'), playing ? String(Math.round(60 / hs)) : '0');
+    setText(q('hph'), p9On() ? (Math.round(hs * 10) / 10).toFixed(1) : playing ? String(Math.round(60 / hs)) : '0');
 
     // 牌桌等級
     const L = CONFIG.upgrades.tableLevel;
@@ -253,7 +269,8 @@ const UI = (() => {
 
     // 荷官
     const D = CONFIG.upgrades.dealer;
-    if (q('dlBtn')) {
+    if (p9On()) P9UI.dealerRowState(t, sheetTable, q, btnState);
+    else if (q('dlBtn')) {
       setText(q('dlLv'), 'Lv.' + t.dealerLv);
       if (t.dealerLv >= D.max) { setHTML(q('dlEf'), `每手 ${hs.toFixed(1)} 秒（最快）`); btnState(q('dlBtn'), { disabledText: '已滿級' }); }
       else {
@@ -265,10 +282,11 @@ const UI = (() => {
     const V = CONFIG.upgrades.service;
     if (q('svBtn')) {
       setText(q('svLv'), 'Lv.' + t.serviceLv);
-      const pct = lv => Math.round(V.stayBonus * lv * 100);
-      if (t.serviceLv >= V.max) { setHTML(q('svEf'), `停留、耐心 +${pct(t.serviceLv)}%`); btnState(q('svBtn'), { disabledText: '已滿級' }); }
+      const pct = lv => Math.round((p9On() ? CONFIG_P5.seat.stayBonusPerLv : V.stayBonus) * lv * 100);
+      const what = p9On() ? '客人多坐一會：停留' : '停留、耐心';   // P9 座椅舒適：只加停留（企劃 23-5）
+      if (t.serviceLv >= V.max) { setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}%`); btnState(q('svBtn'), { disabledText: '已滿級' }); }
       else {
-        setHTML(q('svEf'), `停留、耐心 +${pct(t.serviceLv)}% → <b>+${pct(t.serviceLv + 1)}%</b>`);
+        setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}% → <b>+${pct(t.serviceLv + 1)}%</b>`);
         btnState(q('svBtn'), { cost: Game.serviceCost(t) });
       }
     }
@@ -299,6 +317,7 @@ const UI = (() => {
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
+    if (p9On()) { const r = P9UI.onAct(act, b, sheetKind === 'casino' ? sheetTable : null); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P9 人力市場、改名、經理
     if (typeof P8UI !== 'undefined') { const r = P8UI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P8 彩池、餐飲
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
@@ -360,6 +379,7 @@ const UI = (() => {
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
       <div class="ups">
+        <div data-k="p9rows" style="display:contents"></div>
         <div data-k="p8rows" style="display:contents"></div>
         <div data-k="casRows" style="display:contents"></div>
         <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
@@ -639,10 +659,10 @@ const UI = (() => {
   const HINTS = [
     { id: 'start', when: () => true, text: () => CONFIG.hints.start, target: () => ({ map: Scene.tablePoint(0) }) },
     { id: 'firstRake', when: () => st().flags.firstRake, text: () => CONFIG.hints.firstRake, target: () => ({ map: Scene.tablePoint(0) }) },
-    { id: 'dealer', when: () => Game.dealerVisible(), text: () => CONFIG.hints.dealer, target: () => ({ el: '[data-row="dealer"]', map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) }) },
+    { id: 'dealer', when: () => Game.dealerVisible(), text: () => p9On() ? dealerHintText() : CONFIG.hints.dealer, target: () => ({ el: '[data-row="dealer"]', map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) }) },
     { id: 'milestone', when: () => st().tables.some(t => t.tableLevel >= 10), text: () => fill(CONFIG.hints.milestone, { lv: 10, next: 25 }), target: () => ({ map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= 10)) }) },
     { id: 'newTable', when: () => st().tables.length === 1 && (st().coins >= CONFIG.unlocks.newTableHintCoins || st().flags.firstFull), text: () => CONFIG.hints.newTable, target: () => ({ map: Scene.emptyPoint(), scrollEmpty: true }) },
-    { id: 'service', when: () => Game.serviceVisible(), text: () => CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
+    { id: 'service', when: () => Game.serviceVisible(), text: () => p9On() ? CONFIG_P5.hints.seat : CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
     // P4：熱度提示只說前半句，後半句（活動即將開放）移到段位 3（企劃第 18 節）
     { id: 'heat', when: () => Game.heatVisible(), text: () => Game.p4On() ? CONFIG_P4.hints.heatOnly : CONFIG.hints.heat, target: () => ({ el: Game.p4On() ? '#p4Heat' : '#heatWrap' }) },
     { id: 'tierUp', when: () => Game.tierUpVisible(), text: () => { const t = CONFIG.tiers[1]; return fill(CONFIG.hints.tierUp, { name: t.name, sb: t.sb, bb: t.bb }); }, target: () => ({ el: '[data-row="blind"]', map: Scene.tablePoint(0) }) },
@@ -666,6 +686,11 @@ const UI = (() => {
     // 第一次 10 分鐘結算是負的：面板開著時放在資訊列下方（不蓋住選中的桌子）
     { id: 'casinoFirstLoss', when: () => casinoOn() && !!(st().casino && st().casino.lossDue), text: () => CONFIG_CASINO.hints.firstLoss, target: () => (sheetKind ? { el: '#sheet .pl', top: true } : { bottom: true }) },
     // ---- P8 壞牌彩池、餐飲（文字在 CONFIG_P5.hints）----
+    // ---- P9 人力市場、場務經理（企劃 3 第 24 節）----
+    { id: 'market', when: () => p9On() && Dealers.marketUnlocked() && st().tables.some((t, i) => !Dealers.atTable(i)) && !Dealers.list().some(d => d.at == null),
+      text: () => CONFIG_P5.hints.market, target: () => ({ el: sheetKind === 'table' ? '#sheet [data-act="market"]' : sheetKind === 'club' ? '#sheet [data-act="market"]' : '.tab[data-tab="club"]' }) },
+    { id: 'manager', p4: true, when: () => p9On() && Dealers.managerUnlocked() && !st().manager, text: () => CONFIG_P5.hints.manager,
+      target: () => ({ el: sheetKind === 'club' ? '#sheet [data-row="manager"]' : '.tab[data-tab="club"]' }) },
     { id: 'bbj', when: () => p8jp() && Jackpot.unlocked() && Jackpot.running(), text: () => CONFIG_P5.hints.bbj, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjHit', when: () => p8jp() && st().bbj.hits > 0 && !st().bbj.hist.every(r => r.offline), text: () => CONFIG_P5.hints.bbjHit, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjOffline', when: () => p8jp() && st().bbj.hist.some(r => r.offline) && !modalOpen(), text: () => CONFIG_P5.hints.bbjOffline, target: () => ({ el: '#bbjChip' }) },
@@ -674,6 +699,11 @@ const UI = (() => {
     { id: 'lateNight', when: () => p8food() && Food.lateOn() && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.lateNight, target: () => ({ map: Scene.annexPoint() }) },
   ];
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  // P9：「荷官{name}越熟練…點{pron}升級」用 1 號桌（或第一張有正式荷官的桌）的荷官
+  function dealerHintText() {
+    const d = Dealers.list().find(x => typeof x.at === 'number') || Dealers.list()[0];
+    return fill(CONFIG_P5.hints.dealerLv, { name: d ? Dealers.nameOf(d) : '', pron: d ? Dealers.pron(d) : '他' });
+  }
   const p8jp = () => typeof Jackpot !== 'undefined' && Jackpot.on();
   const p8food = () => typeof Food !== 'undefined' && Food.on();
   const casinoReady = () => !casinoOn() || !Casino.areaOpen() || Scene.casinoAnimDone();   // 開張動畫播完才出提示
@@ -823,7 +853,7 @@ const UI = (() => {
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
     const sh = $('#sheet');
-    sh.classList.toggle('codex', kind === 'codex');
+    sh.classList.toggle('codex', kind === 'codex' || kind === 'market');
     sh.classList.toggle('rankpage', kind === 'rank');
     renderSheet(true);
     sh.scrollTop = 0;

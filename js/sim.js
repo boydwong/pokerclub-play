@@ -141,7 +141,12 @@ const Sim = (() => {
     const walk = CONFIG.proto.walkPxPerSec * dt;
     st.tables.forEach((t, ti) => {
       // 來客
-      if (Math.random() < Game.arrivalPerMin(t) / 60 * dt) routeGuest(t);
+      if (Math.random() < Game.arrivalPerMin(t) / 60 * dt) {
+        // P9：先決定是哪種客人；阿桃姨、Vivi 會帶朋友一起來（js/chars.js）
+        const ty = p4() ? P4.pickType(t) : null;
+        if (ty && ty.group && typeof Chars !== 'undefined' && Chars.on()) Chars.arriveGroup(t, ty);
+        else routeGuest(t, ty ? ty.id : undefined);
+      }
 
       // 走過來的客人
       t.guests.forEach(g => {
@@ -207,6 +212,8 @@ const Sim = (() => {
     while (rakeLog.length && rakeLog[0][0] < cutM) rakeLog.shift();
 
     if (p4()) P4.tick(dt);
+    if (typeof Dealers !== 'undefined') Dealers.tick();   // P9 人力市場：換一批、補空位
+    if (typeof Chars !== 'undefined') Chars.tick();       // P9 黑桃夫人：遊戲 23:00 擲骰
     if (typeof Casino !== 'undefined') Casino.tick(dt);   // P6 娛樂桌
     if (typeof Food !== 'undefined') Food.tick(dt);       // P8 餐飲：客人點餐
   }
@@ -259,7 +266,7 @@ const Sim = (() => {
     const hasCasino = typeof Casino !== 'undefined';
     // P8：彩池離線照樣累積、照樣判定；餐飲照對照表人數算平均
     const hasJp = typeof Jackpot !== 'undefined', hasFood = typeof Food !== 'undefined';
-    if (hasJp) Jackpot.offlineStart();
+    if (hasJp) Jackpot.offlineStart(st.clubAgeSec + awaySec);   // 回來那一刻的俱樂部秒數（算開出的實際時間用）
     if (hasFood) Food.offlineStart();
     let food = 0;
     let remain = capSec;
@@ -273,7 +280,7 @@ const Sim = (() => {
       st.tables.forEach((t, i) => {
         const tier = Game.tierOf(t);
         const n = fillLookup(demandD(t, st.heat, slotM, fameM), tier.minPlayers);
-        const hs = CONFIG.time.baseHandSec * Math.pow(CONFIG.upgrades.dealer.handTimeMult, t.dealerLv);   // 不套用事件的發牌效果
+        const hs = Game.baseHandSec(t);   // P9：看這桌的荷官（代班 12 秒）；不套用事件的發牌效果
         const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate, tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM;
         const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
         income += inc;

@@ -66,7 +66,10 @@ const Jackpot = (() => {
     let hit = null;
     if (forced != null && n >= 2) {
       const sc = C().showcases[forced]; forced = null;
-      hit = { li: 0, wi: 1, loser: sc.loser, winner: sc.winner, board: sc.board, loserHand: sc.loserHand, winnerHand: sc.winnerHand };
+      // P9（P8 小修）：輸家、贏家挑不同種類的客人（兩位都是「上班族小陳」時分不出誰是誰）
+      let wi = seated.findIndex((g, i) => i > 0 && (g.typeId || null) !== (seated[0].typeId || null));
+      if (wi < 0) wi = 1;
+      hit = { li: 0, wi, loser: sc.loser, winner: sc.winner, board: sc.board, loserHand: sc.loserHand, winnerHand: sc.winnerHand };
     } else {
       const d = HandEval.deal(n);
       const r = HandEval.badBeat(d.hands, d.board, b.rule);
@@ -111,7 +114,7 @@ const Jackpot = (() => {
     if (o.lType && !b.legends.includes(o.lType)) b.legends.push(o.lType);
     const c = o.cards;
     const rec = {
-      at: o.at, date: DeviceClock.now(), table: o.t ? o.t.id : (o.tableId || 1), amount, others,
+      at: o.at, date: o.date || DeviceClock.now(), table: o.t ? o.t.id : (o.tableId || 1), amount, others,
       each: others ? shares.table / others : 0, shares,
       loser: c.loser.slice(0, 2), winner: c.winner.slice(0, 2), board: c.board.slice(0, 5),
       loserHand: c.loserHand, winnerHand: c.winnerHand,
@@ -128,7 +131,9 @@ const Jackpot = (() => {
 
   // ================= 離線（js/sim.js 的離線計算，每張桌每分鐘呼叫）=================
   let offHits = [];
-  function offlineStart() { offHits = []; }
+  // endAge：離線結算完時的俱樂部秒數（P9／P8 小修：紀錄日期用實際開出的時間，不是回來的時間）
+  let offEndAge = null;
+  function offlineStart(endAge) { offHits = []; offEndAge = endAge == null ? null : endAge; }
   // n：平均在打牌人數；hands：這一格（w 分鐘）這桌發了幾手；age：這一格的俱樂部秒數
   function offlineMinute(t, ti, n, hands, age) {
     if (!running() || !(hands > 0)) return;
@@ -145,7 +150,8 @@ const Jackpot = (() => {
     const lType = pick();
     let wType = pick();
     if (wType && wType === lType) wType = pick();
-    const rec = doHit({ t, ti, n: k, lType, wType, cards: sc, at: age, offline: true });
+    const date = offEndAge != null ? DeviceClock.now() - Math.max(0, offEndAge - age) * 1000 : DeviceClock.now();
+    const rec = doHit({ t, ti, n: k, lType, wType, cards: sc, at: age, offline: true, date });
     offHits.push(rec);
   }
   // 離線結算完：這段時間開出幾次、金額最大的那次（只重播最大那次）

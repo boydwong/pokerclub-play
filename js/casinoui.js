@@ -63,7 +63,9 @@ const CasinoUI = (() => {
     setText(q('cSeat'), n + '/' + F.seats);
     setText(q('cBet'), Fmt.num(Casino.avgBet(k)));
     setText(q('cSec'), String(Casino.roundSec(k)));
-    setHTML(q('cDealer'), `荷官：固定荷官（每局 ${Casino.roundSec(k)} 秒）<small>之後的版本可以派荷官、升級發牌速度</small>`);
+    // P9：接上荷官角色（企劃 4 第 31-3 節）；沒開 P9 時照舊
+    if (typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on()) P9UI.updateCasino(sh, k);
+    else setHTML(q('cDealer'), `荷官：固定荷官（每局 ${Casino.roundSec(k)} 秒）<small>之後的版本可以派荷官、升級發牌速度</small>`);
     // 店的輸贏：負的時候只有大字和長條變珊瑚色
     const S = Casino.stats(k);
     const m10 = q('cM10');
