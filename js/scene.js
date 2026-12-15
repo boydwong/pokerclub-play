@@ -77,6 +77,60 @@ const Scene = (() => {
     return finishPts(pts);
   }
 
+  // ---- 餐飲區服務生送餐路線（修正 2026-12-15：以前從門口直直往下走、站在桌子遠側邊緣上，會穿過牌桌）----
+  // 只走走道：擴建區那道門（x86，娛樂區中間走道 x84～100 也是這一條）→ 第 1 桌上方的橫走道 → 右側直走道
+  // → 目標桌的橫走道（遠側座位走桌子上方那條、其他走下方那條）→ 站在座位外側（往桌子中間偏 8 格，不整個被客人擋住）
+  const WAITER_X = 86;
+  function serveStand(ti, si) {
+    const cy = slotCy(ti), s = Px.SEATS[si], [sx] = seatPos(ti, si);
+    const far = s.side === 'far';
+    const x = Math.max(2, Math.min(W - 14, sx + (s.dx < 0 ? 8 : -8)));
+    // 遠側：盡量靠近桌子、但腳不踩到桌子木框（照桌子橢圓逐格算），排在桌子之前畫 → 被桌子、遠側客人擋住一點；
+    // 其他：桌子下方走道
+    return { x, y: far ? farStandY(cy, x) : cy + 34, lane: far ? cy - 52 : cy + 34, far };
+  }
+  // 桌子本體（含外框，跟 Px.drawTable 的兩個最大橢圓一樣）有沒有蓋到 (px, py)
+  function onTable(px, py, cy) {
+    const inE = (ey, rx, ry) => { const dy = py - ey; if (Math.abs(dy) > ry) return false; const w = Math.round(rx * Math.sqrt(Math.max(0, 1 - dy * dy / (ry * ry)))); return w > 0 && px >= TABLE_CX - w && px < TABLE_CX + w; };
+    return inE(cy + 4, Px.T.rx + 2, Px.T.ry + 2) || inE(cy, Px.T.rx + 1, Px.T.ry + 1);
+  }
+  // 遠側站位的 y：人（左上角 x、身體 x+1～x+10、高 16）往桌子靠，靠到再下去一格就碰到桌子為止
+  function farStandY(cy, x) {
+    let y = cy - 52;
+    const hits = yy => { for (let px = x + 1; px <= x + 10; px++) if (onTable(px, yy + 16, cy)) return true; return false; };
+    while (y < cy - 20 && !hits(y)) y++;
+    return y;
+  }
+  // 從擴建區門口（x86, an−16）走到座位旁站好的路點（不含回程）
+  function servePts(ti, si, carry, wait) {
+    const P = serveStand(ti, si), top = slotCy(0) - 52;
+    const pts = [{ x: WAITER_X, y: top }];
+    if (P.lane !== top) pts.push({ x: AISLE_X, y: top }, { x: AISLE_X, y: P.lane });
+    pts.push({ x: P.x, y: P.lane }, { x: P.x, y: P.y, w: wait, face: P.far ? 'down' : 'up' });
+    return pts.map(p => Object.assign(p, { c: carry }));
+  }
+  // 一趟完整的送餐（出餐口 → 座位 → 回出餐口），給畫面與測試用
+  function serveTrip(ti, si) {
+    const an = ANNEX() || 116;
+    const go = servePts(ti, si, 'tray', 16);
+    const back = servePts(ti, si).reverse().map(p => ({ x: p.x, y: p.y }));   // 第一點跟站的位置同一格：放下托盤再走
+    return [{ x: 104, y: 44, w: 10 }, { x: 104, y: 45, c: 'tray' }, { x: 104, y: an - 16, c: 'tray' }, { x: WAITER_X, y: an - 16, c: 'tray' }]
+      .concat(go, back, [{ x: WAITER_X, y: an - 16 }, { x: 104, y: an - 16 }]);
+  }
+  // 測試用：送餐到第 ti 桌第 si 座的整條路線（逐格）
+  function serveRoute(ti, si) { return Px.buildPath(serveTrip(ti, si)); }
+  // 畫的前後：走路的人如果站在某張桌子後面、身體跟那張桌子的客人／荷官／桌面重疊，就要在那張桌子之前畫（被擋住）
+  // 回傳那張桌子的編號；不用提前畫就回傳 −1
+  function behindTable(p) {
+    if (!p) return -1;
+    const n = st().tables.length;
+    for (let i = 0; i < n; i++) {
+      const cy = slotCy(i);
+      if (p.y + 16 <= cy - 18 && p.y + 15 >= cy - 36 && p.x + 11 >= TABLE_CX - 72 && p.x < AISLE_X) return i;   // 右側直走道上的人不算（不然主吧台服務生的托盤會被吧台蓋住）
+    }
+    return -1;
+  }
+
   // ---- 尺寸 ----
   function resize() {
     const r = mapEl.getBoundingClientRect();
@@ -278,12 +332,13 @@ const Scene = (() => {
     if (bandShown()) ambient.push(Wk(211, 40, [{ x: 123, y: oy + 40, w: 6 }, { x: 123, y: oy - 14 }, { x: 86, y: oy - 14 }, { x: 86, y: BAND() + 44, w: 30, face: 'up' }, { x: 86, y: oy - 14 }, { x: 123, y: oy - 14 }, { x: 123, y: oy + 40, w: 10 }]));
     if (an) {
       // P8：服務生端托盤從餐飲區穿過那道門送到牌桌（每 3 張桌 1 位，至少 1 位，美術規範 11-4）
+      // 修正 2026-12-15：改走走道（serveTrip），一圈送兩趟，都送遠側兩端的座位（站在座位後面、被椅背擋住腳）。
+      // 不送近側：近側的走道剛好在下一張桌的名牌底下，服務生會被名牌蓋住；遠側中間兩座也一樣會被這張桌的名牌蓋住頭
       const n = st().tables.length, k = Math.max(1, Math.floor(n / CONFIG_P5.food.servedPerTables));
       for (let i = 0; i < k; i++) {
         const ti = Math.min(n - 1, i * CONFIG_P5.food.servedPerTables);
-        const ry = slotCy(ti) - 40, tx = 132 - (i % 2) * 70;
-        ambient.push(Wk(0, i * 37, [{ x: 104, y: 44, w: 10 }, { x: 104, y: 45, c: 'tray' }, { x: 104, y: an - 16, c: 'tray' }, { x: 92, y: an - 16, c: 'tray' }, { x: 92, y: ry, c: 'tray' },
-          { x: tx, y: ry, w: 16, c: 'tray' }, { x: 92, y: ry }, { x: 92, y: an - 16 }, { x: 104, y: an - 16 }, { x: 104, y: 44 }], true));
+        const odd = i % 2 === 1;
+        ambient.push(Wk(0, i * 37, serveTrip(ti, odd ? 0 : 3).concat(serveTrip(ti, odd ? 3 : 0)), true));
       }
       // 客人自己走去吧台買紅茶再拿回來
       ambient.push(Wk(311, 40, [{ x: 150, y: oy + 50, w: 10 }, { x: 96, y: oy + 50 }, { x: 96, y: an - 20 }, { x: 84, y: an - 20 }, { x: 84, y: 62, w: 16, face: 'up' }, { x: 84, y: 63, c: 'cup' }, { x: 84, y: an - 20, c: 'cup' }, { x: 96, y: an - 20, c: 'cup' }, { x: 96, y: oy + 50, c: 'cup' }]));
@@ -302,7 +357,14 @@ const Scene = (() => {
     drawAnnex(c, tt);
     drawBoardFx(c);
     const tables = st().tables;
-    tables.forEach((t, i) => Px.drawTable(c, tableView(t, i), tt));
+    // 走動的裝飾人物（服務生、閒晃客人）：站在某張桌子後面、會跟那張桌子重疊的，在那張桌子之前畫（被桌子、遠側客人擋住）；其他照舊最後畫
+    const behind = tables.map(() => []), walkFront = [];
+    if (!reducedMotion) ambient.forEach(wk => {
+      const w = Object.assign({}, wk, { st: wk.path[(tick + wk.off) % wk.path.length] });
+      const bi = behindTable(w.st);
+      (bi >= 0 ? behind[bi] : walkFront).push(w);
+    });
+    tables.forEach((t, i) => { behind[i].forEach(w => Px.drawWalker(c, w, tick)); Px.drawTable(c, tableView(t, i), tt); });
     drawFoodItems(c);
     if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
     Px.drawBar(c, tt, 164, OY() + 48);
@@ -312,7 +374,7 @@ const Scene = (() => {
     drawRope(c, 4, H - 26);
     Px.drawDoorMat(c, 72, H);
     // 走動的人最後畫
-    if (!reducedMotion) ambient.forEach(wk => Px.drawWalker(c, wk, tick));
+    walkFront.forEach(w => Px.drawWalker(c, w, tick));
     tables.forEach(t => t.guests.forEach(g => {
       if (g.phase !== 'walkIn' || !g._path) return;
       const p = g._path[Math.min(g._path.length - 1, Math.floor(g.d || 0))];
@@ -936,6 +998,7 @@ const Scene = (() => {
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     pathSeatToSeat, addOverlay, hitTable, hitGuest, TABLE_CX,   // P10a
     movers, AISLE_X, get tick() { return tick; },      // P11a 老闆巡桌
+    set tick(v) { tick = v; }, get ambient() { return ambient; }, serveRoute, behindTable,   // 測試用：服務生路線檢查、指定格數截圖
     casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
     ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },
