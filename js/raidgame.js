@@ -219,9 +219,17 @@ const RaidGame = (() => {
     if (sending) return { why: 'busy' };
     ensureDay();
     return Raid.kickBlock({
-      myTier: st().fameTierLv, bound: bound(), rv: !!rv, cash: p.cash, tierLv: p.tierLv, vaultAmt: vaultOf(p),
+      myTier: st().fameTierLv, bound: bound(), rv: !!rv, cash: p.cash, tierLv: p.tierLv, vaultAmt: vaultOf(p), casino: p.casino,
       shield: shieldOf(p.uid) || null, now: srvNow(), day: today(), hit: R().hit.includes(p.uid), used: R().used, coins: st().coins,
     });
+  }
+  // 對方開了哪幾種娛樂桌（派遣視窗只能選這幾種；P12 修正）
+  const stylesOf = p => Raid.openStyles(p && p.casino);
+  // 預設玩法：上次用的（對方有開）→ 對方開了的第一種 → 都沒開時百家樂（只是畫面；這時本來就踢不了）
+  function pickStyle(p, want) {
+    const ok = stylesOf(p);
+    if (ok.includes(want)) return want;
+    return ok[0] || 'bac';
   }
   // 派遣視窗的三種賭客：{ kind, prize, fee, full（原價出場費）, rate, ok（付得起）, short（還差多少）}
   function offers(p, rv) {
@@ -240,10 +248,10 @@ const RaidGame = (() => {
     const rv = !!rvEntry;
     if (sending) return { ok: false, err: 'busy' };
     if (!C().gamblers[kind]) return { ok: false, err: 'kind' };
-    if (!C().styles.includes(style)) style = 'bac';
     const b = block(p, rv);
     if (!b) return { ok: false, err: 'self' };
     if (b.why) return { ok: false, err: b.why, left: b.left };
+    if (!C().styles.includes(style) || !stylesOf(p).includes(style)) return { ok: false, err: 'style' };   // 對方沒開這種桌（規則也會擋）
     if (rv && (!rvEntry.win || rvEntry.rv || R().rvUsed.some(x => x.id === rvEntry.id) || rvEntry.rvUntil <= srvNow() || rvEntry.from !== p.uid)) return { ok: false, err: 'rvOver' };
     const v = vaultOf(p), prize = Raid.prize(p.cash, v, kind), fee = Raid.fee(prize, kind, rv);
     if (prize <= 0) return { ok: false, err: 'vault' };
@@ -264,7 +272,9 @@ const RaidGame = (() => {
       if (c === 'used') { ensureDay(); R().used = L().perDay; Game.save(); return { ok: false, err: 'used' }; }
       // P12c（Hulk）：本機紀錄被清掉時重複踢同一間 → 送出前從今天的派遣票認出來，補回本機紀錄
       if (c === 'hit') { ensureDay(); if (!R().hit.includes(p.uid)) R().hit.push(p.uid); Game.save(); bump(); return { ok: false, err: 'hit' }; }
-      return { ok: false, err: 'net', code: c || '' };
+      // P12 修正：把 Firestore 的錯誤代碼記下來（主控台看得到）；伺服器拒絕和連線問題分開講
+      try { console.warn('踢館送出失敗', c || '(沒有代碼)', e && e.message); } catch (x) { /* 忽略 */ }
+      return { ok: false, err: failKind(c), code: c || '' };
     }
     sending = false;
     if (!Cloud.user || Cloud.user.uid !== uid) { bump(); return { ok: false, err: 'user' }; }   // 等待中換了帳號
@@ -287,6 +297,13 @@ const RaidGame = (() => {
     bump();
     if (typeof Bus !== 'undefined') Bus.emit('raidSent', { to: p.uid, win, prize, fee, rv });
     return { ok: true, win, prize, fee, rate, kind, style, rv, name: p.name, ad: p.ad, gl: p.gl, hands: Raid.hands(style, win, Math.random()) };
+  }
+  // 送出失敗的分類：'denied'＝伺服器規則拒絕；'net'＝連線問題（沒網路、逾時、交易衝突重試不成）；'other'＝其他錯誤
+  const NET_CODES = ['unavailable', 'timeout', 'deadline-exceeded', 'aborted', 'cancelled', 'resource-exhausted'];
+  function failKind(code) {
+    if (code === 'permission-denied') return 'denied';
+    if (!code || NET_CODES.includes(code)) return 'net';
+    return 'other';
   }
   // 踢館獎金、反殺拿到的錢：只加現金，不算進累計收入 lifetimeEarned（P12c Captain 決定；見 DECISIONS）
   function addCoins(n) { if (n > 0) st().coins += n; }
@@ -458,6 +475,7 @@ const RaidGame = (() => {
     if (sh && sh.day === today() && (sh.wins || 0) >= L().maxLossesPerDay) return { k: 'full', left };
     const p = pubOf(e.from);
     if (p && typeof p.cash === 'number' && Raid.prize(p.cash, vaultOf(p), C().order[0]) <= 0) return { k: 'vault', left };
+    if (p && !stylesOf(p).length) return { k: 'noCasino', left };   // P12 修正（老闆）：對方兩種娛樂桌都沒開 → 不能復仇
     return { k: 'ok', left };
   }
   // ---- 別人的公開資料（復仇列判斷保險箱用）：讀過 2 分鐘內不重讀 ----
@@ -512,7 +530,7 @@ const RaidGame = (() => {
     guardDef, guardGrade, guardName, guardLv, guardPct, guardGradeMax, guardTierMax, guardNextCost, guardState, upgradeGuard,
     aceId, aceDealer, isLent, dealerPct, aceCandidates, setAce, defense, shieldLeftMs, publicFields, debug,
     // P12b
-    today, srvNow, bound, ensureDay, usedToday, leftToday, wantShields, shieldOf, block, offers, dispatch, start, readBox, processBox,
+    today, srvNow, bound, ensureDay, usedToday, leftToday, wantShields, shieldOf, block, offers, dispatch, stylesOf, pickStyle, failKind, start, readBox, processBox,
     rvState, unseen, markSeen, pops, clearPops, vaultOf, loadShield,
     // P12c
     wantPubs, pubOf, loadTitles, titleOf, titlesNow, titlePops, seeTitles, weekNow,

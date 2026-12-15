@@ -6,7 +6,8 @@
 //            P11c 起每位多 grade（稀有度 common／rare／epic／legendary）、skill（特殊技能，現在 null）
 //   market:  { slots: [{ id, cost }｜{ id:null, refillAt }]（3 格）, nextRefreshAt（俱樂部秒數）, bonus: { id, until, cost }｜null }（cost＝產生時存好的招募價格）
 //   manager: 有沒有請場務經理；staffNick: { bartender, chef, manager }（沒改＝null）
-// 會發出的 Bus 事件：dealerHire {d}、dealerMove {d}、dealerUp {d}、managerHire
+//   firedIds: 開除過的荷官名冊 id（開除功能 2026-12-16：人力市場不再抽到他們；名冊抽光時才例外）
+// 會發出的 Bus 事件：dealerHire {d}、dealerMove {d}、dealerUp {d}、managerHire、dealerFire {d, at, wasAce}、managerFire
 const Dealers = (() => {
   const C = () => CONFIG_P5.dealers;
   const st = () => Game.S;
@@ -41,7 +42,8 @@ const Dealers = (() => {
       market: { slots: [], nextRefreshAt: null, bonus: null },
       manager: false,
       staffNick: { bartender: null, chef: null, manager: null },
-      saveVer: 9,                // 存檔結構版本（P9 起）
+      firedIds: [],              // 開除過的荷官（不回人力市場）
+      saveVer: 9,               // 存檔結構版本（P9 起）
     };
   }
 
@@ -154,14 +156,18 @@ const Dealers = (() => {
   }
   // 候選人的預設名字已經被玩家拿去當暱稱（例如把小雨改名「阿凱」）→ 這一批不出現他
   const nickTaken = name => { const k = Names.clean(name).toLowerCase(); return list().some(d => d.nick && Names.clean(d.nick).toLowerCase() === k) || STAFF.some(x => st().staffNick && st().staffNick[x] && Names.clean(st().staffNick[x]).toLowerCase() === k); };
-  function pickCandidate(star, exclude) {
+  // 開除過的人不回人力市場；只有「排除他們就完全抽不到人」時才例外（名冊 16 位、上限最多 12 位，避免開除太多人後市場永遠空著）
+  const firedList = () => (st() && Array.isArray(st().firedIds) ? st().firedIds : []);
+  function pickFrom(star, exclude, allowFired) {
+    const fired = allowFired ? [] : firedList();
     for (let s = star; s >= 1; s--) {
-      const pool = roster().filter(r => r.star === s && !hired(r.id) && !exclude.includes(r.id) && !nickTaken(r.name));
+      const pool = roster().filter(r => r.star === s && !hired(r.id) && !exclude.includes(r.id) && !fired.includes(r.id) && !nickTaken(r.name));
       if (pool.length) return pool[Math.floor(Math.random() * pool.length)].id;
       if (!CONFIG_CHARS.marketFallbackLowerStar) break;
     }
     return null;
   }
+  const pickCandidate = (star, exclude) => pickFrom(star, exclude, false) || (firedList().length ? pickFrom(star, exclude, true) : null);
   const mk = () => { const s = st(); if (!s.market) s.market = { slots: [], nextRefreshAt: null, bonus: null }; return s.market; };
   const shownIds = () => { const m = mk(); return m.slots.map(x => x.id).filter(Boolean).concat(m.bonus ? [m.bonus.id] : []); };
   function refresh() {
@@ -215,6 +221,7 @@ const Dealers = (() => {
     const empty = st().tables.findIndex((t, i) => !atTable(i));
     if (empty >= 0) d.at = empty;
     list().push(d);
+    if (Array.isArray(st().firedIds)) st().firedIds = st().firedIds.filter(x => x !== d.id);   // 例外情況又招回來 → 不再算開除過
     if (slot === 'bonus') m.bonus = null;
     else m.slots[slot] = { id: null, refillAt: st().clubAgeSec + C().market.refillAfterHireHours * HOUR };
     st().flags.dealerHired = true;
@@ -247,11 +254,59 @@ const Dealers = (() => {
     Bus.emit('managerHire', {});
     return true;
   }
+  // 開除經理（老闆 2026-12-16）：不退錢；暱稱一起清掉；之後可以照當下價格再請
+  function fireManager() {
+    if (!on() || !st().manager) return false;
+    st().manager = false;
+    if (st().staffNick) st().staffNick.manager = null;
+    Bus.emit('managerFire', {});
+    return true;
+  }
   // 事件卡沒處理時：有經理就用「經理建議」的選項，沒有回傳 null（照預設）
   function managerPick(cardId) {
     if (!on() || !st().manager) return null;
     const v = CONFIG_P5.staff.manager.autoPick[cardId];
     return Number.isInteger(v) ? v : null;
+  }
+
+  // ================= 開除荷官（老闆 2026-12-16，見 DECISIONS「開除員工」）=================
+  // 只能開除「自己的」荷官（S.dealers 裡的人）；代班、客座（好友借來的）不在名單裡，本來就開除不了
+  // 不能開除：借給好友中（回來後才能）、店裡最後一位荷官（讀檔清洗遇到 0 位會免費補回小雨，所以至少留一位）
+  // 回傳 { ok, why: null|'none'|'lent'|'last' }
+  function canFire(id) {
+    const d = byId(id);
+    if (!on() || !d) return { ok: false, why: 'none' };
+    if (isLent(d)) return { ok: false, why: 'lent' };
+    if (list().length <= 1) return { ok: false, why: 'last' };
+    return { ok: true, why: null };
+  }
+  const raidOn = () => typeof RaidGame !== 'undefined' && RaidGame.on() && !!st().raid;
+  // 確認視窗要的資料：名字、稀有度、在哪、是不是王牌（開除後防守少幾 %）
+  function fireInfo(id) {
+    const d = byId(id);
+    if (!d) return null;
+    const g = gradeOf(d);
+    const ace = raidOn() && RaidGame.aceId() === id;
+    let aceLoss = 0;
+    if (ace) { const df = RaidGame.defense(); aceLoss = Math.max(0, df.total - Math.min(df.total, df.guard)); }   // 總防守有上限：少的是「實際」少掉的
+    return { id, name: nameOf(d), pron: pron(d), grade: g, rare: g !== 'common', at: d.at, ace, aceLoss };
+  }
+  // 開除：不退錢、名額立刻空出來；他在的桌子改由代班荷官發牌（和「沒派人的桌」一樣）
+  function fire(id) {
+    if (!canFire(id).ok) return false;
+    const s = st(), d = byId(id), at = d.at;
+    const wasAce = raidOn() && RaidGame.aceId() === id;
+    s.dealers = s.dealers.filter(x => x !== d);
+    if (!Array.isArray(s.firedIds)) s.firedIds = [];
+    if (!s.firedIds.includes(id)) s.firedIds.push(id);
+    // 人力市場的候選格本來就不會有已招募的人；保險起見清一次
+    const m = mk();
+    m.slots = m.slots.map(x => (x && x.id === id ? { id: null, refillAt: s.clubAgeSec } : x));
+    if (m.bonus && m.bonus.id === id) m.bonus = null;
+    // 王牌荷官：清掉（setAce 會重算防守、存檔、通知公開資料更新）
+    if (wasAce) RaidGame.setAce(null);
+    Bus.emit('dealerFire', { d, at, wasAce });
+    return true;
   }
 
   // ================= 座椅舒適（取代桌邊服務）=================
@@ -346,7 +401,7 @@ const Dealers = (() => {
     try {
       const codex = {};
       P9_GUESTS().forEach(id => { if (s.codex && s.codex[id]) codex[id] = s.codex[id]; });
-      localStorage.setItem(BK(), JSON.stringify({ v: SAVE_VER, uid: s.ownerUid || null, saveId: s.saveId || null, at: DeviceClock.now(), dealers: s.dealers, market: s.market, staffNick: s.staffNick, manager: !!s.manager, codex }));
+      localStorage.setItem(BK(), JSON.stringify({ v: SAVE_VER, uid: s.ownerUid || null, saveId: s.saveId || null, at: DeviceClock.now(), dealers: s.dealers, market: s.market, staffNick: s.staffNick, manager: !!s.manager, firedIds: s.firedIds || [], codex }));
     } catch (e) { /* 忽略 */ }
   }
   function readBackup(uid) {
@@ -393,7 +448,7 @@ const Dealers = (() => {
       const sameLine = bk && ((d.saveId || null) === (bk.saveId || null) || (bk.saveId && strs(d.hist).concat(strs(d.roots)).includes(bk.saveId)));
       const anyLv = (Array.isArray(d.tables) ? d.tables : []).some(t => t && Number(t.dealerLv) > 0);
       if (bk && sameLine && !anyLv) {
-        const keep = Object.assign({}, d, { dealers: bk.dealers, market: bk.market, staffNick: bk.staffNick, manager: bk.manager });
+        const keep = Object.assign({}, d, { dealers: bk.dealers, market: bk.market, staffNick: bk.staffNick, manager: bk.manager, firedIds: bk.firedIds });
         sanitize(keep, s);
         // 舊版不認得的新客人，圖鑑紀錄也一起補回（舊格式那份沒有才補）
         if (bk.codex && s.codex) P9_GUESTS().forEach(id => { const c = bk.codex[id];
@@ -431,6 +486,8 @@ const Dealers = (() => {
       else s.market.slots.push({ id: null, refillAt: x && x.id == null && x.refillAt === null ? null : x && x.refillAt != null ? num(x.refillAt, 0, 0) : 0 });
     });
     if (s.market.slots.length && s.market.slots.length < C().market.slots) while (s.market.slots.length < C().market.slots) s.market.slots.push({ id: null, refillAt: 0 });
+    // 開除過的人：名冊有、現在不在店裡的 id 才留
+    s.firedIds = [...new Set((Array.isArray(d.firedIds) ? d.firedIds : []).filter(v => known.includes(v) && !hiredIds.has(v)))].slice(0, 40);
     if (m.bonus && typeof m.bonus === 'object' && okId(m.bonus.id) && !inSlots.has(m.bonus.id)) s.market.bonus = { id: m.bonus.id, until: num(m.bonus.until, 0, 0), cost: costOk(m.bonus.id, m.bonus.cost, s.tables) ? m.bonus.cost : priceOf(m.bonus.id, s.tables) };
   }
 
@@ -445,7 +502,7 @@ const Dealers = (() => {
     speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,
-    managerUnlocked, managerCost, hireManager, managerPick,
+    managerUnlocked, managerCost, hireManager, managerPick, fireManager, canFire, fireInfo, fire,
     writeBackup, readBackup, clearBackup, SAVE_VER,
     seatVisible, seatStayMult, staffAvailable, checkName, defaultName, rename, sanitize, convertOld, debug, gradeOf, gradeDef,
   };

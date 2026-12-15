@@ -1347,6 +1347,7 @@ CONFIG_RAID.text = {
   games: { bac: '百家樂', bj: '21 點' },
   why: {
     tier: '名氣段位 3 開放踢館', bind: '綁定 Google 才能踢館', old: '對方還沒更新遊戲', newbie: '對方還是新店，段位 3 才能踢',
+    noCasino: '對方還沒開放娛樂桌，不能踢館',   // P12 修正（老闆）：對方百家樂桌、21 點桌都沒開
     shield: '對方保護中（還剩 {left}）', full: '對方今天被踢太多次了，明天再來', hit: '今天踢過這間店了', used: '今天 5 次用完了（05:00 重置）',
     vault: '對方的錢都在保險箱裡，踢了也贏不到', coins: '錢不夠付出場費', busy: '出發中…',
   },
@@ -1360,6 +1361,10 @@ CONFIG_RAID.text = {
   rvLose: '復仇失敗…{club} 又守住了。出場費 {fee} 沒了。',
   failShield: '對方剛好進入保護時間，這次沒有出發，出場費沒有扣。',
   failNet: '網路不穩，這次沒有出發，出場費沒有扣。',
+  failDenied: '踢館沒送出（伺服器拒絕），沒有扣錢，請回報 Captain。',   // P12 修正：Firestore permission-denied
+  failOther: '踢館沒送出（錯誤代碼 {code}），沒有扣錢，請稍後再試。',
+  failStyle: '對方沒開這種娛樂桌，換一種玩法再出發。',
+  styleLocked: { bac: '對方還沒開放百家樂桌', bj: '對方還沒開放 21 點桌' },   // 派遣視窗玩法按鈕下的小字
   failUsed: '今天 5 次用完了，這次沒有出發，出場費沒有扣。',
   failHit: '今天已經踢過這間店了，這次沒有出發，出場費沒有扣。',   // P12c：本機紀錄被清掉、從今天的派遣票認出來
   hit: '{club} 派了{who}來踢館，打{game}贏走了 {took}。',

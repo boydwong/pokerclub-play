@@ -153,7 +153,7 @@ const RaidUI = (() => {
   const fillT = (tpl, map) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (map[k] != null ? map[k] : m));
 
   // ---- 不能踢的原因（企劃 54-3）：固定條件灰、暫時不行橘、保護中青 ----
-  const FIXED = ['tier', 'bind', 'old', 'newbie'];
+  const FIXED = ['tier', 'bind', 'old', 'newbie', 'noCasino'];
   const whyCls = w => (w === 'shield' ? 'sh' : FIXED.includes(w) ? 'lock' : '');
   const whyText = b => (b.why === 'shield' ? fillT(T().why.shield, { left: hm(b.left) }) : T().why[b.why] || '');
 
@@ -252,6 +252,7 @@ const RaidUI = (() => {
       if (!b || b.why) { if (b) UI.toast(whyText(b), b.why === 'shield' ? 'mute' : 'warn'); closeDispatch(); return; }
       if (my.rv) { const s = RaidGame.rvState(my.rv); if (!s || s.k !== 'ok') { UI.toast(rvWhy(s), 'mute'); closeDispatch(); return; } }
       my.p = p; my.name = p.name; my.state = 'ok';
+      my.style = RaidGame.pickStyle(p, my.style);   // P12 修正：預設選對方有開的那種娛樂桌
       my.kind = pickKind(RaidGame.offers(p, !!my.rv));
       drawDispatch();
     }, () => { if (D === my) { UI.toast(T().failNet, 'warn'); closeDispatch(); } });
@@ -304,7 +305,17 @@ const RaidUI = (() => {
       box.appendChild(n);
     }
     const seg = el('div', 'style-seg');
-    C().styles.forEach(sy => { const b = el('button', 'px' + (D.style === sy ? ' on' : ''), null, { 'data-d': 'style', 'data-s': sy }); b.appendChild(el('i', 'sw-' + sy)); b.appendChild(document.createTextNode(gameName(sy))); seg.appendChild(b); });
+    // P12 修正（老闆）：對方沒開的那種娛樂桌 → 按鈕變灰、點不到，下面小字寫原因
+    const okSt = RaidGame.stylesOf(p);
+    C().styles.forEach(sy => {
+      const open = okSt.includes(sy);
+      const b = el('button', 'px' + (open ? (D.style === sy ? ' on' : '') : ' lock'), null, { 'data-d': 'style', 'data-s': sy });
+      if (!open) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
+      const nm = el('span', 'nm'); nm.appendChild(el('i', 'sw-' + sy)); nm.appendChild(document.createTextNode(gameName(sy)));
+      b.appendChild(nm);
+      if (!open) b.appendChild(el('small', null, (T().styleLocked && T().styleLocked[sy]) || ''));
+      seg.appendChild(b);
+    });
     box.appendChild(seg);
     const list = el('div', 'gmb-list');
     offs.forEach(o => {
@@ -350,7 +361,7 @@ const RaidUI = (() => {
     const a = b.dataset.d;
     if (a === 'close') { if (D.state !== 'send') closeDispatch(); return; }
     if (D.state !== 'ok') return;
-    if (a === 'style') { D.style = C().styles.includes(b.dataset.s) ? b.dataset.s : 'bac'; drawDispatch(); return; }
+    if (a === 'style') { if (b.disabled || !RaidGame.stylesOf(D.p).includes(b.dataset.s)) return; D.style = b.dataset.s; drawDispatch(); return; }
     if (a === 'kind') {
       const o = RaidGame.offers(D.p, !!D.rv).find(x => x.kind === b.dataset.k);
       if (o && !o.ok) { UI.toast('錢不夠・還差 ' + Fmt.num(o.short), 'warn'); return; }
@@ -367,6 +378,7 @@ const RaidUI = (() => {
     if (D === my) closeDispatch();
     if (!res.ok) {
       const msg = res.err === 'shield' ? T().failShield : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
+        : res.err === 'denied' ? T().failDenied : res.err === 'other' ? fillT(T().failOther, { code: res.code || '?' }) : res.err === 'style' ? T().failStyle
         : res.err === 'rvOver' ? T().rvOver : (T().why[res.err] || T().failNet);
       UI.toast(msg, 'warn');
       return;
@@ -566,13 +578,13 @@ const RaidUI = (() => {
   function closeHit() { if (hitEl) { hitEl.remove(); hitEl = null; } }
   function paintAll(root) { RaidPx.paint(root); if (typeof P9UI !== 'undefined' && P9UI.paintPortraits) P9UI.paintPortraits(root); }
   // 不能復仇的原因（紀錄列、按下去的提示共用）
-  const rvWhy = s => (!s ? T().rvOver : s.k === 'shield' ? fillT(T().rvShield, { t: hm(s.left) }) : s.k === 'done' ? T().rvDone : s.k === 'full' ? T().rvFull : s.k === 'vault' ? T().rvVault : T().rvOver);
+  const rvWhy = s => (!s ? T().rvOver : s.k === 'shield' ? fillT(T().rvShield, { t: hm(s.left) }) : s.k === 'done' ? T().rvDone : s.k === 'full' ? T().rvFull : s.k === 'vault' ? T().rvVault : s.k === 'noCasino' ? T().why.noCasino : T().rvOver);
   // 復仇：從紀錄那一筆開派遣視窗
   function openRevenge(id) {
     const e = st().raid.log.find(x => x.id === id);
     if (!e) return false;
     const s = RaidGame.rvState(e);
-    if (!s || s.k !== 'ok') { UI.toast(rvWhy(s), s && (s.k === 'full' || s.k === 'vault') ? 'warn' : 'mute'); return false; }
+    if (!s || s.k !== 'ok') { UI.toast(rvWhy(s), s && (s.k === 'full' || s.k === 'vault' || s.k === 'noCasino') ? 'warn' : 'mute'); return false; }
     if (!RaidGame.bound()) { UI.toast(T().why.bind, 'warn'); return false; }
     openDispatch(e.from, e, { name: e.fromName });
     return true;
@@ -621,7 +633,7 @@ const RaidUI = (() => {
           if (s.k === 'ok') { const b = el('button', 'btn btn-raid px', '復仇', { 'data-act': 'raidRv', 'data-id': e.id }); b.appendChild(el('small', null, '半價')); rv.appendChild(b); rv.appendChild(el('div', 's w', fillT(T().rvLeft, { t: hm(s.left) }))); }
           else if (s.k === 'shield') rv.appendChild(el('div', 's sh', fillT(T().rvShield, { t: hm(s.left) })));
           else if (s.k === 'done') rv.appendChild(el('div', 's ok', T().rvDone));
-          else if (s.k === 'full' || s.k === 'vault') { rv.appendChild(el('button', 'btn btn-off px', '復仇', { 'data-act': 'raidRv', 'data-id': e.id })); rv.appendChild(el('div', 's w wrap', rvWhy(s))); }
+          else if (s.k === 'full' || s.k === 'vault' || s.k === 'noCasino') { rv.appendChild(el('button', 'btn btn-off px', '復仇', { 'data-act': 'raidRv', 'data-id': e.id })); rv.appendChild(el('div', 's w wrap', rvWhy(s))); }
           else rv.appendChild(el('div', 's', T().rvOver));
           row.appendChild(rv);
         }

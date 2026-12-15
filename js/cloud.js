@@ -124,6 +124,9 @@ const Cloud = (() => {
           const pm = db.pub[me], pt = db.pub[to];
           if (!pm || !pt || !(pm.tierLv >= CONFIG_RAID.unlockFameLv) || !(pt.tierLv >= CONFIG_RAID.unlockFameLv)) return '兩邊都要名氣段位 3';
           if (typeof pt.cash !== 'number' || !Raid.prizeOk(d.prize, pt.cash, d.kind)) return '獎金超過對方現金的比例';
+          // P12 修正（老闆）：只能用對方開了的娛樂桌踢（規則：look 最後的 c 旗標）
+          const cf = typeof pt.look === 'string' ? /;c([0-3])$/.exec(pt.look) : null;
+          if (!Raid.styleOpen(cf ? Number(cf[1]) : 0, d.style)) return '對方沒開這種娛樂桌';
           if (!Raid.feeOk(d.prize, d.fee, d.kind, d.t === 'rv')) return '出場費不對';
           const sb = db.rshield[to];
           if (sb && sb.last > now - L.shieldHours * HOUR) return '對方保護中';

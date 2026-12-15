@@ -147,6 +147,14 @@ const P9UI = (() => {
     opts.push(`<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="bench" ${d && d.at == null ? 'disabled' : ''}>替補</button>`);
     return `<div class="picker">${opts.join('')}</div>`;
   }
+  // 開除鈕（老闆 2026-12-16）：淡紅文字鈕（同「刪除好友」.fc-del 的低調樣式，不用金色）；不能開除＝灰字＋原因
+  const FIRE_WHY = { lent: '借出中，回來後才能開除', last: '店裡至少要留一位荷官' };
+  function fireBtn(d) {
+    const c = Dealers.canFire(d.id);
+    if (c.ok) return `<button class="fire-btn" data-act="fireAsk" data-id="${d.id}">開除</button>`;
+    if (!FIRE_WHY[c.why]) return '';
+    return `<div class="fire-off"><button class="fire-btn" disabled>開除</button><span class="fire-why">${FIRE_WHY[c.why]}</span></div>`;
+  }
   function mineHtml(s) {
     let h = '<div class="roster">';
     Dealers.list().forEach(d => {
@@ -154,13 +162,13 @@ const P9UI = (() => {
       if (lent) {
         h += `<div class="ros px lent${rarCls(d)}"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
-          <div class="rn-at lent-at">${esc(placeLine(d))}・借給 <span data-k="lentTo"></span></div></div>
+          <div class="rn-at lent-at">${esc(placeLine(d))}・借給 <span data-k="lentTo"></span></div>${fireBtn(d)}</div>
         <button class="btn btn-off px" disabled>外借中</button></div>`;
         return;
       }
       h += `<div class="ros px${rarCls(d)}"><div class="ic">${portrait(d, d.at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
-          <div class="rn-at">${esc(placeLine(d))}</div></div>
+          <div class="rn-at">${esc(placeLine(d))}</div>${fireBtn(d)}</div>
         <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button></div>`;
       if (pick && pick.id === d.id) h += pickerHtml(d.id);
     });
@@ -183,7 +191,7 @@ const P9UI = (() => {
     if (staff.length) {
       h += '<div class="mk-sec">店員</div><div class="roster">';
       const job = { bartender: '飲料吧台', chef: '簡餐廚房', manager: '場務經理' };
-      staff.forEach(k => { h += `<div class="ros px"><div class="rn"><div class="rn-nm">${esc(Dealers.staffName(k))} <em>${job[k]}</em>${pen(`data-act="rnStaff" data-k2="${k}"`)}</div></div></div>`; });
+      staff.forEach(k => { h += `<div class="ros px"><div class="rn"><div class="rn-nm">${esc(Dealers.staffName(k))} <em>${job[k]}</em>${pen(`data-act="rnStaff" data-k2="${k}"`)}</div>${k === 'manager' ? '<button class="fire-btn" data-act="fireMgrAsk">開除</button>' : ''}</div></div>`; });   // 吧台師傅、廚師跟著設施，不能開除
       h += '</div>';
     }
     return h;
@@ -224,7 +232,7 @@ const P9UI = (() => {
     else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募正式荷官</div></div><span class="lock-cond">擁有 ${D().market.unlockAtTables} 張桌開放</span></div>`;
     if (Game.p4On()) {
       const M = CONFIG_P5.staff.manager;
-      if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div></div></div>`;
+      if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div><button class="fire-btn" data-act="fireMgrAsk">開除</button></div></div>`;
       else if (Dealers.managerUnlocked()) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">請場務經理・${esc(M.name)}</div><div class="ef">你不在時，事件卡照經理的建議處理（選最不吃虧的）</div></div><button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
       else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">場務經理</div><div class="ef">你不在時幫你處理事件</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
     }
@@ -347,6 +355,56 @@ const P9UI = (() => {
     try { inp.focus(); inp.select(); } catch (e) { /* 忽略 */ }
   }
 
+  // ================= 開除確認視窗（老闆 2026-12-16；樣式同「刪除好友」.modal.del＋.btn-red）=================
+  // self：{ dealer: id } 或 { staff: 'manager' }。名字一律 textContent
+  let fireOpen = false;
+  function openFire(self) {
+    let name, pr = '他';
+    const extra = [];
+    if (self.dealer) {
+      const c = Dealers.canFire(self.dealer);
+      if (!c.ok) { if (c.why === 'lent') UI.toast('借出中，回來後才能開除'); else if (c.why === 'last') UI.toast('店裡至少要留一位荷官'); return false; }
+      const f = Dealers.fireInfo(self.dealer);
+      name = f.name; pr = f.pron;
+      if (f.rare) extra.push(pr + '是' + (GN()[f.grade] || '稀有') + '荷官，開除後人力市場不一定再遇得到。');
+      if (f.ace) extra.push(pr + '是你的王牌荷官，開除後防守會少 ' + f.aceLoss + '%。');
+      if (f.at != null) extra.push(Dealers.placeName(f.at) + '會改由' + CONFIG_P5.rename.tempDealer + '發牌。');
+    } else {
+      if (!st().manager) return false;
+      name = Dealers.staffName('manager');
+      extra.push('之後你不在時，事件卡就照預設處理。想再請要重新付錢。');
+    }
+    const m = $('#modal');
+    m.innerHTML = `<h3 class="fire-t"></h3><p class="fire-main"></p><div class="fire-extra"></div>
+      <div class="row2"><button class="btn btn-ghost px" data-fire="no">取消</button><button class="btn btn-red px" data-fire="yes">開除</button></div>`;
+    m.querySelector('.fire-t').textContent = '確定開除 ' + name + '？';
+    m.querySelector('.fire-main').textContent = '開除後不會退錢，' + pr + '會離開你的店。';
+    const ex = m.querySelector('.fire-extra');
+    extra.forEach(t => { const p = document.createElement('p'); p.className = 'fire-warn'; p.textContent = t; ex.appendChild(p); });
+    m.classList.add('del');
+    const close = () => { m.removeEventListener('click', onClick); m.classList.add('hidden'); m.classList.remove('del'); $('#modalScrim').classList.add('hidden'); $('#modalScrim').classList.remove('del'); fireOpen = false; };
+    function onClick(e) {
+      const b = e.target.closest('[data-fire]');
+      if (!b) return;
+      close();
+      if (b.dataset.fire !== 'yes') return;
+      const ok = self.dealer ? Dealers.fire(self.dealer) : Dealers.fireManager();
+      if (!ok) { UI.toast('現在不能開除'); return; }
+      pick = null;
+      Game.save();
+      UI.toast(name + ' 離開了你的店', 'mute');
+      if (typeof Scene !== 'undefined' && Scene.render) Scene.render();
+      UI.refreshSheet();
+    }
+    m.addEventListener('click', onClick);
+    $('#modalScrim').classList.add('del');
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    UI.hideHint();
+    fireOpen = true;
+    return true;
+  }
+
   // ================= 舊存檔轉換說明（Thor 退回 4）=================
   // 讀到舊存檔、荷官熟練度轉成荷官角色時跳一次：小雨幾級、退多少、哪幾桌由誰接手。按「知道了」才清掉。
   function noticeText(N) {
@@ -403,6 +461,8 @@ const P9UI = (() => {
       }
       case 'rnDealer': openRename({ dealer: b.dataset.id }); return true;
       case 'rnStaff': openRename({ staff: b.dataset.k2 }); return true;
+      case 'fireAsk': openFire({ dealer: b.dataset.id }); return true;
+      case 'fireMgrAsk': openFire({ staff: 'manager' }); return true;
       case 'hireMgr': if (Dealers.hireManager()) { Game.save(); UI.toast(Dealers.staffName('manager') + ' 加入了！'); } return 'render';
       case 'cDealerUp': { const d = ctx != null ? Dealers.atCasino(ctx) : null; if (d && Dealers.buyLevel(d)) Game.save(); return 'render'; }
     }
@@ -451,7 +511,7 @@ const P9UI = (() => {
 
   return {
     init, banner, get bannerShown() { return bnEl ? bnEl.querySelector('.bp-t').textContent : null; }, get bannerQueue() { return bnQ.length; },
-    checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, paintPortraits,
-    get tab() { return tab; }, get rnOpen() { return rnOpen; },
+    checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, openFire, paintPortraits,
+    get tab() { return tab; }, get rnOpen() { return rnOpen; }, get fireOpen() { return fireOpen; },
   };
 })();

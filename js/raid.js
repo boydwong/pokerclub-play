@@ -145,14 +145,24 @@ const Raid = (() => {
 
   // ================= 能不能踢（企劃 54-3；照順序只回傳第一個原因）=================
   // o＝{ myTier, bound（綁定 Google＋有遊戲 ID）, rv（復仇）, cash（對方公開現金；null＝舊版）, tierLv（對方段位）, vaultAmt（對方保險箱）,
+  //      casino（對方公開資料 look 最後的 c 旗標：1＝21 點桌開了、2＝百家樂桌開了；不是數字＝看不出來＝當作沒開）,
   //      shield（對方 raidshield { last 毫秒, day, wins } 或 null）, now（伺服器毫秒）, day（今天）, hit（今天踢過他）, used（今天派了幾次）, coins（我的現金）}
-  // 回傳 { why: null|'tier'|'bind'|'old'|'newbie'|'shield'|'full'|'hit'|'used'|'vault'|'coins', left（保護剩幾毫秒）}
+  // 回傳 { why: null|'tier'|'bind'|'old'|'newbie'|'noCasino'|'shield'|'full'|'hit'|'used'|'vault'|'coins', left（保護剩幾毫秒）}
+  // 對方開了哪幾種娛樂桌（踢館只能用對方開了的那種玩）：照 CONFIG_RAID.styles 的順序（百家樂在前）
+  // casino＝look 的 c 旗標（Social.cleanPub 的 casino）：位元 1＝21 點、位元 2＝百家樂；和 firestore.rules validRaid 的 look 檢查一樣
+  const STYLE_BIT = { bj: 1, bac: 2 };
+  function openStyles(casino) {
+    const c = Number.isInteger(casino) ? casino : 0;
+    return ['bac', 'bj'].filter(s => (c & STYLE_BIT[s]) !== 0);
+  }
+  const styleOpen = (casino, style) => openStyles(casino).includes(style);
   function kickBlock(o, cfg) {
     const c = CFG(cfg), L = c.limits, need = c.unlockFameLv;
     if ((o.myTier || 0) < need) return { why: 'tier' };
     if (!o.bound) return { why: 'bind' };
     if (!isNum(o.cash)) return { why: 'old' };
     if ((o.tierLv || 0) < need) return { why: 'newbie' };
+    if (!openStyles(o.casino).length) return { why: 'noCasino' };   // P12 修正（老闆）：對方兩種娛樂桌都沒開＝不能踢
     const sh = o.shield;
     if (sh && isNum(sh.last)) {
       const left = sh.last + L.shieldHours * HOUR - o.now;
@@ -211,7 +221,7 @@ const Raid = (() => {
   // 那一週開始的毫秒（顯示用）
   const weekStartMs = (w, cfg) => w * 7 * DAY + CFG(cfg).titles.epochOffsetDays * DAY - (8 - CFG(cfg).titles.weekStartTwHour) * HOUR;
 
-  return { sumBB, sumBBOfLook, dailyOps, vault, prize, fee, feeBp, prizeOk, feeOk, feeFrac, PRIZE_FRAC, kickBlock, hands, counterGain, took, winPct, evPct, roll, clampDef,
+  return { sumBB, sumBBOfLook, dailyOps, vault, prize, fee, feeBp, prizeOk, feeOk, feeFrac, PRIZE_FRAC, kickBlock, openStyles, styleOpen, hands, counterGain, took, winPct, evPct, roll, clampDef,
     guardMaxLv, guardNeedTier, guardCost, guardPct, acePct, defense, dayOf, weekOf, weekStartMs, pickTop, GRADES };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = Raid;

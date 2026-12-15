@@ -176,7 +176,7 @@ const Avatar = (() => {
       case 'royal': return s.royalCount | 0;
       case 'wishesDone': return s.wishes ? s.wishes.done | 0 : 0;
       case 'policyDays': return s.policy ? s.policy.days | 0 : 0;
-      case 'dealers': return Array.isArray(s.dealers) && typeof Dealers !== 'undefined' && Dealers.on() ? s.dealers.length : 0;
+      case 'dealers': return Array.isArray(s.dealers) && typeof Dealers !== 'undefined' && Dealers.on() ? s.dealers.length + (Array.isArray(s.firedIds) ? s.firedIds.length : 0) : 0;   // 「招募荷官 N 位」：開除過的也算招募過
       case 'bound': return typeof Social !== 'undefined' && Social.bound() ? 1 : 0;
       case 'mutualFriends': { const F = typeof Social !== 'undefined' && Social.bound() ? Social.friends.list : null; return F ? F.filter(f => f.mutual).length : 0; }
       case 'helpsSent': return s.social && s.social.stats ? s.social.stats.helps | 0 : 0;
