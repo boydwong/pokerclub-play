@@ -16,6 +16,8 @@ const SocialPx = (() => {
     friend: c => { const p = (x, y, sh, hr) => { box(c, x + 1, y, 4, 4, '#F0B080'); c.fillStyle = hr; c.fillRect(x + 1, y, 4, 1); box(c, x, y + 5, 6, 4, sh); }; p(8, 2, '#3D7BE0', '#6B3A1E'); p(3, 4, '#2E9A62', '#2A1A12'); },
     globe: c => { fe(c, 8, 8, 7, 7, OUT); fe(c, 8, 8, 6, 6, '#3D7BE0'); c.fillStyle = '#4CAF50'; c.fillRect(5, 4, 3, 2); c.fillRect(4, 6, 4, 2); c.fillRect(9, 8, 3, 3); c.fillRect(6, 10, 2, 2); c.fillStyle = '#8FB4FF'; c.fillRect(5, 3, 1, 1); },
     offline: c => { [2, 4, 6, 8].forEach((h, i) => box(c, 1 + i * 3, 15 - h, 2, h, i < 1 ? '#B39270' : '#55331C')); c.fillStyle = OUT; for (let k = 0; k < 6; k++) { c.fillRect(9 + k, 1 + k, 2, 2); c.fillRect(14 - k, 1 + k, 2, 2); } c.fillStyle = '#FF5A47'; for (let k = 0; k < 5; k++) { c.fillRect(10 + k, 2 + k, 1, 1); c.fillRect(14 - k, 2 + k, 1, 1); } },
+    // P11c 刪除好友的小垃圾桶（7×7，淡紅）
+    trash: c => { c.fillStyle = '#C98A78'; c.fillRect(2, 0, 3, 1); c.fillRect(0, 1, 7, 1); c.fillRect(1, 2, 5, 5); c.fillStyle = '#5A2A1E'; c.fillRect(2, 3, 1, 3); c.fillRect(4, 3, 1, 3); },
     spin: c => { fe(c, 8, 8, 7, 7, OUT); fe(c, 8, 8, 6, 6, '#E04A3A'); c.fillStyle = '#FFF1D6'; c.fillRect(7, 2, 2, 2); c.fillRect(2, 7, 2, 2); c.fillRect(12, 7, 2, 2); c.fillStyle = '#FFC23D'; c.fillRect(7, 12, 2, 2); fe(c, 8, 8, 3, 3, '#B5352A'); c.fillStyle = '#FFF1D6'; c.fillRect(7, 7, 2, 2); },
   };
   function paint(root) {
@@ -206,14 +208,18 @@ const SocialUI = (() => {
   // ================= 排行榜分頁 =================
   let tab = 'all';
   let builtKey = '';
-  let fStatus = { text: '', cls: '', uid: null };   // 加好友那一行的狀態字
+  // 加好友那一行的狀態字（P11c：off＝按鈕變灰、acc＝對方也申請過我 → 鈕字變「接受」）
+  let fStatus = { text: '', cls: '', uid: null };
+  // P11c 好友申請區的畫面狀態：rqDone＝剛按過的那列（0.8 秒後收起）、rqMore＝展開超過 3 筆、sqOpen＝「我送出的申請」展開、busy＝送出中
+  const rqDone = {}, rqBusy = new Set();
+  let rqMore = false, sqOpen = false, uiVer = 0;
   function openRank() {
     builtKey = '';
     Social.loadRank(false);
     if (Social.bound()) Social.loadFriends(false);
   }
   function render(sh, force) {
-    const b = Social.bound(), key = [tab, Social.ver, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : ''].join('|');
+    const b = Social.bound(), key = [tab, Social.ver, uiVer, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : ''].join('|');
     if (!force && key === builtKey) return;
     builtKey = key;
     const keepVal = sh.querySelector('.fr-in') ? sh.querySelector('.fr-in').value : '';
@@ -252,6 +258,8 @@ const SocialUI = (() => {
     b1.append(cvs('draw', 'globe', 16, 16), document.createTextNode('全服'));
     const b2 = el('button', 'px' + (tab === 'fr' ? ' on' : ''), null, { 'data-act': 'rk-tab', 'data-v': 'fr' });
     b2.append(cvs('draw', 'friend', 16, 16), document.createTextNode('好友' + (nF ? ' ' + nF : '')));
+    const nR = Social.bound() ? Social.friends.inc.length : 0;   // P11c 還沒處理的好友申請數
+    if (nR) b2.appendChild(el('span', 'seg-n num', String(nR)));
     seg.append(b1, b2);
     h.appendChild(seg);
     // 沒網路但有舊資料：橘色條
@@ -280,7 +288,8 @@ const SocialUI = (() => {
     const nm = el('div', 'rk-nm');
     nm.appendChild(el('span', 'rk-nmt', r.name));
     if (r.me) nm.appendChild(el('span', 'rk-tag me', '你'));
-    else if (opt.friend) nm.appendChild(el('span', 'rk-tag fr', opt.friend === 'mutual' ? '好友' : '已加'));
+    else if (opt.friend) nm.appendChild(el('span', 'rk-tag fr', '好友'));   // P11c：好友都是互相的，沒有「已加」了
+    else if (opt.req) nm.appendChild(el('span', 'rk-tag req', '已申請'));
     if (opt.fresh) nm.appendChild(el('span', 'rk-tag new', '新'));
     mid.appendChild(nm);
     mid.appendChild(el('div', 'rk-tier', (av ? r.ownerName + '・' : '') + 'Lv.' + r.tierLv + ' ' + tierName(r.tierLv) + (opt.sub ? '・' + opt.sub : '')));
@@ -311,42 +320,135 @@ const SocialUI = (() => {
     R.list.forEach((r, i) => {
       const f = F.find(x => x.uid === r.uid);
       const row = r.uid === me ? Object.assign(Social.selfRow(), { life: r.life }) : r;
-      body.appendChild(rowEl(row, i + 1, { friend: f ? (f.mutual ? 'mutual' : 'one') : null }));
+      body.appendChild(rowEl(row, i + 1, { friend: f ? 'mutual' : null, req: !f && Social.bound() && Social.relation(r.uid) === 'sent' }));
     });
   }
-  // 好友分頁：加好友卡＋好友之間的排名（自己也在裡面）
+  // 好友分頁：加好友卡 → 好友申請（N）→ 我送出的申請 → 好友之間的排名（自己也在裡面）（美術規範 15-1）
   function buildFriends(body) {
     if (!Social.bound()) { body.appendChild(lockCard()); return; }
     body.appendChild(addCard());
     const F = Social.friends;
     if (!F.list) { if (F.loading || !F.err) stateCard(body, 'loading'); else stateCard(body, 'error', 'fr-retry'); return; }
+    Social.markReqSeen();   // P11c 看過好友分頁 → 底部分頁的紅點清掉（數字牌跟著還沒處理的申請數走）
     if (F.err) body.appendChild(el('div', 'rk-stale', '沒有網路・顯示之前讀到的好友'));
+    const rq = reqSection(); if (rq) body.appendChild(rq);
+    const sq = sentSection(); if (sq) body.appendChild(sq);
     const helpOn = typeof Help !== 'undefined' && Help.unlocked();
-    const rows = F.list.map(f => ({ r: f, opt: { friend: f.mutual ? 'mutual' : 'one', fresh: F.fresh.has(f.uid), sub: f.mutual ? '' : '等對方也加你', card: helpOn && f.mutual } }));
+    // P11c：好友都是互相的；點好友 → 好友小卡（互助鈕、去參觀、刪除好友）
+    const cardOk = typeof HelpUI !== 'undefined';
+    const rows = F.list.map(f => ({ r: f, opt: { friend: 'mutual', fresh: F.fresh.has(f.uid), card: cardOk } }));
     rows.push({ r: Social.selfRow(), opt: {} });
     rows.sort((a, b) => b.r.life - a.r.life);
     body.appendChild(el('div', 'rk-cap', '好友之間的排名'));
-    // P10b：還沒有互加好友 → 提示可以互相幫忙；有了 → 提示點好友可以互助
+    // P10b：還沒有好友 → 提示可以互相幫忙；有了 → 提示點好友可以互助
     if (typeof Help !== 'undefined' && Help.on()) {
-      const mutual = F.list.some(f => f.mutual);
-      const tip = !mutual ? HelpUI.NO_HELP_HINT : helpOn ? '點互加的好友：介紹客人、借荷官、按讚' : '名氣段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放好友互助';
+      const tip = !F.list.length ? HelpUI.NO_HELP_HINT : helpOn ? '點好友：介紹客人、借荷官、按讚' : '名氣段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放好友互助';
       body.appendChild(el('div', 'fr-help-tip', tip));
     }
-    // P11b：今天來過你店裡的好友；還沒有互加好友時提示「互加後他會來你店裡捧場」（企劃 48-4）
+    // P11b：今天來過你店裡的好友；還沒有好友時提示「成為好友後他會來你店裡捧場」（企劃 48-4）
     const fvOn = typeof FriendVisit !== 'undefined' && FriendVisit.on();
     const vl = fvOn ? FriendVisitUI.visitedLine() : null;
     if (vl) body.insertBefore(vl, body.children[1] || null);   // 加好友卡下面
-    if (fvOn && !F.list.some(f => f.mutual)) body.appendChild(el('div', 'rk-empty fv-empty', CONFIG_SOCIAL.hints.noFriend));
-    else if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 加好友，互相加了就是好友'));
+    if (fvOn && !F.list.length) body.appendChild(el('div', 'rk-empty fv-empty', CONFIG_SOCIAL.hints.noFriend));
+    else if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 送出申請，對方接受後就是好友'));
     rows.forEach((x, i) => body.appendChild(rowEl(x.r, i + 1, x.opt)));
   }
+  // 小頭像（40px；small＝32px）：有化身用化身，沒有用好友小圖
+  function avEl(r, small) {
+    const a = el('span', 'rk-av' + (small ? ' s32' : ''));
+    if (typeof AvatarUI !== 'undefined' && Avatar.on()) a.appendChild(AvatarUI.pubHead(r));
+    else a.appendChild(cvs('draw', 'friend', 16, 16, small ? 'width:24px;height:24px;margin:4px' : 'width:30px;height:30px;margin:5px'));
+    return a;
+  }
+  const DAY = 86400000;
+  // P11c-1 好友申請區（收到的，美術規範 15-2）
+  function reqSection() {
+    const F = Social.friends, list = F.inc, done = Object.keys(rqDone);
+    if (!list.length && !done.length) return null;
+    const sec = el('div', 'rq-sec px');
+    const h = el('div', 'rq-h');
+    h.appendChild(el('b', null, '好友申請'));
+    if (list.length) h.appendChild(el('span', 'rq-n num', String(list.length)));
+    h.appendChild(el('small', null, '7 天沒回覆會自動消失'));
+    sec.appendChild(h);
+    const L = el('div', 'rq-list');
+    done.forEach(u => L.appendChild(el('div', 'rq-row done ' + rqDone[u].k, rqDone[u].text)));
+    const todo = list.filter(r => !rqDone[r.uid]);
+    (rqMore ? todo : todo.slice(0, 3)).forEach(r => {
+      const row = el('div', 'rq-row');
+      row.dataset.uid = r.uid;
+      const t = el('div', 't');
+      t.appendChild(el('div', 'nm', r.ownerName));
+      const idl = el('div', 'id');
+      idl.append(document.createTextNode('ID '), el('i', 'num', fmtId(r.id)), document.createTextNode('・' + Social.ago(r.at)));
+      t.appendChild(idl);
+      const no = el('button', 'btn btn-ghost px rq-no', '拒絕', { 'data-act': 'rq-no' });
+      const yes = el('button', 'btn btn-felt px rq-yes', '接受', { 'data-act': 'rq-yes' });
+      no.dataset.uid = yes.dataset.uid = r.uid;
+      if (rqBusy.has(r.uid)) no.disabled = yes.disabled = true;
+      row.append(avEl(r), t, no, yes);
+      L.appendChild(row);
+    });
+    sec.appendChild(L);
+    if (!rqMore && todo.length > 3) sec.appendChild(el('button', 'rq-more', '再看 ' + (todo.length - 3) + ' 筆 ▾', { 'data-act': 'rq-more' }));
+    return sec;
+  }
+  // P11c-2 我送出的申請（預設收起，15-3）
+  function sentSection() {
+    const out = Social.friends.out;
+    if (!out.length) return null;
+    const w = el('div', 'sq-wrap');
+    const h = el('button', 'sq-h px', null, { 'data-act': 'sq-tog' });
+    h.append(document.createTextNode('我送出的申請 '), el('span', 'c num', String(out.length)), el('span', 'ar', sqOpen ? '▾' : '▸'));
+    w.appendChild(h);
+    if (sqOpen) {
+      const L = el('div', 'sq-list');
+      out.forEach(r => {
+        const row = el('div', 'sq-row');
+        const t = el('div', 't');
+        t.appendChild(el('div', 'nm', r.ownerName));
+        const left = Social.expLeft(r), fresh = Date.now() - r.at < 3600000 && !r.conv;
+        const soon = !fresh && left <= DAY;
+        t.appendChild(el('div', 'st' + (soon ? ' soon' : ''), fresh ? '剛剛送出' : soon ? '明天到期' : '等待回覆・還有 ' + Math.ceil(left / DAY) + ' 天'));
+        const c = el('button', 'btn btn-ghost px sq-cancel', '取消', { 'data-act': 'sq-cancel' });
+        c.dataset.uid = r.uid;
+        if (rqBusy.has(r.uid)) c.disabled = true;
+        row.append(avEl(r, true), t, c);
+        L.appendChild(row);
+      });
+      w.appendChild(L);
+    }
+    return w;
+  }
+  // 好友申請區的按鈕
+  async function onReq(act, uid) {
+    if (act === 'rq-more') { rqMore = true; uiVer++; return; }
+    if (act === 'sq-tog') { sqOpen = !sqOpen; uiVer++; return; }
+    if (!uid || rqBusy.has(uid)) return;
+    rqBusy.add(uid); uiVer++;
+    let r;
+    try {
+      if (act === 'rq-yes') r = await Social.accept(uid);
+      else if (act === 'rq-no') r = await Social.reject(uid);
+      else r = await Social.cancel(uid);
+    } finally { rqBusy.delete(uid); uiVer++; }
+    if (act === 'sq-cancel') { UI.toast(r.code === 'ok' ? '已取消給「' + r.name + '」的申請' : '取消失敗，請稍後再試'); return; }
+    if (r.code === 'ok') {
+      const y = act === 'rq-yes';
+      rqDone[uid] = { k: y ? 'y' : 'n', text: y ? '✓ 你和「' + r.name + '」成為好友了' : '已拒絕' };
+      if (y) UI.toast('你和「' + r.name + '」成為好友了', 'ok');
+      setTimeout(() => { delete rqDone[uid]; uiVer++; }, 800);   // 0.8 秒後收起
+    } else UI.toast(acceptMsg(r.code));
+  }
+  const acceptMsg = code => code === 'myFull' ? '好友已滿 ' + CONFIG.social.friendMax + ' 位，刪掉一些才能再加'
+    : code === 'theirFull' ? '對方的好友已經滿了' : code === 'gone' ? '這筆申請已經不見了（可能過期或被取消）' : '連不上網路，請稍後再試';
   function lockCard() {
     const c = el('div', 'rk-lock px');
     c.appendChild(cvs('icon', 'lock', 14, 14, 'width:42px;height:42px'));
     c.appendChild(el('div', 'rk-lock-t', '綁定 Google 才能加好友'));
-    c.appendChild(el('div', 'rk-lock-s', '綁定後會拿到自己的遊戲 ID，朋友輸入 ID 就能加你、參觀你的俱樂部。'));
+    c.appendChild(el('div', 'rk-lock-s', '綁定後會拿到自己的遊戲 ID，朋友輸入 ID 就能申請加你、參觀你的俱樂部。'));
     const steps = el('div', 'rk-steps');
-    ['① 綁定 Google', '② 拿到遊戲 ID', '③ 和朋友互加'].forEach(t => steps.appendChild(el('span', 'px', t)));
+    ['① 綁定 Google', '② 拿到遊戲 ID', '③ 送出好友申請'].forEach(t => steps.appendChild(el('span', 'px', t)));
     c.appendChild(steps);
     c.appendChild(el('button', 'btn btn-felt px', '綁定 Google', { 'data-act': 'bind' }));
     if (typeof HelpUI !== 'undefined') c.appendChild(el('div', 'fr-help-tip', HelpUI.NO_HELP_HINT));   // P10b
@@ -367,22 +469,22 @@ const SocialUI = (() => {
     const r2 = el('div', 'fr-inrow');
     const inp = el('input', 'fr-in num', null, { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '輸入朋友的遊戲 ID', 'aria-label': '朋友的遊戲 ID' });
     r2.appendChild(inp);
-    r2.appendChild(el('button', 'btn btn-off px fr-btn', '加好友', { 'data-act': 'fr-add' }));
+    r2.appendChild(el('button', 'btn btn-off px fr-btn', '送出申請', { 'data-act': 'fr-add' }));
     c.appendChild(r2);
     const stl = el('div', 'fr-st');
     c.appendChild(stl);
     return c;
   }
   const fmtInput = v => { const d = String(v).replace(/\D/g, '').slice(0, 8); return d.length > 4 ? d.slice(0, 4) + ' ' + d.slice(4) : d; };
-  // 加好友那一行：沒打完＝灰＋「還差 N 位數字」
+  // 加好友那一行：沒打完＝灰＋「還差 N 位數字」；沒輸入＝「輸入 8 位數字，對方接受後就是好友」
   function setStatus(keep) {
     const sh = $('#sheet'), inp = sh.querySelector('.fr-in'), btn = sh.querySelector('.fr-btn'), line = sh.querySelector('.fr-st');
     if (!inp) return;
     const d = inp.value.replace(/\D/g, '');
     if (!keep && fStatus.text && !busyAdd) fStatus = { text: '', cls: '', uid: null };
-    const ready = d.length === 8 && !busyAdd && !(Cloud.offline);
+    const ready = !busyAdd && !(Cloud.offline) && (fStatus.acc ? true : d.length === 8 && !fStatus.off);
     btn.className = 'btn px fr-btn ' + (ready ? 'btn-felt' : 'btn-off');
-    btn.textContent = busyAdd ? '查詢中…' : '加好友';
+    btn.textContent = busyAdd ? '查詢中…' : fStatus.acc ? '接受' : '送出申請';
     line.textContent = '';
     line.className = 'fr-st';
     if (fStatus.text) {
@@ -390,27 +492,51 @@ const SocialUI = (() => {
       line.appendChild(document.createTextNode(fStatus.text));
       if (fStatus.uid) { const go = el('button', 'fr-go', '去參觀 ›', { 'data-act': 'rk-visit' }); go.dataset.uid = fStatus.uid; line.appendChild(go); }
     } else if (d.length > 0 && d.length < 8) line.textContent = '還差 ' + (8 - d.length) + ' 位數字';
+    else if (!d.length) line.textContent = '輸入 8 位數字，對方接受後就是好友';
     inp.parentNode.classList.toggle('bad', fStatus.cls === 'bad');
   }
   let busyAdd = false;
+  // 送出申請的結果字（美術規範 15-4 表）；紅色只留給「找不到這個 ID」
+  function statusOf(r, d) {
+    const q = '「' + (r.name || '') + '」';
+    switch (r.code) {
+      case 'ok': return { text: '已送出申請給' + q + '，等他接受', cls: 'ok' };
+      case 'sent': return { text: '已經送過申請了，等' + q + '回覆（還有 ' + Social.fmtLeft(r.left) + '）', cls: 'cold' };
+      case 'asked': return { text: q + '也申請加你了，按「接受」就是好友', cls: 'ok', acc: r.uid };
+      case 'cool': return { text: '對方婉拒了申請，' + Social.fmtLeft(r.left) + '後才能再申請他', cls: 'warn', off: true };
+      case 'theirReqFull': return { text: '對方的好友申請已經滿了，過幾天再試試', cls: 'warn' };
+      case 'mySentFull': return { text: '你送出的申請已滿 ' + CONFIG.social.reqMax + ' 筆，先等對方回覆或取消幾筆', cls: 'warn', off: true };
+      case 'myFull': return { text: '好友已滿 ' + CONFIG.social.friendMax + ' 位，刪掉一些才能再加', cls: 'warn', off: true };
+      case 'theirFull': return { text: '對方的好友已經滿了', cls: 'warn' };
+      case 'already': return { text: '你們已經是好友了 ', cls: 'cold', uid: r.uid };
+      case 'notfound': return { text: '找不到遊戲 ID ' + fmtId(d) + ' 的玩家，再確認一下', cls: 'bad' };
+      case 'self': return { text: '這是你自己的 ID 喔', cls: 'warn' };
+      case 'nobind': return { text: '綁定 Google 才能加好友', cls: 'warn' };
+      default: return { text: '連不上網路，請稍後再試', cls: 'bad' };
+    }
+  }
   async function addFriend() {
     const sh = $('#sheet'), inp = sh.querySelector('.fr-in');
     if (!inp || busyAdd) return;
-    const raw = inp.value, d = raw.replace(/\D/g, '');
-    if (d.length !== 8) { setStatus(); return; }
+    const clear = () => { const i2 = $('#sheet .fr-in'); if (i2) i2.value = ''; };
+    // 對方也申請過我 → 這顆鈕變「接受」
+    if (fStatus.acc) {
+      const uid = fStatus.acc;
+      busyAdd = true; setStatus(true);
+      const r = await Social.accept(uid);
+      busyAdd = false;
+      if (r.code === 'ok') { fStatus = { text: '', cls: '', uid: null }; clear(); UI.toast('你和「' + r.name + '」成為好友了', 'ok'); }
+      else fStatus = { text: acceptMsg(r.code), cls: r.code === 'error' ? 'bad' : 'warn' };
+      builtKey = ''; UI.refreshSheet();
+      return;
+    }
+    const d = inp.value.replace(/\D/g, '');
+    if (d.length !== 8 || fStatus.off) { setStatus(true); return; }
     busyAdd = true; fStatus = { text: '', cls: '', uid: null }; setStatus(true);
-    const r = await Social.addFriendById(d);
+    const r = await Social.requestById(d);
     busyAdd = false;
-    if (r.code === 'ok') {
-      fStatus = { text: '', cls: '', uid: null };
-      const i2 = $('#sheet .fr-in'); if (i2) i2.value = '';
-      UI.toast('已加「' + r.name + '」為好友');
-    } else if (r.code === 'notfound') fStatus = { text: '找不到遊戲 ID ' + fmtId(d) + ' 的玩家，再確認一下', cls: 'bad', uid: null };
-    else if (r.code === 'self') fStatus = { text: '這是你自己的 ID 喔', cls: 'warn', uid: null };
-    else if (r.code === 'already') fStatus = { text: '你們已經是好友了 ', cls: 'cold', uid: r.uid };
-    else if (r.code === 'full') fStatus = { text: '好友已滿（最多 ' + CONFIG.social.friendMax + ' 位）', cls: 'warn', uid: null };
-    else if (r.code === 'nobind') fStatus = { text: '綁定 Google 才能加好友', cls: 'warn', uid: null };
-    else fStatus = { text: '連不上網路，請稍後再試', cls: 'bad', uid: null };
+    fStatus = Object.assign({ uid: null }, statusOf(r, d));
+    if (r.code === 'ok') { clear(); UI.toast('已送出好友申請'); }
     builtKey = '';
     UI.refreshSheet();
   }
@@ -535,13 +661,14 @@ const SocialUI = (() => {
     const fs = el('div', 'v-fr');
     if (me) fs.appendChild(el('span', 'rk-tag me', '你的俱樂部'));
     else if (Social.bound()) {
-      const f = (Social.friends.list || []).find(x => x.uid === V.uid);
-      if (f) {
-        // P10b：參觀互加好友時也能打開好友小卡（介紹客人、借荷官、按讚）
-        if (f.mutual && typeof Help !== 'undefined' && Help.unlocked()) fs.appendChild(el('button', 'v-help px', '互助', { 'data-v': 'help' }));
-        fs.appendChild(el('span', 'rk-tag fr', f.mutual ? '好友' : '已加'));
-        fs.appendChild(el('button', 'v-rm', '移除', { 'data-v': 'remove' }));
-      } else fs.appendChild(el('button', 'btn btn-felt px v-add', '＋好友', { 'data-v': 'add' }));
+      // P11c 參觀列右邊的好友狀態（美術規範 15-5）：不是好友＝「＋申請好友」、已送申請＝灰牌、他申請過我＝「接受申請」、好友＝綠牌（點了開小卡）
+      const rel = Social.relation(V.uid);
+      if (rel === 'friend') {
+        if (typeof Help !== 'undefined' && Help.unlocked()) fs.appendChild(el('button', 'v-help px', '互助', { 'data-v': 'help' }));   // P10b
+        fs.appendChild(el('button', 'vchip fr px', '好友', { 'data-v': 'card' }));
+      } else if (rel === 'sent') fs.appendChild(el('span', 'vchip req px', '已申請・等回覆'));
+      else if (rel === 'asked') fs.appendChild(el('button', 'btn btn-felt px v-add', '接受申請', { 'data-v': 'accept' }));
+      else fs.appendChild(el('button', 'btn btn-felt px v-add', '＋申請好友', { 'data-v': 'add' }));
     }
     r1.appendChild(fs);
     const r2 = el('div', 'v-r2');
@@ -562,23 +689,21 @@ const SocialUI = (() => {
     else if (a === 'home') { closeVisit(); UI.closeSheet(); }
     else if (a === 'add') {
       b.disabled = true;
-      const r = await Social.addFriendById(V.pub.id);
-      if (r.code === 'ok') UI.toast('已加「' + r.name + '」為好友');
-      else if (r.code !== 'already') UI.toast(r.code === 'self' ? '這是你自己的俱樂部' : '加好友失敗，請稍後再試');
+      const r = await Social.requestUid(V.uid, V.pub.id);
+      const msg = { ok: '已送出好友申請', already: '你們已經是好友了', self: '這是你自己的俱樂部', sent: '已經送過申請了，等對方回覆',
+        asked: '對方也申請加你了，按「接受申請」就是好友', cool: '對方婉拒了申請，' + Social.fmtLeft(r.left || 0) + '後才能再申請他',
+        theirReqFull: '對方的好友申請已經滿了，過幾天再試試', mySentFull: '你送出的申請已滿 ' + CONFIG.social.reqMax + ' 筆，先等對方回覆或取消幾筆',
+        myFull: '好友已滿 ' + CONFIG.social.friendMax + ' 位，刪掉一些才能再加', theirFull: '對方的好友已經滿了' }[r.code];
+      UI.toast(msg || '送不出去，請稍後再試');
       if (V) drawTop();
       builtKey = '';
-    } else if (a === 'remove') {
-      const uid = V.uid, name = V.pub.name;
-      UI.showAsk({
-        title: '移除好友', text: '確定要把這位好友移除嗎？之後可以再用遊戲 ID 加回來。', okText: '移除', cancelText: '取消',
-        onOk: async () => {
-          try { await Social.removeFriend(uid); UI.toast('已移除「' + name + '」'); }
-          catch (err) { UI.toast('移除失敗，請稍後再試'); }
-          if (V && V.uid === uid) drawTop();
-          builtKey = '';
-        },
-      });
-    }
+    } else if (a === 'accept') {
+      b.disabled = true;
+      const r = await Social.accept(V.uid);
+      if (r.code === 'ok') UI.toast('你和「' + r.name + '」成為好友了', 'ok'); else UI.toast(acceptMsg(r.code));
+      if (V) drawTop();
+      builtKey = '';
+    } else if (a === 'card') { if (typeof HelpUI === 'undefined' || !HelpUI.openCard(V.uid)) UI.toast('讀不到這位好友的資料，請稍後再試'); }
   }
   // 地圖：畫他的店面快照（版面照自己店面的畫法：擴建區在最上面 → 娛樂區 → 撲克大廳，鏡頭可以上下捲）；
   // 客人只有待機動作，點了不會有任何動作。對方沒蓋的（吧台、娛樂區）不畫；舊版（v1）資料沒有 ex → 只畫撲克大廳（照 P7）
@@ -771,12 +896,91 @@ const SocialUI = (() => {
     if (act === 'fr-card') { if (!HelpUI.openCard(b.dataset.uid)) visit(b.dataset.uid, b.dataset.name); return true; }   // P10b 好友小卡
     if (act === 'fr-add') { addFriend(); return true; }
     if (act === 'fr-copy') { copyId(); return true; }
+    if (['rq-yes', 'rq-no', 'rq-more', 'sq-tog', 'sq-cancel'].includes(act)) { onReq(act, b.dataset.uid); return true; }   // P11c 好友申請區
     return false;
+  }
+
+  // ================= P11c 刪除好友（確認視窗，美術規範 15-5）=================
+  // 從好友小卡最下面的「刪除好友」打開；名字一律 textContent
+  function askUnfriend(uid) {
+    const f = (Social.friends.list || []).find(x => x.uid === uid);
+    if (!f) return false;
+    const h = typeof Help !== 'undefined' && Help.on() ? Help.S() : null;
+    const lent = !!(h && ((h.lend && h.lend.toUid === uid) || (h.guest && h.guest.from === uid)));
+    const m = $('#modal');
+    m.innerHTML = `<h3>要刪除這位好友嗎？</h3><div class="who"></div>
+      <p>刪除後你們<b>兩邊都不再是好友</b>${lent ? '（借出、借來的荷官會提早回去）' : ''}。對方<b>不會收到通知</b>。之後想再當好友，要重新送申請。</p>
+      <div class="row2"><button class="btn btn-ghost px" data-del="no">取消</button><button class="btn btn-red px" data-del="yes">刪除</button></div>`;
+    const who = m.querySelector('.who'), t = el('div', 't');
+    t.appendChild(el('div', 'nm', f.ownerName));
+    t.appendChild(el('div', 'id', f.name + '・ID ' + fmtId(f.id)));
+    who.append(avEl(f), t);
+    SocialPx.paint(m);
+    m.classList.add('del');
+    const close = () => { m.removeEventListener('click', onClick); m.classList.add('hidden'); m.classList.remove('del'); $('#modalScrim').classList.add('hidden'); $('#modalScrim').classList.remove('del'); };
+    async function onClick(e) {
+      const b = e.target.closest('[data-del]');
+      if (!b) return;
+      close();
+      if (b.dataset.del !== 'yes') return;
+      if (typeof HelpUI !== 'undefined') HelpUI.closeCard();
+      try { await Social.unfriend(uid); UI.toast('已刪除好友「' + f.ownerName + '」', 'mute'); }   // 不慶祝、灰框
+      catch (err) { UI.toast('刪除失敗，請稍後再試'); }
+      if (V && V.uid === uid) drawTop();
+      builtKey = '';
+    }
+    m.addEventListener('click', onClick);
+    $('#modalScrim').classList.add('del');
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    UI.hideHint();
+    return true;
+  }
+
+  // ================= P11c 紅點、「XX 已成為你的好友」通知條（每幀，ui.js 呼叫）=================
+  const okQ = [];
+  let okEl = null, okBound = false;
+  function navDot() {
+    const t = $('.tab[data-tab="rank"]');
+    if (!t) return;
+    let d = t.querySelector('.dotnew');
+    if (!d) { d = el('i', 'dotnew hidden'); t.appendChild(d); }
+    const want = Social.bound() && Social.reqBadge();
+    if (d.classList.contains('hidden') === want) d.classList.toggle('hidden', !want);
+  }
+  function hideOk() { if (okEl) { okEl.remove(); okEl = null; } }
+  // e：{ list: [好友…], away: 離線期間被接受（合成一條）}
+  function showOk(e) {
+    hideOk();
+    const f = e.list[0], n = e.list.length;
+    const root = el('div', 'fr-ok');
+    root.id = 'frOk';
+    const pair = el('div', 'pair');
+    pair.append(avEl({ me: true, uid: Cloud.user ? Cloud.user.uid : '', id: Social.myId() || '' }), avEl(f));
+    const t = el('div', 't');
+    t.append(el('b', null, f.ownerName), document.createTextNode(n > 1 ? ' 等 ' + n + ' 人已成為你的好友！' : ' 已成為你的好友！'));
+    t.appendChild(el('small', null, e.away ? '你不在的時候接受了你的申請' : '可以去參觀、互相幫忙了'));
+    const go = el('button', 'btn btn-felt px go2', '看看 ›');
+    root.append(pair, t, go);
+    root.addEventListener('click', ev => {
+      hideOk();
+      if (ev.target.closest('.go2') && (typeof HelpUI === 'undefined' || !HelpUI.openCard(f.uid))) visit(f.uid, f.name);
+    });
+    $('#app').appendChild(root);
+    SocialPx.paint(root);
+    const me = root;
+    setTimeout(() => { if (okEl === me) hideOk(); }, 4000);   // 停 4 秒或點一下消失
+    okEl = root;
+  }
+  function frame() {
+    if (!okBound && typeof Bus !== 'undefined') { okBound = true; Bus.on('friendAccepted', e => { if (e && e.list && e.list.length) okQ.push(e); }); }
+    navDot();
+    if (okQ.length && !okEl && !UI.modalOpen()) showOk(okQ.shift());
   }
 
   return {
     openRename, placeSign, flashSign, clubHeadHtml, updateClubHead, acctIdLine,
-    openRank, render, onAct, visit, closeVisit,
+    openRank, render, onAct, visit, closeVisit, askUnfriend, frame, showOk,
     get renameOpen() { return rnOpen; },
     get visiting() { return V ? { uid: V.uid, state: V.state } : null; },
     get tab() { return tab; },

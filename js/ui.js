@@ -826,9 +826,12 @@ const UI = (() => {
 
   // ================= 小提示訊息 =================
   let toastTimer = 0;
-  function toast(msg) {
+  // kind（P11c）：'ok' 綠框（成為好友）、'mute' 灰框（刪好友）；沒給＝一般黃銅框
+  function toast(msg, kind) {
     const el = $('#toast');
     el.textContent = msg;
+    el.classList.toggle('ok', kind === 'ok');
+    el.classList.toggle('mute', kind === 'mute');
     el.classList.toggle('low', !$('#sheet').classList.contains('hidden'));   // 面板開著：提示條改到畫面底部，不擋頁籤
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
@@ -888,6 +891,7 @@ const UI = (() => {
     if (typeof HelpUI !== 'undefined') HelpUI.frame(dtMs); // P10b 好友互助：收件匣小卡、好友小卡
     if (typeof AvatarUI !== 'undefined') AvatarUI.frame(dtMs); // P11a 解鎖檢查、編輯器預覽動畫
     if (typeof FriendVisitUI !== 'undefined') FriendVisitUI.frame(dtMs); // P11b 好友來店：畫面開著每 10 分鐘擲一次
+    if (typeof SocialUI !== 'undefined' && SocialUI.frame) SocialUI.frame(dtMs); // P11c 好友申請紅點、「已成為好友」通知條
     if (hintNow) placeHint();
     slowAcc += dtMs;
     if (slowAcc >= 200) {

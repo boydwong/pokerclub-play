@@ -59,7 +59,18 @@ const Cloud = (() => {
     // P7：模擬 Firestore 規則「只有本人能寫自己的資料」：動作的 uid 一定要是目前登入的人
     const own = uid => { if (!uid || session.get() !== uid) throw err('permission-denied', '不是本人的資料'); };
     const signedIn = () => { if (!session.get()) throw err('permission-denied', '還沒登入'); };
-    const soc = db => { db.ids = db.ids || {}; db.myid = db.myid || {}; db.pub = db.pub || {}; db.friends = db.friends || {}; return db; };
+    const soc = db => { db.ids = db.ids || {}; db.myid = db.myid || {}; db.pub = db.pub || {}; db.friends = db.friends || {}; db.freq = db.freq || {}; return db; };
+    // P11c 好友申請：模擬後端的 key 用「申請者>對象」（模擬帳號 uid 有底線；真後端文件 ID 是 {申請者}_{對象}）
+    const reqKey = (a, b) => a + '>' + b;
+    const DAY = 86400000;
+    const isG = (db, uid) => !!(db.users[uid] && db.users[uid].email);
+    const idOf = (db, id, uid) => ID_RE.test(String(id)) && !!db.ids[id] && db.ids[id].uid === uid;
+    // 規則 pendingReq(a, b)：a 送給 b 的申請還在等、沒過 7 天
+    const pendingReq = (db, a, b, now) => { const r = db.freq[reqKey(a, b)]; return !!r && r.st === 'p' && r.at > now - REQ_EXP_DAYS * DAY; };
+    const edge = (db, a, b) => !!(db.friends[a] && db.friends[a][b]);
+    const setEdge = (db, a, b, v) => { (db.friends[a] = db.friends[a] || {})[b] = v; };
+    const delEdge = (db, a, b) => { if (db.friends[a]) delete db.friends[a][b]; };
+    const deny = why => { throw err('permission-denied', why); };
     // 模擬「Google 登入視窗」：讓玩家輸入一個信箱代表 Google 帳號
     function askEmail() {
       const e = window.prompt('（模擬後端）假裝這是 Google 登入視窗，請輸入一個信箱：', 'player@gmail.com');
@@ -179,22 +190,106 @@ const Cloud = (() => {
         return op(db => { signedIn(); soc(db); return Object.keys(db.pub).map(u => Object.assign({ uid: u }, db.pub[u])).sort((a, b) => b.life - a.life).slice(0, n); });
       },
       async rankOf(life) { return op(db => { signedIn(); soc(db); return Object.keys(db.pub).filter(u => db.pub[u].life > life).length + 1; }); },
-      async listFriends(uid) { return op(db => { own(uid); const f = soc(db).friends[uid] || {}; return Object.keys(f).map(k => ({ uid: k, id: f[k].id, at: f[k].at })); }); },
+      async listFriends(uid) { return op(db => { own(uid); const f = soc(db).friends[uid] || {}; return Object.keys(f).map(k => ({ uid: k, id: f[k].id, at: f[k].at, by: f[k].by || null })); }); },
+      // 舊版的「直接加好友」：P11c 規則起只有「對方申請過我」或「對方那邊已經有我」才寫得進去（舊版程式按加好友會失敗）
       async addFriend(uid, fid, id) {
         return op(db => {
           own(uid); soc(db);
-          if (!fid || fid === uid || !ID_RE.test(id) || !db.ids[id] || db.ids[id].uid !== fid) throw err('permission-denied', '不能加自己、ID 要和對方帳號對得上');
-          (db.friends[uid] = db.friends[uid] || {})[fid] = { id, at: Date.now() };
+          if (!fid || fid === uid || !idOf(db, id, fid)) deny('不能加自己、ID 要和對方帳號對得上');
+          if (!pendingReq(db, fid, uid, Date.now()) && !edge(db, fid, uid)) deny('要對方申請過或對方已經加了我');
+          setEdge(db, uid, fid, { id, at: Date.now() });
         });
       },
-      async removeFriend(uid, fid) { return op(db => { own(uid); soc(db); if (db.friends[uid]) delete db.friends[uid][fid]; }); },
+      async removeFriend(uid, fid) { return op(db => { own(uid); soc(db); delEdge(db, uid, fid); }); },
       // 對方有沒有也加我（規則：users/{對方}/friends/{我} 這一份我可以讀）
-      async friendsBack(uid, fids) { return op(db => { own(uid); soc(db); return fids.map(f => !!(db.friends[f] && db.friends[f][uid])); }); },
+      async friendsBack(uid, fids) { return op(db => { own(uid); soc(db); return fids.map(f => edge(db, f, uid)); }); },
+      // ---- P11c 好友申請 freq/{申請者}_{對象} { from, to, fromId, toId, st:'p'等待|'x'被拒, at, conv 舊關係轉來的 }（照 firestore.rules 同樣的檢查）----
+      async listReqs(uid) {
+        return op(db => {
+          own(uid); soc(db);
+          const all = Object.keys(db.freq).map(k => Object.assign({}, db.freq[k]));
+          return { inc: all.filter(r => r.to === uid), out: all.filter(r => r.from === uid) };
+        });
+      },
+      async sendReq(uid, to, fromId, toId, conv) {
+        return op(db => {
+          own(uid); soc(db);
+          const now = Date.now();
+          if (!isG(db, uid)) deny('訪客不能送申請');
+          if (!to || to === uid || !idOf(db, fromId, uid) || !idOf(db, toId, to)) deny('ID 要和帳號對得上');
+          if (edge(db, uid, to)) deny('已經是好友');
+          const k = reqKey(uid, to), old = db.freq[k];
+          if (old && !((old.st === 'x' && old.at < now - REQ_COOL_DAYS * DAY) || (old.st === 'p' && old.at < now - REQ_EXP_DAYS * DAY))) deny(old.st === 'x' ? '被拒 3 天內不能再申請' : '已經申請過了');
+          db.freq[k] = { from: uid, to, fromId, toId, st: 'p', at: now, conv: !!conv };
+        });
+      },
+      // 拒絕：只有被申請的人能把 st 改成 'x'（時間＝現在，3 天冷卻從這裡起算）
+      async rejectReq(uid, from) {
+        return op(db => {
+          own(uid); soc(db);
+          const r = db.freq[reqKey(from, uid)];
+          if (!r || r.st !== 'p') deny('沒有這筆申請');
+          r.st = 'x'; r.at = Date.now();
+        });
+      },
+      // 取消自己送出的申請：等待中隨時可以；被拒的要等 3 天（不能刪掉冷卻紀錄）
+      async cancelReq(uid, to) {
+        return op(db => {
+          own(uid); soc(db);
+          const k = reqKey(uid, to), r = db.freq[k];
+          if (!r) return;
+          if (!(r.st === 'p' || r.at < Date.now() - REQ_COOL_DAYS * DAY)) deny('被拒 3 天內不能刪');
+          delete db.freq[k];
+        });
+      },
+      // 被申請的人刪掉這筆（過期、已經是好友的舊申請、過了冷卻的拒絕紀錄）
+      async dropReq(uid, from) { return op(db => { own(uid); soc(db); delete db.freq[reqKey(from, uid)]; }); },
+      // 接受：同一批寫入兩邊好友＋刪掉申請（規則：一定要有對方還在等的申請）；mineToo＝我也送過他（一起刪）
+      async acceptReq(uid, from, myId, fromId, mineToo) {
+        return op(db => {
+          own(uid); soc(db);
+          const now = Date.now();
+          if (!pendingReq(db, from, uid, now)) deny('申請不存在或已過期');
+          if (!idOf(db, fromId, from) || !idOf(db, myId, uid)) deny('ID 要和帳號對得上');
+          setEdge(db, uid, from, { id: fromId, at: now, by: uid });
+          setEdge(db, from, uid, { id: myId, at: now, by: uid });
+          delete db.freq[reqKey(from, uid)];
+          if (mineToo) { const r = db.freq[reqKey(uid, from)]; if (r && r.st === 'p') delete db.freq[reqKey(uid, from)]; }
+        });
+      },
+      // 對方那邊已經有我（舊版接受、或只寫了一半）→ 補上我這邊＋刪掉我送出的申請（規則：對方那份存在才能寫）
+      async adoptBack(uid, fid, fidId, dropMine) {
+        return op(db => {
+          own(uid); soc(db);
+          if (!edge(db, fid, uid)) deny('對方沒有加我');
+          if (!idOf(db, fidId, fid)) deny('ID 要和帳號對得上');
+          setEdge(db, uid, fid, { id: fidId, at: Date.now(), by: uid });
+          if (dropMine) { const r = db.freq[reqKey(uid, fid)]; if (r && r.st === 'p') delete db.freq[reqKey(uid, fid)]; }
+        });
+      },
+      // 舊關係轉換（交易）：對方那邊有我 → 'mutual'（不動）；沒有 → 我這邊刪掉、改成我送給他的申請（7 天從現在算）→ 'req'
+      async convertOneWay(uid, fid, myId, fidId) {
+        return op(db => {
+          own(uid); soc(db);
+          if (edge(db, fid, uid)) return 'mutual';
+          const k = reqKey(uid, fid);
+          if (!db.freq[k]) {
+            if (!idOf(db, myId, uid) || !idOf(db, fidId, fid)) deny('ID 要和帳號對得上');
+            db.freq[k] = { from: uid, to: fid, fromId: myId, toId: fidId, st: 'p', at: Date.now(), conv: true };
+          }
+          delEdge(db, uid, fid);
+          return 'req';
+        });
+      },
+      // 刪好友：兩邊一起刪（規則：好友文件的兩個人都可以刪）
+      async unfriend(uid, fid) { return op(db => { own(uid); soc(db); delEdge(db, uid, fid); delEdge(db, fid, uid); }); },
       async deleteSocial(uid) {
         return op(db => {
           own(uid); soc(db);
           const id = db.myid[uid];
           if (id && db.ids[id] && db.ids[id].uid === uid) delete db.ids[id];
+          Object.keys(db.friends[uid] || {}).forEach(f => delEdge(db, f, uid));   // P11c 對方清單裡的我也刪掉
+          Object.keys(db.freq).forEach(k => { const r = db.freq[k]; if (r.to === uid || (r.from === uid && (r.st === 'p' || r.at < Date.now() - REQ_COOL_DAYS * DAY))) delete db.freq[k]; });
           delete db.myid[uid]; delete db.pub[uid]; delete db.friends[uid];
           if (db.inbox) delete db.inbox[uid];   // P10b 我的收件匣
         });
@@ -207,7 +302,7 @@ const Cloud = (() => {
           if (!db.users[from] || !db.users[from].email) throw err('permission-denied', '訪客不能互助');
           if (!to || to === from) throw err('permission-denied', '不能送給自己');
           // 互加檢查：我加了他、他也加了我
-          if (!(db.friends[to] && db.friends[to][from]) || !(db.friends[from] && db.friends[from][to])) throw err('permission-denied', '要互加好友');
+          if (!edge(db, to, from) || !edge(db, from, to)) throw err('permission-denied', '要互加好友');
           const why = inboxBad(docId, doc, from, now);
           if (why) throw err('permission-denied', why);
           const box = db.inbox[to] = db.inbox[to] || {};
@@ -227,7 +322,9 @@ const Cloud = (() => {
   const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c[0-3]$/;
   const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
   const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
-  const PUB_OPT = ['ex', 'dn'];   // P9 修正 2：可有可無（舊版 v1 沒有）
+  const PUB_OPT = ['ex', 'dn', 'fn', 'rq'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數
+  // P11c 好友申請的天數（和 firestore.rules 一樣；要改兩邊一起改）
+  const REQ_EXP_DAYS = 7, REQ_COOL_DAYS = 3;
   const EX_RE = /^v2;a[01];f[0-9]{1,2}\.[0-9]{1,2};g[0-9]\.[0-9]$/;
   const utf8Len = s => new TextEncoder().encode(s).length;
   const okStr = (s, maxBytes) => typeof s === 'string' && s.length >= 1 && utf8Len(s) <= maxBytes && !/[<>"\\\n\r]/.test(s);
@@ -238,6 +335,7 @@ const Cloud = (() => {
     if (!PUB_KEYS.every(k => ks.includes(k)) || !ks.every(k => PUB_KEYS.includes(k) || PUB_OPT.includes(k))) return false;
     if ('ex' in d && !(typeof d.ex === 'string' && EX_RE.test(d.ex))) return false;
     if ('dn' in d && !okStr(d.dn, 400)) return false;
+    if (['fn', 'rq'].some(k => k in d && !(isInt(d[k]) && d[k] >= 0 && d[k] <= 999))) return false;
     return typeof d.id === 'string' && ID_RE.test(d.id) && okStr(d.name, 80) && okStr(d.ownerName, 48)
       && typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0
       && typeof d.look === 'string' && LOOK_RE.test(d.look) && (d.av === null || (typeof d.av === 'string' && AV_RE.test(d.av)))
@@ -304,6 +402,8 @@ const Cloud = (() => {
     const db = firebase.firestore(app);
     const provider = () => { const p = new firebase.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' }); return p; };
     const FV = firebase.firestore.FieldValue;
+    const fdoc = (a, b) => db.collection('users').doc(a).collection('friends').doc(b);   // a 的好友清單裡的 b
+    const rdoc = (a, b) => db.collection('freq').doc(a + '_' + b);                       // P11c a 送給 b 的好友申請
     let off = false;
     const wrap = u => u ? { uid: u.uid, isAnonymous: u.isAnonymous, email: u.email || (u.providerData[0] && u.providerData[0].email) || null } : null;
     const popupCancelled = e => e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request');
@@ -427,12 +527,60 @@ const Cloud = (() => {
       },
       async listFriends(uid) {
         const q = await withTimeout(db.collection('users').doc(uid).collection('friends').get());
-        return q.docs.map(d => ({ uid: d.id, id: d.get('id'), at: d.get('at') ? d.get('at').toMillis() : 0 }));
+        return q.docs.map(d => ({ uid: d.id, id: d.get('id'), at: d.get('at') ? d.get('at').toMillis() : 0, by: d.get('by') || null }));
       },
-      async addFriend(uid, fid, id) { await withTimeout(db.collection('users').doc(uid).collection('friends').doc(fid).set({ id, at: FV.serverTimestamp() })); },
-      async removeFriend(uid, fid) { await withTimeout(db.collection('users').doc(uid).collection('friends').doc(fid).delete()); },
+      async addFriend(uid, fid, id) { await withTimeout(fdoc(uid, fid).set({ id, at: FV.serverTimestamp() })); },
+      async removeFriend(uid, fid) { await withTimeout(fdoc(uid, fid).delete()); },
+      // 讀不到（沒網路、被擋）＝null，不是 false：轉換舊關係時不能把「讀不到」當成「對方沒加我」
       async friendsBack(uid, fids) {
-        return Promise.all(fids.map(f => withTimeout(db.collection('users').doc(f).collection('friends').doc(uid).get()).then(s => s.exists).catch(() => false)));
+        return Promise.all(fids.map(f => withTimeout(fdoc(f, uid).get({ source: 'server' })).then(s => s.exists).catch(() => null)));
+      },
+      // ---- P11c 好友申請 freq/{申請者}_{對象}（規則見 firestore.rules）----
+      async listReqs(uid) {
+        const col = db.collection('freq');
+        const ms = d => { const x = d.data(); return Object.assign({}, x, { at: x.at && x.at.toMillis ? x.at.toMillis() : 0 }); };
+        const [a, b] = await Promise.all([
+          withTimeout(col.where('to', '==', uid).limit(100).get({ source: 'server' })),
+          withTimeout(col.where('from', '==', uid).limit(100).get({ source: 'server' })),
+        ]);
+        return { inc: a.docs.map(ms), out: b.docs.map(ms) };
+      },
+      async sendReq(uid, to, fromId, toId, conv) {
+        await withTimeout(rdoc(uid, to).set({ from: uid, to, fromId, toId, st: 'p', at: FV.serverTimestamp(), conv: !!conv }));
+      },
+      async rejectReq(uid, from) { await withTimeout(rdoc(from, uid).update({ st: 'x', at: FV.serverTimestamp() })); },
+      async cancelReq(uid, to) { await withTimeout(rdoc(uid, to).delete()); },
+      async dropReq(uid, from) { await withTimeout(rdoc(from, uid).delete()); },
+      // 同一批寫入：兩邊好友＋刪申請（規則要「對方還在等的申請」存在；兩邊要一起寫）
+      async acceptReq(uid, from, myId, fromId, mineToo) {
+        const b = db.batch();
+        b.set(fdoc(uid, from), { id: fromId, at: FV.serverTimestamp(), by: uid });
+        b.set(fdoc(from, uid), { id: myId, at: FV.serverTimestamp(), by: uid });
+        b.delete(rdoc(from, uid));
+        if (mineToo) b.delete(rdoc(uid, from));
+        await withTimeout(b.commit());
+      },
+      async adoptBack(uid, fid, fidId, dropMine) {
+        const b = db.batch();
+        b.set(fdoc(uid, fid), { id: fidId, at: FV.serverTimestamp(), by: uid });
+        if (dropMine) b.delete(rdoc(uid, fid));
+        await withTimeout(b.commit());
+      },
+      // 交易：讀對方那份（有＝互相好友，不動），沒有才把我這邊換成申請；交易期間對方剛好加我 → 交易會重跑，不會弄丟
+      async convertOneWay(uid, fid, myId, fidId) {
+        return withTimeout(db.runTransaction(async tx => {
+          const back = await tx.get(fdoc(fid, uid));
+          if (back.exists) return 'mutual';
+          const r = await tx.get(rdoc(uid, fid));
+          if (!r.exists) tx.set(rdoc(uid, fid), { from: uid, to: fid, fromId: myId, toId: fidId, st: 'p', at: FV.serverTimestamp(), conv: true });
+          tx.delete(fdoc(uid, fid));
+          return 'req';
+        }));
+      },
+      async unfriend(uid, fid) {
+        const b = db.batch();
+        b.delete(fdoc(uid, fid)); b.delete(fdoc(fid, uid));
+        await withTimeout(b.commit());
       },
       async deleteSocial(uid) {
         const mine = await withTimeout(db.collection('myid').doc(uid).get());
@@ -442,7 +590,12 @@ const Cloud = (() => {
         }
         await withTimeout(db.collection('public').doc(uid).delete());
         const fr = await withTimeout(db.collection('users').doc(uid).collection('friends').get());
+        await Promise.all(fr.docs.map(d => withTimeout(fdoc(d.id, uid).delete()).catch(() => {})));   // P11c 對方清單裡的我
         await Promise.all(fr.docs.map(d => withTimeout(d.ref.delete())));
+        // P11c 好友申請（被拒 3 天內的冷卻紀錄規則不讓我刪，略過）
+        const rq = await withTimeout(this.listReqs(uid)).catch(() => ({ inc: [], out: [] }));
+        await Promise.all(rq.inc.map(r => withTimeout(rdoc(r.from, uid).delete()).catch(() => {}))
+          .concat(rq.out.map(r => withTimeout(rdoc(uid, r.to).delete()).catch(() => {}))));
         const ib = await withTimeout(db.collection('inbox').doc(uid).collection('items').get());   // P10b 我的收件匣
         await Promise.all(ib.docs.map(d => withTimeout(d.ref.delete())));
       },
@@ -522,6 +675,16 @@ const Cloud = (() => {
     addFriend: (fid, id) => be.addFriend(needUid(), fid, id),
     removeFriend: fid => be.removeFriend(needUid(), fid),
     friendsBack: fids => fids.length ? be.friendsBack(needUid(), fids) : Promise.resolve([]),
+    // P11c 好友申請
+    listReqs: () => be.listReqs(needUid()),
+    sendReq: (to, fromId, toId, conv) => be.sendReq(needUid(), to, fromId, toId, conv),
+    rejectReq: from => be.rejectReq(needUid(), from),
+    cancelReq: to => be.cancelReq(needUid(), to),
+    dropReq: from => be.dropReq(needUid(), from),
+    acceptReq: (from, myId, fromId, mineToo) => be.acceptReq(needUid(), from, myId, fromId, mineToo),
+    adoptBack: (fid, fidId, dropMine) => be.adoptBack(needUid(), fid, fidId, dropMine),
+    convertOneWay: (fid, myId, fidId) => be.convertOneWay(needUid(), fid, myId, fidId),
+    unfriend: fid => be.unfriend(needUid(), fid),
     // P10b 好友互助
     sendHelp: (to, docId, doc) => be.sendHelp(needUid(), to, docId, doc),
     listInbox: () => be.listInbox(needUid()),
@@ -532,7 +695,7 @@ const Cloud = (() => {
 
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
-    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE, inboxBad, twDay,
+    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
     get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),
     debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),

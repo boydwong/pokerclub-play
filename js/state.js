@@ -138,6 +138,8 @@ const Game = (() => {
       // ---- P11b 好友來店（js/friendvisit.js）：來店次數、今天來過誰；好友公開資料快取（null＝從沒讀成功過）----
       friendVisit: typeof FriendVisit !== 'undefined' ? FriendVisit.fresh() : null,
       friendCache: null,
+      // ---- P11c 好友申請（js/social.js）：舊關係轉換做過了沒（帳號 uid）、「已成為好友」通知與申請紅點看到哪個時間 ----
+      frq: { mig: null, okSeen: 0, rqSeen: 0 },
     };
   }
 
@@ -477,6 +479,7 @@ const Game = (() => {
     sanitizeP4(d, s);
     if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
+    if (typeof Social !== 'undefined') Social.sanitizeFrq(d, s); // P11c 好友申請的本機紀錄：舊存檔沒有 → 預設值
     if (typeof Avatar !== 'undefined') Avatar.sanitize(d, s);   // P11a 化身、暱稱：舊存檔沒有 → 預設值；av 壞掉 → null（用預設化身）
     if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
     if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值

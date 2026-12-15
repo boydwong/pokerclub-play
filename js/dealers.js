@@ -3,6 +3,7 @@
 // 數字在 CONFIG_P5.dealers／seat／staff（js/config.js）；畫面在 js/p9ui.js
 // 存檔欄位（Game.S）：
 //   dealers: [{ id 名冊 id, lv 等級, at 在哪（撲克桌的索引 0～／'bj'／'bac'／null＝替補）, nick 暱稱（沒改＝null）}]
+//            P11c 起每位多 grade（稀有度 common／rare／epic／legendary）、skill（特殊技能，現在 null）
 //   market:  { slots: [{ id }｜{ id:null, refillAt }]（3 格）, nextRefreshAt（俱樂部秒數）, bonus: { id, until }｜null }
 //   manager: 有沒有請場務經理；staffNick: { bartender, chef, manager }（沒改＝null）
 // 會發出的 Bus 事件：dealerHire {d}、dealerMove {d}、dealerUp {d}、managerHire
@@ -17,6 +18,12 @@ const Dealers = (() => {
   const list = () => (st() && st().dealers) || [];
   const byId = id => list().find(d => d.id === id) || null;
   const starOf = d => (R(d.id) || { star: 1 }).star;
+  // P11c 稀有度預留：每位荷官（存檔）帶 grade（common／rare／epic／legendary）、skill（特殊技能代號，現在一律 null）
+  //   新請的荷官照名冊的 grade（現在全部普通）；之後抽卡（P17）抽到的稀有荷官，存檔上的 grade 會和名冊不同
+  const GRADES = () => (typeof CONFIG_GRADE !== 'undefined' ? CONFIG_GRADE.list : ['common', 'rare', 'epic', 'legendary']);
+  const gradeDef = id => (R(id) && GRADES().includes(R(id).grade) ? R(id).grade : 'common');
+  const gr = o => { o.grade = gradeDef(o.id); o.skill = null; return o; };
+  const gradeOf = d => (d && GRADES().includes(d.grade) ? d.grade : d ? gradeDef(d.id) : 'common');
   const spOf = d => (R(d.id) || { sp: 'steady' }).sp;
   const specName = sp => C().specialties[sp] ? C().specialties[sp].name : '';
   const maxLv = d => C().maxLvByStar[starOf(d)] || 6;
@@ -26,7 +33,7 @@ const Dealers = (() => {
   // ================= 新遊戲 =================
   function fresh() {
     return {
-      dealers: [{ id: C().starter, lv: 0, at: 0, nick: null }],
+      dealers: [gr({ id: C().starter, lv: 0, at: 0, nick: null })],
       market: { slots: [], nextRefreshAt: null, bonus: null },
       manager: false,
       staffNick: { bartender: null, chef: null, manager: null },
@@ -192,7 +199,7 @@ const Dealers = (() => {
     const src = slot === 'bonus' ? m.bonus : m.slots[slot];
     if (!src || !src.id || hired(src.id)) return null;
     if (!Game.spend(hireCost(src.id))) return null;
-    const d = { id: src.id, lv: 0, at: null, nick: null };
+    const d = gr({ id: src.id, lv: 0, at: null, nick: null });
     // 保險：候選人出現後玩家才把別人改成同名 → 那位的暱稱還原成預設名字（不讓店裡出現兩個同名）
     const nm = Names.clean(R(src.id).name).toLowerCase();
     list().forEach(x => { if (x.nick && Names.clean(x.nick).toLowerCase() === nm) x.nick = null; });
@@ -298,7 +305,7 @@ const Dealers = (() => {
     const out = [], handed = [];
     let refund = 0;
     const lv0 = lvOf(0), cap1 = C().maxLvByStar[1];
-    out.push({ id: C().starter, lv: Math.min(lv0, cap1), at: 0, nick: null });
+    out.push(gr({ id: C().starter, lv: Math.min(lv0, cap1), at: 0, nick: null }));
     refund += refundOf(cap1, lv0);
     const rank = r => CONVERT_SP.indexOf(r.sp);
     for (let i = 1; i < s.tables.length; i++) {
@@ -310,7 +317,7 @@ const Dealers = (() => {
       if (!pick) { refund += refundOf(0, L); continue; }
       const lv = Math.min(L, C().maxLvByStar[pick.star]);
       used.add(pick.id);
-      out.push({ id: pick.id, lv, at: i, nick: null });
+      out.push(gr({ id: pick.id, lv, at: i, nick: null }));
       handed.push({ t: i + 1, id: pick.id, lv });
       refund += refundOf(lv, L);
     }
@@ -359,11 +366,13 @@ const Dealers = (() => {
         if (at != null) places.add(at);
         const r = R(x.id);
         const o = { id: x.id, lv: int(x.lv, 0, 0, C().maxLvByStar[r.star]), at, nick: cleanNick(x.nick) };
+        o.grade = GRADES().includes(x.grade) ? x.grade : gradeDef(x.id);              // P11c 舊存檔沒有 → 照名冊（普通）
+        o.skill = typeof x.skill === 'string' && /^[a-z0-9_]{1,24}$/.test(x.skill) ? x.skill : null;
         const xp = num(x.xp, 0, 0, 100);   // P10b 帶桌經驗（小時）：沒有就不加這個欄位
         if (xp > 0) o.xp = xp;
         s.dealers.push(o);
       });
-      if (!s.dealers.length) s.dealers.push({ id: C().starter, lv: 0, at: places.has(0) ? null : 0, nick: null });
+      if (!s.dealers.length) s.dealers.push(gr({ id: C().starter, lv: 0, at: places.has(0) ? null : 0, nick: null }));
     } else {
       // 舊格式：先看本機有沒有同帳號的 P9 備份（被舊版程式蓋掉的情況），有就還原；沒有才是真的舊存檔 → 轉換
       // 只有「從那份 P9 存檔接下去」的舊格式存檔才還原（Thor 第 2 輪）：存檔代號一樣，或代號歷史（hist／roots，舊版同步會保留）裡有它。
@@ -417,7 +426,7 @@ const Dealers = (() => {
 
   // ================= 除錯 =================
   const debug = {
-    hireFree(id) { if (hired(id) || !R(id)) return null; const d = { id, lv: 0, at: null, nick: null }; list().push(d); return d; },
+    hireFree(id) { if (hired(id) || !R(id)) return null; const d = gr({ id, lv: 0, at: null, nick: null }); list().push(d); return d; },
     refresh() { refresh(); },
   };
 
@@ -428,6 +437,6 @@ const Dealers = (() => {
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,
     managerUnlocked, managerCost, hireManager, managerPick,
     writeBackup, readBackup, clearBackup, SAVE_VER,
-    seatVisible, seatStayMult, staffAvailable, checkName, defaultName, rename, sanitize, convertOld, debug,
+    seatVisible, seatStayMult, staffAvailable, checkName, defaultName, rename, sanitize, convertOld, debug, gradeOf, gradeDef,
   };
 })();

@@ -52,7 +52,7 @@ const HelpUI = (() => {
     if (c.why === 'noP5') return { label: L, sub: '還沒有荷官', off: true };
     if (c.why === 'out') return { label: L, sub: '外借中 ' + Help.fmtLeft(Help.lendLeftMs()), off: true };
     if (c.why === 'locked') return { label: L, sub: '段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放', off: true };
-    return { label: L, sub: '互加後才能', off: true };
+    return { label: L, sub: '成為好友後才能', off: true };
   }
   function cardKey(f) {
     return [card.mode, Help.ver, Social.ver, Help.fmtLeft(Help.lendLeftMs()), f ? f.mutual : '', Math.floor(st().coins > 0 ? 1 : 0)].join('|');
@@ -76,7 +76,7 @@ const HelpUI = (() => {
     const info = el('div', 'inf');
     const nm = el('div', 'nm');
     nm.appendChild(el('span', 'nmt', f.ownerName));
-    nm.appendChild(el('span', 'bdg fr', f.mutual ? '互加好友' : '已加'));
+    nm.appendChild(el('span', 'bdg fr', '好友'));   // P11c 好友都是互相的
     info.appendChild(nm);
     info.appendChild(el('div', 'club', f.name));
     info.appendChild(el('div', 'tier', '★ Lv' + f.tierLv + ' ' + tierName(f.tierLv)));
@@ -105,6 +105,18 @@ const HelpUI = (() => {
       }
     }
     c.appendChild(el('button', 'btn btn-blue px go', '去參觀他的店 ›', { 'data-h': 'visit' }));
+    // P11c 最下面一行：「好友第 N 天」＋不顯眼的「刪除好友」（美術規範 15-5）
+    if (Social.isFriend(f.uid) && typeof SocialUI !== 'undefined') {
+      const foot = el('div', 'fc-foot');
+      const days0 = f.since > 0 ? Math.max(1, Math.floor((Help.now() - f.since) / 86400000) + 1) : 0;
+      const days = days0 > 3650 ? 0 : days0;   // 時間怪（很舊的測試資料）就不顯示
+      foot.appendChild(el('span', 'since', days ? '好友第 ' + days + ' 天' : ''));
+      const del = el('button', 'fc-del', null, { 'data-h': 'del' });
+      const cv = el('canvas', 'pxicon', null, { width: 7, height: 7 }); cv.dataset.draw = 'trash';
+      del.append(cv, document.createTextNode('刪除好友'));
+      foot.appendChild(del);
+      c.appendChild(foot);
+    }
     r.appendChild(c);
     SocialPx.paint(r);
   }
@@ -161,6 +173,7 @@ const HelpUI = (() => {
     if (!f) { closeCard(); return; }
     if (a === 'visit') { const uid = f.uid, nm = f.name; closeCard(); SocialUI.visit(uid, nm); return; }
     if (a === 'back') { card.mode = 'main'; drawCard(true); return; }
+    if (a === 'del') { SocialUI.askUnfriend(f.uid); return; }   // P11c 刪除好友（確認視窗）
     if (a === 'intro' || a === 'lend' || a === 'like') {
       const c = Help.canSend(a, f);
       if (!c.ok) { if (c.why === 'today' || c.why === 'dayMax') UI.toast(H().helpTomorrow); return; }

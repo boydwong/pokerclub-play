@@ -396,6 +396,16 @@ const Help = (() => {
       }
     }
   }
+  // P11c 刪好友：借給他的荷官、他借我的荷官都提早回去（照到期處理：借出的一樣拿到帶桌經驗）。回傳有沒有動到
+  function endWith(uid) {
+    if (!on() || !st() || !uid) return false;
+    const h = S();
+    let hit = false;
+    if (h.lend && h.lend.toUid === uid) { h.lend.until = now() - 1; hit = true; }
+    if (h.guest && h.guest.from === uid) { h.guest.until = now() - 1; hit = true; }
+    if (hit) { tick(); Game.save(); }
+    return hit;
+  }
 
   function start() {
     setInterval(poll, 5000);
@@ -431,7 +441,7 @@ const Help = (() => {
   return {
     on, unlocked, fresh, sanitize, ensureDay, dayOf, now, setClock, S,
     introCands, benchCands, canSend, send, isBusy, feeOf, readInbox, processItems, poll, start, kick, scheduleArrivals, tick,
-    lentDealerId, lendLeftMs, fmtLeft, fmtLeftLong, xpDiscount, guestDealerAt, guestActive, pickGuestTable, noteAway, overlapBonus,
+    lentDealerId, lendLeftMs, fmtLeft, fmtLeftLong, xpDiscount, guestDealerAt, guestActive, pickGuestTable, noteAway, overlapBonus, endWith,
     debug, bump,
     get ver() { return ver; },
   };

@@ -5,7 +5,9 @@
 //   myid/{uid}             { id }               我的遊戲 ID（換裝置時拿回來）
 //   public/{uid}           { id, name, ownerName, life, look, av, codexMask, tierLv, tables, days, v, updatedAt, ex?, dn? }  公開資料（排行榜、參觀用）
 //                          P9 修正 2 起多 ex（餐飲區、娛樂桌）、dn（荷官名字），v＝2；舊版上傳的 v1 沒有這兩欄
-//   users/{uid}/friends/{好友 uid}  { id, at }  我的好友清單（我加你＝寫在我這邊；兩邊都有＝互相好友）
+//   users/{uid}/friends/{好友 uid}  { id, at, by? }  我的好友清單（P11c 起只有接受申請時，接受的人同一批寫入兩邊；by＝誰寫的）
+//   freq/{申請者}_{對象}     { from, to, fromId, toId, st:'p'|'x', at, conv }  P11c 好友申請（等待／被拒；被拒 3 天冷卻、7 天過期）
+//   public 另有 fn（好友人數）、rq（等他回覆的申請數）：P11c，可有可無
 
 // ================= 名字規則（荷官／店員改名 P9 也會用）=================
 const Names = (() => {
@@ -161,7 +163,7 @@ const Social = (() => {
     const s = st();
     // 上傳前再檢查一次店名（存檔被改過也不會傳出奇怪的名字）
     const chk = Names.checkClub(clubName());
-    return {
+    const doc = {
       id: myId(),
       name: chk.err ? Names.defaultClub(s) : chk.name,
       ownerName: Names.ownerName(s),
@@ -176,6 +178,9 @@ const Social = (() => {
       dn: dnStr(s),                                   // P9 修正 2：荷官名字
       v: 2,
     };
+    // P11c：讀過好友清單才附上好友人數、等我回覆的申請數（別人送申請前看我滿了沒）
+    if (fr.list && fr.at) { doc.fn = Math.min(999, fr.list.length); doc.rq = Math.min(999, fr.inc.length); }
+    return doc;
   }
   // ---- P9 修正 2：公開資料新欄位（舊版 P9 只看 look，不受影響）----
   // ex＝'v2;a{娛樂區出現了 0/1};f{吧台等級}.{廚房等級};g{21 點客人}.{百家樂客人}'（沒蓋＝0、沒開＝0）
@@ -244,6 +249,7 @@ const Social = (() => {
     if (!has() || document.hidden || !Cloud.user || !Sync.reconciled) return;
     await ensureId();
     await maybePublish(false);
+    await pollReqs(false);   // P11c 好友申請紅點、被接受的通知
   }
   const kick = () => { idRetryAt = 0; poll(); };
 
@@ -269,6 +275,8 @@ const Social = (() => {
       codexMask: Number.isInteger(d.codexMask) ? d.codexMask : 0,
       ex: parseEx(d.ex),           // P9 修正 2：null＝舊版（v1）資料，參觀畫面不畫餐飲區、娛樂桌照 look 的旗標
       dn: parseDn(d.dn),           // P9 修正 2：null＝舊版，沒有荷官名字
+      fn: Number.isInteger(d.fn) && d.fn >= 0 ? d.fn : null,   // P11c 好友人數（null＝舊版沒傳）
+      rq: Number.isInteger(d.rq) && d.rq >= 0 ? d.rq : null,   // P11c 等他回覆的申請數
     };
   }
   // 自己（畫面用，即時）
@@ -299,58 +307,263 @@ const Social = (() => {
     } finally { rank.loading = false; bump(); }
   }
 
-  // ---- 好友 ----
-  const fr = { list: null, at: 0, err: '', loading: false, fresh: new Set() };   // fresh：剛加的（畫面掛「新」）
+  // ---- 好友（P11c 起改成申請制：送申請 → 對方接受 → 接受的人同一批寫入兩邊；規則見 firestore.rules）----
+  // fr.list：好友（兩邊都有＝互相好友；對方那份讀不到時先當好友）
+  // fr.inc：別人送給我、等我回覆的申請（公開資料＋{ uid, id, at }）；fr.out：我送出、還在等的申請（＋{ uid, id, at, conv }）
+  // fr.raw：我送出的申請原始資料（含被拒的 st:'x'，算 3 天冷卻用）
+  // 存檔 S.frq = { mig: 哪個帳號已經做過舊關係轉換, okSeen: 「XX 已成為你的好友」通知看到哪個時間, rqSeen: 好友申請紅點看到哪個時間 }
+  const DAYMS = 86400000;
+  const EXP = () => Cloud.REQ_EXP_DAYS * DAYMS, COOL = () => Cloud.REQ_COOL_DAYS * DAYMS;
+  const fr = { list: null, at: 0, err: '', loading: false, fresh: new Set(), inc: [], out: [], raw: [] };   // fresh：剛成為好友（畫面掛「新」）
+  const FRQ0 = () => ({ mig: null, okSeen: 0, rqSeen: 0 });
+  const frq = () => { const s = st(); if (!s.frq || typeof s.frq !== 'object') s.frq = FRQ0(); return s.frq; };
+  function sanitizeFrq(d, s) {
+    const x = d && d.frq && typeof d.frq === 'object' ? d.frq : {};
+    const t = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, Date.now() + 365 * DAYMS) : 0;
+    s.frq = { mig: typeof x.mig === 'string' && x.mig ? x.mig.slice(0, 128) : null, okSeen: t(x.okSeen), rqSeen: t(x.rqSeen) };
+  }
+  let bootAt = Date.now();
+  const adoptNote = new Set();   // 這次讀取時發現「對方已經接受」而補寫的好友（也要通知）
   // P11b：讀取中又有人要求「強制重讀」（例如剛加了好友）→ 這次讀完再讀一次，回傳的 Promise 等到最後一次讀完
   let frP = null, frAgain = false;
   function loadFriends(force) {
-    if (!bound()) { fr.list = []; return Promise.resolve(); }
+    if (!bound()) { fr.list = []; fr.inc = []; fr.out = []; fr.raw = []; return Promise.resolve(); }
     if (fr.loading) { if (force) frAgain = true; return frP; }
     frP = loadFriends0(force).then(() => { if (frAgain) { frAgain = false; return loadFriends(true); } });
     return frP;
+  }
+  // 對方有沒有也加我：true／false／null（讀不到，不動）
+  async function backOf(rows, rq) {
+    const set = new Set(rows.map(r => r.uid));
+    rq.out.forEach(o => { if (o.st === 'p') set.add(o.to); });
+    const uids = [...set];
+    const arr = await Cloud.social.friendsBack(uids);
+    const m = {};
+    uids.forEach((u, i) => { m[u] = arr[i] === true ? true : arr[i] === false ? false : null; });
+    return m;
+  }
+  const pend = r => !!r && r.st === 'p' && r.at > now() - EXP();
+  // 整理雙方資料（每次讀好友都做；有動到雲端回傳 true → 重讀一次）
+  //  - 我有他、他沒有我：他申請過我＝我接受到一半 → 補完；還沒做過舊關係轉換 → 轉成我送給他的申請；做過了 → 他刪了我（舊版只刪一邊）→ 我這邊也刪
+  //  - 我送出的申請、他那邊已經有我（舊版程式接受、或只寫了一半）→ 補上我這邊（算他接受了，會通知）
+  //  - 過期（7 天）、已經是好友的舊申請、過了 3 天的拒絕紀錄 → 刪掉
+  async function reconcile(me, rows, rq, back) {
+    const my = myId();
+    if (!my) return false;
+    const F = frq(), mig = F.mig === me, t = now();
+    const rowSet = new Set(rows.map(r => r.uid));
+    const jobs = [];
+    let migOk = true;
+    const job = (p, isMig) => jobs.push(p.then(() => true, e => { if (isMig) migOk = false; return false; }));
+    rows.forEach(r => {
+      if (back[r.uid] == null) { migOk = false; return; }   // 讀不到對方那份（網路）→ 這次不算轉換完成，下次再判斷（不能把讀不到當成「對方沒加我」）
+      if (back[r.uid] !== false) return;
+      const i = rq.inc.find(x => x.from === r.uid && pend(x));
+      if (i) job(Cloud.social.acceptReq(r.uid, my, i.fromId, pend(rq.out.find(o => o.to === r.uid))));
+      else if (!mig) job(Cloud.social.convertOneWay(r.uid, my, r.id).catch(async e => {
+        // 對方帳號已經刪了（ID 不見）→ 轉不成申請，直接刪掉我這邊
+        const u = await Cloud.social.lookupId(r.id).catch(() => undefined);
+        if (u === null || (u && u !== r.uid)) return Cloud.social.removeFriend(r.uid);
+        throw e;
+      }), true);
+      else job(Cloud.social.removeFriend(r.uid));
+    });
+    rq.out.forEach(o => {
+      if (o.st !== 'p') { if (o.at <= t - COOL()) job(Cloud.social.cancelReq(o.to)); return; }
+      if (rowSet.has(o.to)) { if (back[o.to] !== false) job(Cloud.social.cancelReq(o.to)); return; }
+      if (back[o.to] === true) { adoptNote.add(o.to); job(Cloud.social.adoptBack(o.to, o.toId, true)); }
+      else if (o.at <= t - EXP()) job(Cloud.social.cancelReq(o.to));
+    });
+    rq.inc.forEach(i => {
+      const stale = i.st === 'p' ? (i.at <= t - EXP() || (rowSet.has(i.from) && back[i.from] === true)) : i.at <= t - COOL();
+      if (stale) job(Cloud.social.dropReq(i.from));
+    });
+    await Promise.all(jobs);
+    if (!mig && migOk && Cloud.user && Cloud.user.uid === me) { F.mig = me; Game.save(); }
+    return jobs.length > 0;
   }
   async function loadFriends0(force) {
     if (!force && fr.list && fr.at && Date.now() - fr.at < C().friendCacheMin * 60000) return;
     fr.loading = true; bump();
     try {
-      const rows = await Cloud.social.listFriends();
-      const uids = rows.map(r => r.uid);
-      const [pubs, back] = await Promise.all([Cloud.social.getPublics(uids), Cloud.social.friendsBack(uids)]);
-      fr.list = rows.map((r, i) => Object.assign(cleanPub(pubs[i] ? Object.assign({ uid: r.uid }, pubs[i]) : { uid: r.uid, id: r.id }), { uid: r.uid, mutual: !!back[i], missing: !pubs[i] }))
+      const me = Cloud.user.uid;
+      let rows, rq, back;
+      for (let pass = 0; ; pass++) {
+        [rows, rq] = await Promise.all([Cloud.social.listFriends(), Cloud.social.listReqs()]);
+        back = await backOf(rows, rq);
+        if (pass >= 1 || !(await reconcile(me, rows, rq, back))) break;
+      }
+      if (!Cloud.user || Cloud.user.uid !== me) return;
+      const friends = rows.filter(r => back[r.uid] !== false);
+      const fs = new Set(friends.map(r => r.uid));
+      const inc = rq.inc.filter(r => pend(r) && !fs.has(r.from)).sort((a, b) => b.at - a.at);
+      const out = rq.out.filter(r => pend(r) && !fs.has(r.to)).sort((a, b) => b.at - a.at);
+      const uids = friends.map(r => r.uid).concat(inc.map(r => r.from), out.map(r => r.to));
+      const pubs = await Cloud.social.getPublics(uids);
+      const pubOf = (uid, id, i) => cleanPub(pubs[i] ? Object.assign({ uid }, pubs[i]) : { uid, id });
+      fr.list = friends.map((r, i) => Object.assign(pubOf(r.uid, r.id, i), { uid: r.uid, mutual: true, missing: !pubs[i], since: r.at || 0, by: r.by || null }))
         .sort((a, b) => b.life - a.life);
+      const n = friends.length;
+      fr.inc = inc.map((r, k) => Object.assign(pubOf(r.from, r.fromId, n + k), { uid: r.from, id: r.fromId, at: r.at, missing: !pubs[n + k] }));
+      fr.out = out.map((r, k) => Object.assign(pubOf(r.to, r.toId, n + inc.length + k), { uid: r.to, id: r.toId, at: r.at, conv: !!r.conv, missing: !pubs[n + inc.length + k] }));
+      fr.raw = rq.out.slice();
       fr.at = Date.now(); fr.err = '';
+      notifyAccepted(me);
     } catch (e) {
       fr.err = e.code || e.message || 'error';
     } finally { fr.loading = false; bump(); }
   }
+  // 「XX 已成為你的好友」：別人幫我寫的好友（by 不是我）、時間比上次通知新；離線期間的合成一則
+  function notifyAccepted(me) {
+    const F = frq();
+    const news = fr.list.filter(f => (f.by && f.by !== me && f.since > F.okSeen) || adoptNote.has(f.uid));
+    adoptNote.clear();
+    if (!news.length) return;
+    F.okSeen = Math.max(F.okSeen, ...news.map(f => f.since || 0));
+    Game.save();
+    news.forEach(f => fr.fresh.add(f.uid));
+    const away = news.length > 1 || news.some(f => f.since && f.since < bootAt);
+    if (typeof Bus !== 'undefined') Bus.emit('friendAccepted', { list: news, away });
+  }
   const isFriend = uid => !!(fr.list && fr.list.some(f => f.uid === uid));
-  // 輸入 ID 加好友：回傳 { code: 'short'|'nobind'|'self'|'notfound'|'already'|'full'|'ok'|'error', uid, name }
-  async function addFriendById(raw) {
+  // 和這個人的關係：'me'｜'friend'｜'sent'（我送了申請在等）｜'asked'（他申請了我）｜'none'
+  function relation(uid) {
+    if (Cloud.user && uid === Cloud.user.uid) return 'me';
+    if (isFriend(uid)) return 'friend';
+    if (fr.inc.some(r => r.uid === uid)) return 'asked';
+    if (fr.out.some(r => r.uid === uid)) return 'sent';
+    return 'none';
+  }
+  const nameOfPub = (p, id) => (p && p.ownerName) || ('玩家 ' + String(id || '').slice(-4));
+  // 輸入 ID 送好友申請：回傳 { code, uid, name, left }
+  //   code：'short'|'nobind'|'self'|'notfound'|'error'|'ok'|'already'（已經是好友）|'sent'（送過了，left＝還有多久過期）
+  //        |'asked'（他也申請過我）|'cool'（被拒 3 天內，left＝還要多久）|'theirReqFull'|'mySentFull'|'myFull'|'theirFull'
+  async function requestById(raw) {
     const id = String(raw || '').replace(/\D/g, '');
     if (id.length !== 8) return { code: 'short', left: 8 - id.length };
     if (!bound()) return { code: 'nobind' };
     if (id === myId()) return { code: 'self' };
     try {
-      await loadFriends(false);
       const uid = await Cloud.social.lookupId(id);
       if (!uid) return { code: 'notfound', id };
-      if (uid === Cloud.user.uid) return { code: 'self' };
-      if (isFriend(uid)) return { code: 'already', uid };
-      if (fr.list && fr.list.length >= C().friendMax) return { code: 'full' };
-      await Cloud.social.addFriend(uid, id);
-      fr.fresh.add(uid);
-      await loadFriends(true);
-      const f = fr.list && fr.list.find(x => x.uid === uid);
-      return { code: 'ok', uid, name: f ? f.name : ('玩家 ' + id.slice(-4)) };
+      return await requestUid(uid, id);
     } catch (e) {
       return { code: 'error', err: e.code || e.message };
     }
   }
-  async function removeFriend(uid) {
-    await Cloud.social.removeFriend(uid);
+  async function requestUid(uid, id) {
+    if (!bound()) return { code: 'nobind' };
+    if (!myId()) return { code: 'error', err: 'noid' };
+    if (uid === Cloud.user.uid) return { code: 'self' };
+    try {
+      await loadFriends(false);
+      if (!fr.list) throw new Error(fr.err || 'error');
+      const p = cleanPub(await Cloud.social.getPublic(uid));
+      const name = nameOfPub(p, id);
+      if (isFriend(uid)) return { code: 'already', uid, name };
+      const inc = fr.inc.find(r => r.uid === uid);
+      if (inc) return { code: 'asked', uid, name };
+      const t = now(), mine = fr.raw.find(r => r.to === uid);
+      if (mine && pend(mine)) return { code: 'sent', uid, name, left: mine.at + EXP() - t };
+      if (mine && mine.st === 'x' && mine.at > t - COOL()) return { code: 'cool', uid, name, left: mine.at + COOL() - t };
+      if (fr.list.length >= C().friendMax) return { code: 'myFull', uid, name };
+      if (fr.out.length >= C().reqMax) return { code: 'mySentFull', uid, name };
+      if (p && p.fn != null && p.fn >= C().friendMax) return { code: 'theirFull', uid, name };
+      if (p && p.rq != null && p.rq >= C().reqMax) return { code: 'theirReqFull', uid, name };
+      await Cloud.social.sendReq(uid, myId(), id || (p && p.id), false);
+      await loadFriends(true);
+      return { code: 'ok', uid, name };
+    } catch (e) {
+      return { code: 'error', err: e.code || e.message };
+    }
+  }
+  // 接受：回傳 { code: 'ok'|'gone'|'myFull'|'theirFull'|'error', name }
+  async function accept(uid) {
+    const r = fr.inc.find(x => x.uid === uid);
+    if (!r) return { code: 'gone' };
+    const name = nameOfPub(r.missing ? null : r, r.id);
+    if (fr.list && fr.list.length >= C().friendMax) return { code: 'myFull', name };
+    if (r.fn != null && r.fn >= C().friendMax) return { code: 'theirFull', name };
+    try {
+      await Cloud.social.acceptReq(uid, myId(), r.id, pend(fr.raw.find(o => o.to === uid)));
+    } catch (e) {
+      loadFriends(true);
+      return { code: 'error', err: e.code || e.message, name };
+    }
+    fr.fresh.add(uid);
+    fr.inc = fr.inc.filter(x => x.uid !== uid);
+    bump();
+    publishSoon();
+    await loadFriends(true);
+    return { code: 'ok', name };
+  }
+  // 拒絕：不通知對方（他 3 天內不能再申請我）
+  async function reject(uid) {
+    const r = fr.inc.find(x => x.uid === uid);
+    if (!r) return { code: 'gone' };
+    try { await Cloud.social.rejectReq(uid); } catch (e) { return { code: 'error', err: e.code || e.message }; }
+    fr.inc = fr.inc.filter(x => x.uid !== uid);
+    bump(); publishSoon();
+    return { code: 'ok', name: nameOfPub(r.missing ? null : r, r.id) };
+  }
+  // 取消我送出的申請
+  async function cancel(uid) {
+    const r = fr.out.find(x => x.uid === uid);
+    try { await Cloud.social.cancelReq(uid); } catch (e) { return { code: 'error', err: e.code || e.message }; }
+    fr.out = fr.out.filter(x => x.uid !== uid);
+    fr.raw = fr.raw.filter(x => x.to !== uid);
+    bump();
+    return { code: 'ok', name: r ? nameOfPub(r.missing ? null : r, r.id) : '' };
+  }
+  // 刪好友：兩邊一起刪、不通知；借出／借來的荷官提早回去；好友來店的快取也拿掉
+  async function unfriend(uid) {
+    await Cloud.social.unfriend(uid);
     fr.fresh.delete(uid);
+    if (fr.list) fr.list = fr.list.filter(f => f.uid !== uid);
+    if (typeof Help !== 'undefined' && Help.endWith) Help.endWith(uid);
+    const c = st().friendCache;
+    if (c && Array.isArray(c.list)) c.list = c.list.filter(e => e.uid !== uid);
+    bump(); publishSoon();
     await loadFriends(true);
   }
+  // 定時看有沒有新的申請（紅點）、我送出的申請有沒有被接受（通知）：清單變了才整個重讀
+  let lastReqPoll = 0, reqBusy = false;
+  async function pollReqs(force) {
+    if (!bound() || !myId() || reqBusy || fr.loading) return;
+    if (!force && Date.now() - lastReqPoll < C().reqPollSec * 1000) return;
+    lastReqPoll = Date.now();
+    if (!fr.at) { await loadFriends(true); return; }
+    reqBusy = true;
+    try {
+      const rq = await Cloud.social.listReqs();
+      const key = a => a.slice().sort().join(',');
+      const k1 = key(rq.inc.filter(pend).map(r => r.from)), o1 = key(rq.out.filter(pend).map(r => r.to));
+      if (k1 !== key(fr.inc.map(r => r.uid)) || o1 !== key(fr.out.map(r => r.uid))) { reqBusy = false; await loadFriends(true); }
+    } catch (e) { /* 下次再看 */ } finally { reqBusy = false; }
+  }
+  // 紅點：有比上次看過還新的申請；看過好友分頁就清掉（數字跟著還沒處理的申請數走）
+  const reqBadge = () => fr.inc.some(r => r.at > frq().rqSeen);
+  function markReqSeen() {
+    if (!reqBadge()) return;
+    frq().rqSeen = Math.max(...fr.inc.map(r => r.at));
+    Game.save(); bump();
+  }
+  // 剩餘時間（美術規範 15-4）：超過 1 天「N 天 M 小時」、1 天內「M 小時」、1 小時內「不到 1 小時」
+  function fmtLeft(ms) {
+    const h = Math.floor(Math.max(0, ms) / 3600000);
+    if (h < 1) return '不到 1 小時';
+    if (h < 24) return h + ' 小時';
+    return Math.floor(h / 24) + ' 天' + (h % 24 ? ' ' + (h % 24) + ' 小時' : '');
+  }
+  // 多久以前（15-2）：1 小時內「剛剛」、24 小時內「N 小時前」、昨天、「N 天前」
+  function ago(at) {
+    const h = Math.floor(Math.max(0, now() - at) / 3600000);
+    if (h < 1) return '剛剛';
+    if (h < 24) return h + ' 小時前';
+    if (h < 48) return '昨天';
+    return Math.floor(h / 24) + ' 天前';
+  }
+  const expLeft = r => r.at + EXP() - now();
 
   // ---- 參觀：讀對方的公開資料 ----
   async function fetchVisit(uid) {
@@ -360,6 +573,7 @@ const Social = (() => {
   }
 
   function start() {
+    bootAt = now();
     setInterval(poll, C().pollSec * 1000);
     setTimeout(poll, 1500);
   }
@@ -384,7 +598,11 @@ const Social = (() => {
     dayKey, nextResetMs,
     start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore, publishSoon,
     bound, myId, ensureId, publicDoc, maybePublish, cleanPub, selfRow,
-    loadRank, loadFriends, addFriendById, removeFriend, isFriend, fetchVisit, parseEx, parseDn,
+    loadRank, loadFriends, isFriend, fetchVisit, parseEx, parseDn,
+    // P11c 好友申請
+    requestById, requestUid, accept, reject, cancel, unfriend, relation, pollReqs, reqBadge, markReqSeen, fmtLeft, ago, expLeft, sanitizeFrq, frq,
+    addFriendById: requestById, removeFriend: unfriend,   // 舊名字（P7～P11b 的呼叫處、測試）
+    setBootAt: t => { bootAt = t; },
     // 8 位數字、第一位不是 0（測試可以換掉，模擬撞號）
     genId: () => String(10000000 + Math.floor(Math.random() * 90000000)),
     get rank() { return rank; }, get friends() { return fr; }, get ver() { return ver; }, bump,

@@ -11,6 +11,12 @@ const P9UI = (() => {
   const stars = n => '★'.repeat(n);
   const secTxt = v => (Math.round(v * 10) / 10).toFixed(1);
   const hms = sec => { sec = Math.max(0, Math.ceil(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+  // P11c 稀有度：普通＝不加任何東西；稀有／史詩／傳說＝框（.rar-xxx）＋小牌（美術規範 15-6）
+  const GN = () => (typeof CONFIG_GRADE !== 'undefined' ? CONFIG_GRADE.names : {});
+  const gOf = d => (d && Dealers.gradeOf ? Dealers.gradeOf(d) : 'common');
+  const rarCls = d => { const g = gOf(d); return g !== 'common' ? ' rar-' + g : ''; };
+  const rarChip = d => { const g = gOf(d); return g !== 'common' ? `<span class="rar-chip">${esc(GN()[g] || '')}</span>` : ''; };
+  const rarTag = d => { const g = gOf(d); return g !== 'common' ? `<span class="rar-tag">${esc(GN()[g] || '')}</span>` : ''; };
   const pen = (attr) => `<button class="pen9 px" ${attr} aria-label="改名"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas></button>`;
 
   // ---- 荷官頭像（canvas 16×18：上半身＋木地板）----
@@ -43,7 +49,7 @@ const P9UI = (() => {
     const d = Dealers.atTable(ti);
     const html = d
       ? `<div class="ic">${portrait(d, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
-          <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span><span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div></div>
+          <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span>${rarChip(d)}<span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div></div>
          <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button>`
       : `<div class="ic">${portrait(null, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
           <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">不能升級，每手固定 ${D().tempDealerHandSec} 秒</div></div>
@@ -52,6 +58,8 @@ const P9UI = (() => {
     const g = typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null;
     const gTxt = g ? '客座荷官 ' + fill(CONFIG_SOCIAL.hints.lendTag, { name: g.nick || Dealers.R(g.id).name, club: g.fromName }) + ' 代班中・還剩 ' + Help.fmtLeft(g.until - Help.now()) : '';
     const html2 = html + (g ? '<div class="dc-guest" data-k="dcGuest"></div>' : '');
+    const cls = 'dealer-card px' + rarCls(d);   // P11c 稀有度框
+    if (el.className !== cls) el.className = cls;
     if (el._html !== html2) { el.innerHTML = html2; el._html = html2; paintPortraits(el); }
     const ge = el.querySelector('[data-k="dcGuest"]');
     if (ge && ge.textContent !== gTxt) ge.textContent = gTxt;
@@ -100,7 +108,7 @@ const P9UI = (() => {
   }
   function candHtml(id, slot, bonus) {
     const r = Dealers.R(id), d = { id, lv: 0 };
-    return `<div class="cand px s${r.star}${bonus ? ' bonus' : ''}">
+    return `<div class="cand px s${r.star}${bonus ? ' bonus' : ''}${rarCls(d)}">${rarTag(d)}
       ${bonus ? '<div class="cand-tag">應徵者</div>' : ''}
       ${portrait(d, null, true)}
       <div class="cn">${esc(r.name)}</div><div class="cs">${stars(r.star)}<span class="spec">${esc(Dealers.specName(r.sp))}</span></div>
@@ -144,14 +152,14 @@ const P9UI = (() => {
     Dealers.list().forEach(d => {
       const lent = Dealers.isLent(d);   // P10b 借給好友中：藍框＋「外借中」，不能派桌（可以改名）
       if (lent) {
-        h += `<div class="ros px lent"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
-        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+        h += `<div class="ros px lent${rarCls(d)}"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
           <div class="rn-at lent-at">${esc(placeLine(d))}・借給 <span data-k="lentTo"></span></div></div>
         <button class="btn btn-off px" disabled>外借中</button></div>`;
         return;
       }
-      h += `<div class="ros px"><div class="ic">${portrait(d, d.at)}</div>
-        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+      h += `<div class="ros px${rarCls(d)}"><div class="ic">${portrait(d, d.at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
           <div class="rn-at">${esc(placeLine(d))}</div></div>
         <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button></div>`;
       if (pick && pick.id === d.id) h += pickerHtml(d.id);
@@ -235,8 +243,8 @@ const P9UI = (() => {
         <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">每局固定 ${sec} 秒・娛樂桌很適合放替補荷官。</div></div>
         <button class="btn btn-gold px dc-swap" data-act="market" data-v="mine">派人 ›</button></div>`;
     const max = d.lv >= Dealers.maxLv(d);
-    return `<div class="dealer-card px"><div class="ic">${portrait(d, k)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
-        <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span><span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
+    return `<div class="dealer-card px${rarCls(d)}"><div class="ic">${portrait(d, k)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
+        <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span>${rarChip(d)}<span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
         <div class="dc-sub">Lv.${d.lv}・每局 ${sec} 秒${max ? '（最快）' : ''}・${esc(Dealers.specText(d, 'casino'))}</div></div>
         <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button></div>
       ${max ? '' : `<div class="up px" data-row="cdealer"><div class="up-mid"><div class="nm">荷官升級</div><div class="ef">每局 ${sec} 秒 → <b>${Math.round(sec * CONFIG.upgrades.dealer.handTimeMult * 10) / 10} 秒</b></div></div><button class="btn px" data-act="cDealerUp" data-k="cdBtn"></button></div>`}`;

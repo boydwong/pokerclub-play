@@ -632,7 +632,9 @@ CONFIG.social = {
   idClaimTries: 8,            // 抽到別人用過的號碼時，最多重抽幾次
   rankTop: 50,                // 排行榜顯示前幾名
   rankCacheMin: 10,           // 排行榜最多每 10 分鐘重新讀一次（按「再試一次」除外）
-  friendMax: 50,              // 好友上限
+  friendMax: 50,              // 好友上限（P11c：超過不能再送申請、接受申請；舊關係轉換時超過不刪）
+  reqMax: 20,                 // P11c 還沒處理的好友申請最多 20 筆（我送出的、別人送給我的各算）
+  reqPollSec: 120,            // P11c 每 2 分鐘看一次有沒有新的好友申請（紅點）、我的申請有沒有被接受
   friendCacheMin: 10,         // 好友清單最多每 10 分鐘重新讀一次（加／移除好友後立刻重讀）
   visitFrameMs: 250,          // 參觀畫面多久換一格（待機動作）
 };
@@ -1151,7 +1153,7 @@ const CONFIG_SOCIAL = {
     friendArriveN: '{name} 和 {n} 位朋友來捧場了！',
     friendLeave:   '下次換你來我店裡！',
     noBind:        '綁定後加好友，好友偶爾會來你店裡打牌',
-    noFriend:      '輸入朋友的遊戲 ID 加好友，互加後他會來你店裡捧場',
+    noFriend:      '輸入朋友的遊戲 ID 加好友，成為好友後他會來你店裡捧場',
   },
 };
 
@@ -1209,3 +1211,20 @@ CONFIG_SOCIAL.visitProto = {
     { uid: 'demo_c', id8: '16180339', ownerName: '', clubName: '巷口小桌', av: null, tierLv: 1 },
   ],
 };
+
+// ===== P11c 稀有度預留（踢館提案 10-1、10-5；之後抽卡 P17 才用）=====
+// grade：common 普通／rare 稀有／epic 史詩／legendary 傳說（畫面邊框：普通不加框、稀有藍、史詩紫、傳說金，見美術規範 15-6）
+// skill：特殊技能代號（現在一律 null，之後才有）
+// 注意：客人原本的 rarity（common／uncommon／rare／legend＝圖鑑的常客／稀客／傳說分類）是另一回事，不要動
+const CONFIG_GRADE = {
+  list: ['common', 'rare', 'epic', 'legendary'],
+  names: { common: '普通', rare: '稀有', epic: '史詩', legendary: '傳說' },
+  // P12 保全的資料定義先留位置（現在還沒有保全）：每位 { id, name, grade, skill, … }
+  guards: [],
+};
+(function applyGrades() {
+  const fix = x => { if (!CONFIG_GRADE.list.includes(x.grade)) x.grade = 'common'; if (x.skill === undefined) x.skill = null; };
+  if (typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.dealers) CONFIG_P5.dealers.roster.forEach(fix);   // 荷官（現有全部普通）
+  if (typeof CONFIG_P4 !== 'undefined') CONFIG_P4.guests.types.forEach(fix);                         // 客人（現有全部普通）
+  CONFIG_GRADE.guards.forEach(fix);                                                                  // 保全（P12）
+})();

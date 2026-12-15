@@ -389,8 +389,10 @@ const P4UI = (() => {
       else sub = `<div class="sub">${open ? esc(slotHint(ty)) : esc(P4.tierInfo(ty.fameLv).name) + '後出現'}</div>`;
       // P8 小修：開過壞牌彩池的輸家，圖鑑卡畫「壞牌傳奇」徽章
       const bbjLegend = m === 'got' && st().bbj && Array.isArray(st().bbj.legends) && st().bbj.legends.includes(ty.id);
-      return `<div class="cell px ${m}${ty.rarity === 'legend' ? ' legend' : ''}${dexSel === ty.id ? ' sel' : ''}" data-act="dex" data-id="${ty.id}" data-i="${i}">
-        ${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}${bbjLegend ? '<span class="bbjl" title="壞牌傳奇">壞牌傳奇</span>' : ''}<span class="dexpic"></span>
+      // P11c 稀有度（grade，和圖鑑分類 rarity 是兩回事）：普通不加；還沒收錄（剪影）不顯示
+      const gr = m === 'got' && ty.grade && ty.grade !== 'common' && typeof CONFIG_GRADE !== 'undefined' ? ty.grade : '';
+      return `<div class="cell px ${m}${ty.rarity === 'legend' ? ' legend' : ''}${gr ? ' rar-' + gr : ''}${dexSel === ty.id ? ' sel' : ''}" data-act="dex" data-id="${ty.id}" data-i="${i}">
+        ${gr ? '<span class="rar-tag">' + esc(CONFIG_GRADE.names[gr] || '') + '</span>' : ''}${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}${bbjLegend ? '<span class="bbjl" title="壞牌傳奇">壞牌傳奇</span>' : ''}<span class="dexpic"></span>
         <div class="nm">${m === 'sil' ? '？？？' : esc(ty.name)}</div>${sub}</div>`;
     };
     // P9：分成「常客」「稀客」「傳說」三區（企劃 37-4）；沒開 P9 時照舊一整格

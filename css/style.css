@@ -976,3 +976,111 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 /* 好友頁「今天來過你店裡：…」 */
 .fr-visited{margin:8px 0 2px;font-size:13px;font-weight:900;color:var(--visit);background:var(--visit-bg);padding:7px 10px;line-height:1.4;box-shadow:inset 3px 0 0 var(--visit)}
 .fv-tip{color:var(--visit)}
+
+/* ================================================================
+   P11c 好友申請・稀有度邊框（design/mockup-p11c.html「P11c-1～6」、美術規範第 15 節；放在最後才蓋得過舊框）
+   ================================================================ */
+/* 紅色按鈕：只用在「刪除好友」確認視窗 */
+.btn-red{background:#C8402F;color:var(--cream);border-color:#4A120A;box-shadow:inset 0 3px 0 #F06A52,inset 0 -3px 0 #8E2A1C}
+.fr-st.ok{color:var(--ok)}
+.fr-st .fr-go{margin-left:4px}
+.fr-hint{font-size:12px;font-weight:800;color:var(--muted);margin-top:6px;line-height:1.4}
+/* P11c-1 好友申請區（收到的） */
+.rq-sec{background:var(--outline);padding:8px;flex:none;box-shadow:inset 0 0 0 2px #1F4A38;margin-top:8px}
+.rq-h{display:flex;align-items:center;gap:6px;min-height:28px;padding:0 2px 6px}
+.rq-h b{font-size:15px;font-weight:900;color:#A6EBC2}
+.rq-n{min-width:20px;height:20px;padding:0 5px;background:var(--bad);color:#fff;font-size:12px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--outline)}
+.rq-h small{margin-left:auto;font-size:11px;color:var(--muted);font-weight:800}
+.rq-list{display:flex;flex-direction:column;gap:5px}
+.rq-row{display:flex;align-items:center;gap:8px;min-height:60px;padding:6px 6px 6px 8px;background:var(--panel-2);box-shadow:inset 3px 0 0 #4CC488,inset 0 -3px 0 var(--wood-700)}
+.rq-row .t{min-width:0;flex:1}
+.rq-row .nm{font-size:15px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rq-row .id{font-size:11px;color:var(--muted);font-weight:800;margin-top:2px;white-space:nowrap}
+.rq-row .id i{font-style:normal;color:var(--cream-2)}
+.rq-no{width:60px;min-height:44px;font-size:14px;padding:0;flex:none}
+.rq-yes{width:68px;min-height:44px;font-size:14px;padding:0;flex:none}
+.rq-more{width:100%;min-height:40px;background:none;color:#A6EBC2;font-size:13px;font-weight:900;margin-top:4px}
+.rq-row.done{min-height:44px;box-shadow:inset 3px 0 0 var(--panel-3);justify-content:center;font-size:13px;font-weight:900}
+.rq-row.done.y{color:var(--ok)} .rq-row.done.n{color:var(--muted)}
+/* P11c-2 我送出的申請（預設收起） */
+.sq-h{display:flex;align-items:center;gap:6px;width:100%;min-height:44px;padding:0 10px;margin-top:8px;background:var(--panel);box-shadow:inset 0 0 0 2px var(--panel-3);color:var(--cream-2);font-size:14px;font-weight:900;flex:none}
+.sq-h .c{color:var(--muted);font-weight:800}
+.sq-h .ar{margin-left:auto;color:var(--brass-light);font-size:16px}
+.sq-list{display:flex;flex-direction:column;gap:4px;padding:4px 0 2px;flex:none}
+.sq-row{display:flex;align-items:center;gap:8px;min-height:52px;padding:4px 6px 4px 8px;background:#2A1A10;box-shadow:inset 0 -2px 0 var(--outline)}
+.sq-row .t{min-width:0;flex:1}
+.sq-row .nm{font-size:14px;font-weight:900;color:var(--cream-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sq-row .st{font-size:11px;color:var(--muted);font-weight:800;margin-top:2px}
+.sq-row .st.soon{color:var(--wait)}
+.sq-cancel{min-height:40px;font-size:13px;padding:0 12px;flex:none}
+.rk-av.s32{width:32px;height:32px}.rk-av.s32 canvas{width:28px;height:26px;top:3px}
+/* P11c-3 紅點：底部「排行榜」分頁 .dotnew、「好友」切換鈕右上數字牌 */
+.rk-seg button{position:relative}
+.seg-n{position:absolute;top:-6px;right:6px;min-width:18px;height:18px;padding:0 4px;background:var(--bad);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--outline)}
+.tab .dotnew{position:absolute;top:6px;right:calc(50% - 22px);width:10px;height:10px;background:var(--bad);box-shadow:0 0 0 2px var(--outline)}
+/* P11c-4 「XX 已成為你的好友」通知條 */
+.fr-ok{position:absolute;left:12px;right:12px;top:calc(var(--hud-h) + var(--safe-t) + 12px);z-index:11;display:flex;align-items:center;gap:10px;padding:8px 10px;background:#1F4A38;color:var(--cream);
+  box-shadow:inset 0 0 0 2px #4CC488,inset 0 0 0 4px var(--outline),0 4px 0 rgba(0,0,0,.4);animation:frIn .24s steps(3);cursor:pointer}
+.fr-ok .pair{position:relative;width:58px;height:40px;flex:none}
+.fr-ok .pair .rk-av{position:absolute;top:0;left:0}
+.fr-ok .pair .rk-av:last-child{left:20px;box-shadow:0 0 0 2px var(--outline),0 0 0 4px #4CC488}
+.fr-ok .t{flex:1;min-width:0;font-size:14px;font-weight:900;line-height:1.35;color:var(--cream)}
+.fr-ok .t b{color:#A6EBC2}
+.fr-ok .t small{display:block;font-size:11px;color:#A6EBC2;font-weight:800;opacity:.85}
+.fr-ok .go2{min-height:40px;font-size:13px;padding:0 10px;flex:none}
+@keyframes frIn{from{transform:translateY(-12px);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.fr-ok{animation:none}}
+.toast.ok{color:var(--ok);box-shadow:inset 0 0 0 2px #2E9A62}
+.toast.mute{color:var(--cream-2);box-shadow:inset 0 0 0 2px var(--panel-3)}
+/* P11c-5 好友小卡「刪除好友」＋確認視窗 */
+.fc-foot{display:flex;align-items:center;margin-top:6px;border-top:2px dotted var(--panel-3);padding-top:2px}
+.fc-foot .since{font-size:11px;color:var(--muted);font-weight:800}
+.fc-del{margin-left:auto;min-height:44px;padding:0 4px 0 8px;background:none;border:none;cursor:pointer;color:#C98A78;font-size:13px;font-weight:800;display:flex;align-items:center;gap:5px}
+.fc-del canvas{width:14px;height:14px}
+.modal.del{box-shadow:inset 0 0 0 3px #C8402F,inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--panel-3);padding:0 18px 18px}
+.modal.del h3{font-size:19px;font-weight:900;margin-top:22px}
+.modal.del .who{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:12px;background:var(--outline);padding:8px}
+.modal.del .who .t{min-width:0;text-align:left}
+.modal.del .who .nm{font-size:16px;color:var(--cream);font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.modal.del .who .id{font-size:11px;color:var(--muted);font-weight:800}
+.modal.del p{font-size:13px;color:var(--cream-2);line-height:1.6;margin-top:10px;text-align:left}
+.modal.del p b{color:var(--cream)}
+.modal.del .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+.modal.del .row2 .btn{min-height:52px;font-size:16px}
+/* 參觀列右邊的好友狀態、排行榜「已申請」灰牌 */
+.vchip{font-size:12px;font-weight:900;padding:4px 8px;white-space:nowrap;border:none}
+.vchip.req{background:#3A3020;color:var(--cream-2);box-shadow:inset 0 0 0 2px #6E6259}
+.vchip.fr{background:#1F4A38;color:#A6EBC2;min-height:40px;cursor:pointer}
+.rk-tag.req{background:#3A3020;color:var(--cream-2);box-shadow:inset 0 0 0 1px #6E6259}
+
+/* P11c-6 稀有度邊框（4 級；普通＝不加任何東西，畫面跟原本一樣）。邊框一律 inset box-shadow（.px 切角會切掉外陰影） */
+.rar-rare     {--rc:#4A9BFF; --rl:#B8DAFF; --rd:#173A7A; --rt:#0B1A33}
+.rar-epic     {--rc:#B565F0; --rl:#E6C4FF; --rd:#4A1E70; --rt:#1E0A2E}
+.rar-legendary{--rc:#FFB627; --rl:#FFF0A8; --rd:#8A4E12; --rt:#160D08}
+.dealer-card.rar-rare,.dealer-card.rar-epic,
+.cand.rar-rare,.cand.rar-epic,
+.cell.rar-rare,.cell.rar-epic,.cell.got.rar-rare,.cell.got.rar-epic{
+  box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rd),inset 0 -4px 0 var(--rd)}
+.dealer-card.rar-legendary,.cand.rar-legendary,.cell.rar-legendary,.cell.got.rar-legendary{
+  box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rl),inset 0 0 0 4px var(--rd),inset 0 -5px 0 var(--rd);position:relative}
+.dealer-card.rar-rare,.dealer-card.rar-epic,.dealer-card.rar-legendary{position:relative}
+.rar-legendary::after{content:"";position:absolute;inset:4px;pointer-events:none;
+  background:
+    linear-gradient(var(--rl),var(--rl)) left top/4px 4px no-repeat,
+    linear-gradient(var(--rl),var(--rl)) right top/4px 4px no-repeat,
+    linear-gradient(var(--rl),var(--rl)) left bottom/4px 4px no-repeat,
+    linear-gradient(var(--rl),var(--rl)) right bottom/4px 4px no-repeat;
+  animation:rarGlint 2.4s steps(1) infinite}
+@keyframes rarGlint{0%,70%{opacity:0}71%,100%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rar-legendary::after{animation:none;opacity:1}}
+.ros.rar-rare .ic,.ros.rar-epic .ic{box-shadow:inset 0 0 0 2px var(--rc)}
+.ros.rar-legendary .ic{box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rl)}
+.ros.rar-legendary::after{display:none}
+.rar-tag,.rar-chip{font-size:10px;font-weight:900;line-height:1;padding:3px 5px 2px;background:var(--rc);color:var(--rt);white-space:nowrap;box-shadow:inset 0 -2px 0 var(--rd)}
+.rar-tag{position:absolute;right:5px;top:5px;z-index:1}
+.cell .rar-tag{top:auto;bottom:8px}
+.rar-chip{display:inline-block;margin-left:6px;vertical-align:2px}
+.rar-legendary .rar-tag,.rar-legendary .rar-chip{box-shadow:inset 0 -2px 0 var(--rd),inset 0 1px 0 var(--rl)}
+/* P11c 刪除好友的確認視窗從好友小卡（z-index 10）上打開 → 要蓋在小卡上面 */
+.modal.del{z-index:12}
+#modalScrim.del{z-index:11}
