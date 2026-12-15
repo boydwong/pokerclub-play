@@ -145,7 +145,7 @@ const Chars = (() => {
     const s = st(), ti = topTable(), t = s.tables[ti];
     if (!Sim.freeSeats(t).length) {
       // 那桌滿了：請一位散客讓座（不扣熱度，散客回到等位）
-      const g = t.guests.filter(x => x.kind !== 'whale' && x.typeId !== LEG().id).sort(() => Math.random() - 0.5)[0];
+      const g = t.guests.filter(x => x.kind !== 'whale' && x.typeId !== LEG().id && !x.friend).sort(() => Math.random() - 0.5)[0];
       if (!g) return false;
       t.guests.splice(t.guests.indexOf(g), 1);
       if (g.typeId) s.waitlist.push({ typeId: g.typeId, table: null, notBefore: s.clubAgeSec + 2, until: s.clubAgeSec + CONFIG.guest.patienceSec });
@@ -207,7 +207,7 @@ const Chars = (() => {
   // clearSeats：指定桌在座的非大戶客人全部起身離開（回到街上，不進等位）
   function clearSeats(ti) {
     const t = st().tables[ti]; if (!t) return 0;
-    const list = t.guests.filter(g => g.kind !== 'whale' && g.typeId !== LEG().id);
+    const list = t.guests.filter(g => g.kind !== 'whale' && g.typeId !== LEG().id && !g.friend);   // P11b 好友不會被請走
     list.forEach(g => Sim.leave(t, g, 'event'));
     return list.length;
   }

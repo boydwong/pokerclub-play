@@ -57,7 +57,8 @@ const Names = (() => {
   }
   const checkClub = raw => check(raw, R().clubMaxUnits, true);
   const newTag = () => String(Math.floor(Math.random() * 10000)).padStart(4, '0');
-  const ownerName = s => R().ownerDefaultPrefix + s.ownerTag;
+  // 老闆暱稱：P11a 起可以改（存在 S.avatar.nick；null＝預設「老闆 3721」）。店名沒改過時，預設店名跟著暱稱走
+  const ownerName = s => (s.avatar && typeof s.avatar.nick === 'string' && s.avatar.nick) || (R().ownerDefaultPrefix + s.ownerTag);
   const defaultClub = s => R().clubDefault.replace('{owner}', ownerName(s));
   const clubName = s => s.clubName || defaultClub(s);
   // 讀檔清洗（state.js 呼叫）：店名被改壞、太長、有不允許的字 → 回到預設
@@ -94,9 +95,10 @@ const Social = (() => {
   // 改名：回傳 { ok, err: 'empty'|'char'|'long'|'bad'|'cool', name }
   function rename(raw) {
     const s = st();
+    if (Names.clean(raw) === Names.defaultClub(s)) { restore(); return { ok: true, name: Names.defaultClub(s) }; }   // 改回預設名字＝還原，不算一次改名（預設名超過店名上限也一樣，先比對再檢查長度）
     const r = Names.checkClub(raw);
     if (r.err) return { ok: false, err: r.err, name: r.name };
-    if (r.name === Names.defaultClub(s)) { restore(); return { ok: true, name: r.name }; }   // 改回預設名字＝還原，不算一次改名
+    if (r.name === Names.defaultClub(s)) { restore(); return { ok: true, name: r.name }; }
     if (r.name === s.clubName) return { ok: true, name: r.name, same: true };
     if (cooldownLeftMs() > 0) return { ok: false, err: 'cool', name: r.name };
     s.clubName = r.name;
@@ -110,6 +112,8 @@ const Social = (() => {
     afterNameChange();
   }
   let nameAt = 0;
+  // P11a：化身、暱稱改了 → 幾秒後上傳公開資料（和改店名一樣）
+  function publishSoon() { pubPriority = true; nameAt = Date.now(); bump(); }
   function afterNameChange() {
     Game.save();
     pubPriority = true; nameAt = Date.now();
@@ -163,7 +167,7 @@ const Social = (() => {
       ownerName: Names.ownerName(s),
       life: Math.floor(s.lifetimeEarned),
       look: lookStr(s),
-      av: null,                                       // 玩家化身（P11）：還沒做，先放 null
+      av: typeof Avatar !== 'undefined' ? Avatar.publicAv() : null,   // P11a 玩家化身（沒捏過＝null，別人那邊用遊戲 ID 算預設化身）
       codexMask: codexMask(s),
       tierLv: Math.max(1, Math.min(10, s.fameTierLv | 0 || 1)),
       tables: Math.max(1, Math.min(8, s.tables.length)),
@@ -297,9 +301,15 @@ const Social = (() => {
 
   // ---- 好友 ----
   const fr = { list: null, at: 0, err: '', loading: false, fresh: new Set() };   // fresh：剛加的（畫面掛「新」）
-  async function loadFriends(force) {
-    if (!bound()) { fr.list = []; return; }
-    if (fr.loading) return;
+  // P11b：讀取中又有人要求「強制重讀」（例如剛加了好友）→ 這次讀完再讀一次，回傳的 Promise 等到最後一次讀完
+  let frP = null, frAgain = false;
+  function loadFriends(force) {
+    if (!bound()) { fr.list = []; return Promise.resolve(); }
+    if (fr.loading) { if (force) frAgain = true; return frP; }
+    frP = loadFriends0(force).then(() => { if (frAgain) { frAgain = false; return loadFriends(true); } });
+    return frP;
+  }
+  async function loadFriends0(force) {
     if (!force && fr.list && fr.at && Date.now() - fr.at < C().friendCacheMin * 60000) return;
     fr.loading = true; bump();
     try {
@@ -372,7 +382,7 @@ const Social = (() => {
 
   const api = {
     dayKey, nextResetMs,
-    start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore,
+    start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore, publishSoon,
     bound, myId, ensureId, publicDoc, maybePublish, cleanPub, selfRow,
     loadRank, loadFriends, addFriendById, removeFriend, isFriend, fetchVisit, parseEx, parseDn,
     // 8 位數字、第一位不是 0（測試可以換掉，模擬撞號）

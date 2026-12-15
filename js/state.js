@@ -133,6 +133,11 @@ const Game = (() => {
       policy: typeof Policy !== 'undefined' ? Policy.fresh() : null,
       // ---- P10b 好友互助（js/help.js）----
       social: typeof Help !== 'undefined' ? Help.fresh() : null,
+      // ---- P11a 玩家化身、老闆暱稱（js/avatar.js）----
+      avatar: typeof Avatar !== 'undefined' ? Avatar.fresh() : null,
+      // ---- P11b 好友來店（js/friendvisit.js）：來店次數、今天來過誰；好友公開資料快取（null＝從沒讀成功過）----
+      friendVisit: typeof FriendVisit !== 'undefined' ? FriendVisit.fresh() : null,
+      friendCache: null,
     };
   }
 
@@ -339,7 +344,7 @@ const Game = (() => {
     const copy = JSON.parse(JSON.stringify(S, (k, v) => (k.startsWith('_') ? undefined : v)));
     // 正在走路或離開中的客人，存檔時當作已經坐好（下次打開直接在位子上）
     copy.tables.forEach(t => {
-      t.guests = t.guests.filter(g => g.phase !== 'giveup').map(g => {
+      t.guests = t.guests.filter(g => g.phase !== 'giveup' && !g.friend).map(g => {   // P11b 好友來店的化身不存檔
         const o = Object.assign({}, g);
         o.phase = 'seated'; delete o.d;
         return o;
@@ -382,6 +387,7 @@ const Game = (() => {
   }
   function sanitizeGuest0(g, used) {
     if (!g || typeof g !== 'object') return null;
+    if (g.friend) return null;                      // P11b 好友化身不存檔（存檔裡有 → 丟掉，空出座位；不影響金額）
     const seat = int(g.seat, -1, -1, CONFIG.table.seats - 1);
     if (seat < 0 || used.has(seat)) return null;  // 座位不合法或重複就丟掉
     used.add(seat);
@@ -471,11 +477,13 @@ const Game = (() => {
     sanitizeP4(d, s);
     if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
+    if (typeof Avatar !== 'undefined') Avatar.sanitize(d, s);   // P11a 化身、暱稱：舊存檔沒有 → 預設值；av 壞掉 → null（用預設化身）
     if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
     if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值
     if (typeof Wishes !== 'undefined') Wishes.sanitize(d, s);   // P10a 小心願：舊存檔沒有 → 預設值
     if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
+    if (typeof FriendVisit !== 'undefined') FriendVisit.sanitize(d, s);   // P11b 好友來店：舊存檔沒有 → 預設值；壞快取 → null（好友不會來，等重讀）
     if (typeof Help !== 'undefined') Help.sanitize(d, s);       // P10b 好友互助：舊存檔沒有 → 預設值、壞資料清掉（要在荷官之後：借出的荷官要真的存在）
     s.treatAt = d.treatAt == null ? null : num(d.treatAt, null, 0);
     const lg = d.legend && typeof d.legend === 'object' ? d.legend : {};

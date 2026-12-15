@@ -115,7 +115,17 @@ function setC(R,r,c,ch){if(r<0||r>=R.length||c<0||c>11)return;setCh(R,r,c,ch)}
 function v2Top(R,g,F){const T=g.top||'tee';const S=(r,c,ch)=>setC(R,r,c,ch);
   if(T==='shirt'&&F){S(9,4,'w');S(9,7,'w');S(10,6,'d');S(12,6,'d')}
   if(T==='polo'&&F){S(9,3,'d');S(9,4,'d');S(9,7,'d');S(9,8,'d');S(10,5,'d');S(10,6,'w')}
-  if(T==='dealer'&&F){R[9]='..cwwrrwwc..';R[10]='.ccwwwwwwcc.';R[11]='.scwwwwwwcs.';R[12]='..cccccccc..'}}
+  if(T==='dealer'&&F){R[9]='..cwwrrwwc..';R[10]='.ccwwwwwwcc.';R[11]='.scwwwwwwcs.';R[12]='..cccccccc..'}
+  /* P11a 化身上衣（design/mockup-avatar.html applyTop；美術規範 14-4） */
+  if(T==='hoodie'){for(let r=3;r<=8;r++){S(r,0,'c');S(r,11,'c')}S(2,0,'c');S(2,11,'c');if(F){S(10,4,'w');S(10,7,'w');S(11,4,'w');S(11,7,'w')}else{R[9]='..dddddddd..'}}
+  if(T==='sweater'){if(F){for(let c=4;c<=7;c++)S(9,c,'d');S(10,3,'d');S(10,8,'d');S(11,5,'d');S(11,6,'d')}R[12]='..dddddddd..'}
+  if(T==='jacket'){if(F){for(let r=9;r<=12;r++){S(r,5,'w');S(r,6,'w')}for(let r=10;r<=12;r++){S(r,4,'d');S(r,7,'d')}S(9,3,'d');S(9,8,'d')}else{R[12]='..dddddddd..'}}
+  if(T==='vest'&&F){R[9]='..wcwwwwcw..';R[10]='.wccwwwwccw.';R[11]='.sccwccwccs.';R[12]='..cccccccc..';S(10,5,'w');S(10,6,'w')}
+  if(T==='vest'&&!F){R[10]='.wccccccccw.'}
+  if(T==='suit'||T==='goldsuit'){if(F){R[9]='..ccwnnwcc..';R[10]='.cccwnnwccc.';R[11]='.scccnncccs.';R[12]='..cccccccc..'}
+    if(T==='goldsuit'){S(10,1,'y');S(9,2,'y');if(F){S(11,3,'y');S(10,9,'y')}}}
+  if(T==='qipao'){if(F){S(9,4,'d');S(9,5,'d');S(9,6,'d');S(9,7,'d');S(10,6,'d');S(10,7,'q');S(11,7,'d');S(11,8,'q');S(12,8,'d')}else{for(let c=4;c<=7;c++)S(9,c,'d')}}
+  if(T==='gown'){if(F){R[9]='..vcwrrwcv..';R[10]='.vvcwwwwcvv.';R[11]='.svvwwwwvvs.';R[12]='..vvvvvvvv..'}else{R[9]='..vvvvvvvv..';R[10]='.vvvvvvvvvv.';R[11]='.svvvvvvvvs.';R[12]='..vvvvvvvv..'}}}
 function v2BodyB(R){const keep=(r,a,b)=>{let s='';for(let c=0;c<12;c++)s+=(c>=a&&c<=b)?R[r][c]:'.';R[r]=s};const r11=R[11];
   keep(9,3,8);keep(10,2,9);keep(11,2,9);setC(R,11,2,r11[1]!=='.'?r11[1]:r11[2]);setC(R,11,9,r11[10]!=='.'?r11[10]:r11[9]);keep(12,3,8);keep(13,3,8);
   const pc=R[14][2]==='.'?'p':R[14][2];const kc=R[15][2]==='.'?'k':R[15][2];R[14]='...'+pc+pc+'..'+pc+pc+'...';R[15]='...'+kc+kc+'..'+kc+kc+'...'}
@@ -124,7 +134,11 @@ const FACES={
   cool:{eye:[[6,3],[6,4],[6,7],[6,8]],mouth:[[7,5],[7,6]],blush:0},
   laugh:{eye:[[5,4],[6,4],[5,7],[6,7]],mouth:[[7,4],[7,5],[7,6],[7,7],[8,5],[8,6]],blush:1},
   smug:{eye:[[5,4],[6,4],[6,7]],brow:[[4,7],[4,8]],mouth:[[7,6],[7,7]],blush:0},
-  poker:{eye:[[5,4],[6,4],[5,7],[6,7]],mouth:[[7,4],[7,5],[7,6],[7,7]],blush:0}};
+  poker:{eye:[[5,4],[6,4],[5,7],[6,7]],mouth:[[7,4],[7,5],[7,6],[7,7]],blush:0},
+  /* P11a 化身的臉 */
+  squint:{eye:[[5,4],[6,3],[6,5],[5,7],[6,6],[6,8]],mouth:[[7,4],[7,7],[8,5],[8,6]],blush:1},
+  wink:{eye:[[6,3],[6,4],[5,7],[6,7]],mouth:[[7,5],[7,6],[7,7]],blush:1},
+  serious:{eye:[[6,4],[6,7]],brow:[[5,3],[5,4],[5,7],[5,8]],mouth:[[7,4],[7,5],[7,6],[7,7]],blush:0}};
 function v2Face(R,face){const f=FACES[face];if(!f)return;const sk=ch=>ch==='s'||ch==='e'||ch==='b';
   for(let r=5;r<=7;r++)for(let c=2;c<=9;c++)if(sk(R[r][c]))setC(R,r,c,'s');
   const put=(l,ch)=>(l||[]).forEach(([r,c])=>{if(sk(R[r][c]))setC(R,r,c,ch)});put(f.eye,'e');put(f.brow,'m');put(f.mouth,'l');if(f.blush)put([[7,3],[7,8]],'b')}
@@ -143,7 +157,11 @@ function v2Hair(R,g,F){const H=g.hair||'short';const S=(r,c,ch)=>setC(R,r,c,ch);
   if(H==='updo'){R[0]='..hhhhhhhh..';S(1,0,'h');S(1,11,'h')}
   if(H==='buns2'){R[0]='hh..hhhh..hh';R[1]='hhhhhhhhhhhh';S(1,8,'q')}
   if(H==='longcurly'){[4,5,6,7,8,9,10].forEach(r=>{S(r,0,'h');S(r,1,'h');S(r,10,'h');S(r,11,'h')});R[0]='..hh.hh.hh..'}
-  if(H==='highpony'){S(0,9,'y');S(0,10,'h');S(1,10,'h');S(1,11,'h');[2,3,4,5,6].forEach(r=>S(r,11,'h'))}}
+  if(H==='highpony'){S(0,9,'y');S(0,10,'h');S(1,10,'h');S(1,11,'h');[2,3,4,5,6].forEach(r=>S(r,11,'h'))}
+  /* P11a 化身髮型 */
+  if(H==='twintails'){for(let r=3;r<=9;r++){S(r,0,'h');S(r,11,'h')}S(10,0,'h');S(10,11,'h');S(3,0,'y');S(3,11,'y')}
+  if(H==='wavy'){for(let r=4;r<=11;r++){S(r,1,'h');S(r,10,'h');if(r%2===0){S(r,0,'h');S(r,11,'h')}}if(!F){R[7]='.hhhhhhhhhh.';R[8]='.hhhhhhhhhh.';R[9]='hhhhhhhhhhhh';R[10]='.hhhhhhhhhh.'}}
+  if(H==='braid'){if(F){S(8,10,'h');S(9,10,'h');S(10,11,'h');S(11,11,'h');S(12,11,'y')}else{R[8]='....hhhh....';[9,10,11].forEach(r=>{S(r,5,'h');S(r,6,'h')});S(12,5,'y');S(12,6,'y')}}}
 function v2Acc(R,g,F){const S=(r,c,ch)=>setC(R,r,c,ch);const A=k=>has(g,k);
   if(A('glasses')&&F){for(let c=3;c<=8;c++)S(5,c,'g');S(6,3,'g');S(6,4,'e');S(6,5,'g');S(6,6,'g');S(6,7,'e');S(6,8,'g')}
   if(A('earrings')&&F){S(7,1,'q');S(7,10,'q')}
@@ -181,7 +199,15 @@ function v2Acc(R,g,F){const S=(r,c,ch)=>setC(R,r,c,ch);const A=k=>has(g,k);
   if(A('gloves')){S(11,1,'a');S(11,10,'a');S(10,1,'a');S(10,10,'a')}
   if(A('spadepin')&&F){S(10,4,'e');S(10,3,'x');S(11,3,'x');S(11,4,'x')}
   if(A('strawhat')){R[0]='...aaaaaa...';R[1]='..ayyyyyya..';R[2]='aaaaaaaaaaaa'}
-  if(A('camera')&&F){S(9,4,'f');S(9,7,'f');S(10,5,'f');S(10,6,'f');S(11,5,'f');S(11,6,'x')}}
+  if(A('camera')&&F){S(9,4,'f');S(9,7,'f');S(10,5,'f');S(10,6,'f');S(11,5,'f');S(11,6,'x')}
+  /* P11a 化身配件（帽子、皇冠整列取代第 0～2 列，第 3 列以下的頭髮照樣露出；美術規範 14-4） */
+  if(A('sunglasses')&&F){for(let c=3;c<=8;c++)S(5,c,'g');S(6,3,'g');S(6,4,'g');S(6,5,'s');S(6,6,'s');S(6,7,'g');S(6,8,'g');S(5,4,'x')}
+  if(A('bowtie')&&F){S(9,4,'r');S(9,5,'r');S(9,6,'r');S(9,7,'r')}
+  if(A('goldchain')&&F){S(9,4,'q');S(9,7,'q');S(10,5,'q');S(10,6,'q')}
+  if(A('cap')){R[0]='...aaaaaa...';R[1]='..aaaaaaaa..';R[2]='.aaaaaaaaaa.';if(F)R[3]='aaaaaaaaaaa.'}
+  if(A('fedora')){R[0]='...aaaaaa...';R[1]='..ayyyyyya..';R[2]='aaaaaaaaaaaa'}
+  if(A('crown')){R[0]='...q.qq.q...';for(let c=3;c<=8;c++)S(1,c,'q');S(1,5,'r');S(1,6,'r')}
+  if(A('headphones')){for(let c=3;c<=8;c++)S(0,c,'f');S(1,2,'f');S(1,9,'f');S(2,1,'f');S(2,10,'f');S(3,0,'f');S(3,11,'f');[4,5,6].forEach(r=>{S(r,0,'f');S(r,11,'f')});S(5,1,'f');S(5,10,'f')}}
 // 順序＝上衣 → 身形 B → 臉 → 女生小嘴 → 粗眉 → 頭髮 → 配件 → 笑臉（design/mockup-avatar.html）
 function styleRowsV2(base,g,isBack){const R=clone(base);const F=!isBack;
   v2Top(R,g,F);if(g.body==='B')v2BodyB(R);if(F&&g.face)v2Face(R,g.face);
@@ -412,9 +438,9 @@ function drawBar(ctx,t,x,y){ // 吧台（x,y = 檯面左上）＋吧台人員
   box(ctx,x+24,y-4,2,4,'#4CAF50');
   [x+3,x+19].forEach(sx=>{box(ctx,sx,y+16,6,3,'#B5452E','#D9603E');ctx.fillStyle=OUT;ctx.fillRect(sx+2,y+20,2,3)}); // 高腳椅
 }
-function drawDesk(ctx,t,x,y){ // 接待櫃檯（候位登記）
+function drawDesk(ctx,t,x,y,who){ // 接待櫃檯（候位登記）；who(ctx,x,y)：P11a 參觀好友的店時，櫃台後面換成好友的化身
   const st={h:'#6B3A1E',s:'#FFD3A8',c:'#2FB5A8',p:'#2E3448',a:'#000',hair:'long',acc:'none',habit:'chin',phase:9};
-  drawGuest(ctx,st,x+10,y-12,'front',t,13);
+  if(who)who(ctx,x+10,y-12);else drawGuest(ctx,st,x+10,y-12,'front',t,13);
   box(ctx,x,y,195-x,4,'#B07040','#D08A48');box(ctx,x,y+4,195-x,10,PAL.chairWood);ctx.fillStyle=PAL.brass;ctx.fillRect(x,y+9,195-x,1);
   box(ctx,x+22,y-3,7,3,'#FFF1D6');ctx.fillStyle='#E04A3A';ctx.fillRect(x+22,y-3,1,3);
   box(ctx,x+3,y-5,3,5,'#FFC23D');

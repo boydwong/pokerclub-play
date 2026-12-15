@@ -77,7 +77,8 @@ const SocialUI = (() => {
     const restoreBtn = m.querySelector('[data-rn=restore]');
     restoreBtn.textContent = '還原預設名稱「' + Names.defaultClub(s) + '」';
     restoreBtn.disabled = Social.isDefault();
-    inp.value = Social.clubName();
+    inp.value = Social.isDefault() && Names.units(Social.clubName()) > max ? '' : Social.clubName();   // 預設名超過上限就不填入被截掉的名字（用 placeholder 顯示；留空時確定鈕是灰的）
+    inp.placeholder = Social.clubName();
     let badShown = false, composing = false;
     function refresh() {
       if (!composing) {                                     // 超過長度：不讓再打字（切掉多的）
@@ -212,7 +213,7 @@ const SocialUI = (() => {
     if (Social.bound()) Social.loadFriends(false);
   }
   function render(sh, force) {
-    const b = Social.bound(), key = [tab, Social.ver, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : ''].join('|');
+    const b = Social.bound(), key = [tab, Social.ver, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : ''].join('|');
     if (!force && key === builtKey) return;
     builtKey = key;
     const keepVal = sh.querySelector('.fr-in') ? sh.querySelector('.fr-in').value : '';
@@ -270,8 +271,11 @@ const SocialUI = (() => {
     const noEl = el('span', 'rk-no num');
     if (no >= 1 && no <= 3) { noEl.appendChild(cvs('icon', 'medal' + no, 12, 12, 'width:36px;height:36px')); noEl.appendChild(el('i', null, String(no))); }
     else noEl.textContent = no == null ? '—' : typeof no === 'string' ? no : no.toLocaleString('en-US');
-    const badge = cvs('badge', String(r.tierLv - 1), 12, 12, 'width:28px;height:28px');
-    badge.className = 'pxicon rk-badge';
+    // P11a：段位徽章換成小頭像（40px 圓框）；暱稱放在第二行（企劃 46-4：小頭像＋暱稱＋店名＋累計收入）
+    const av = typeof AvatarUI !== 'undefined' && Avatar.on();
+    let badge;
+    if (av) { badge = el('span', 'rk-av'); badge.appendChild(AvatarUI.pubHead(r)); }
+    else { badge = cvs('badge', String(r.tierLv - 1), 12, 12, 'width:28px;height:28px'); badge.className = 'pxicon rk-badge'; }
     const mid = el('div', 'rk-mid');
     const nm = el('div', 'rk-nm');
     nm.appendChild(el('span', 'rk-nmt', r.name));
@@ -279,7 +283,7 @@ const SocialUI = (() => {
     else if (opt.friend) nm.appendChild(el('span', 'rk-tag fr', opt.friend === 'mutual' ? '好友' : '已加'));
     if (opt.fresh) nm.appendChild(el('span', 'rk-tag new', '新'));
     mid.appendChild(nm);
-    mid.appendChild(el('div', 'rk-tier', 'Lv.' + r.tierLv + ' ' + tierName(r.tierLv) + (opt.sub ? '・' + opt.sub : '')));
+    mid.appendChild(el('div', 'rk-tier', (av ? r.ownerName + '・' : '') + 'Lv.' + r.tierLv + ' ' + tierName(r.tierLv) + (opt.sub ? '・' + opt.sub : '')));
     b.append(noEl, badge, mid, el('span', 'rk-life num', Fmt.num(r.life)), el('span', 'go', '›'));
     return b;
   }
@@ -328,7 +332,12 @@ const SocialUI = (() => {
       const tip = !mutual ? HelpUI.NO_HELP_HINT : helpOn ? '點互加的好友：介紹客人、借荷官、按讚' : '名氣段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放好友互助';
       body.appendChild(el('div', 'fr-help-tip', tip));
     }
-    if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 加好友，互相加了就是好友'));
+    // P11b：今天來過你店裡的好友；還沒有互加好友時提示「互加後他會來你店裡捧場」（企劃 48-4）
+    const fvOn = typeof FriendVisit !== 'undefined' && FriendVisit.on();
+    const vl = fvOn ? FriendVisitUI.visitedLine() : null;
+    if (vl) body.insertBefore(vl, body.children[1] || null);   // 加好友卡下面
+    if (fvOn && !F.list.some(f => f.mutual)) body.appendChild(el('div', 'rk-empty fv-empty', CONFIG_SOCIAL.hints.noFriend));
+    else if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 加好友，互相加了就是好友'));
     rows.forEach((x, i) => body.appendChild(rowEl(x.r, i + 1, x.opt)));
   }
   function lockCard() {
@@ -341,6 +350,7 @@ const SocialUI = (() => {
     c.appendChild(steps);
     c.appendChild(el('button', 'btn btn-felt px', '綁定 Google', { 'data-act': 'bind' }));
     if (typeof HelpUI !== 'undefined') c.appendChild(el('div', 'fr-help-tip', HelpUI.NO_HELP_HINT));   // P10b
+    if (typeof FriendVisit !== 'undefined' && FriendVisit.on()) c.appendChild(el('div', 'fr-help-tip fv-tip', CONFIG_SOCIAL.hints.noBind));   // P11b 企劃 48-4
     return c;
   }
   function addCard() {
@@ -696,7 +706,9 @@ const SocialUI = (() => {
       CasinoPx.drawBac(c, Object.assign(visitCasView('bac', L, !!(p.casino & 2), ex.bac, dn && dn.bac, base), { x: V_BAC_X, y: top }), kf, tt);
       CasinoPx.drawBJ(c, Object.assign(visitCasView('bj', L, !!(p.casino & 1), ex.bj, dn && dn.bj, base), { cx: V_BJ_CX, top }), kf, tt);
     }
-    Px.drawDesk(c, tt, 164, Hs - 36);
+    // P11a：好友的化身站在店門口櫃台後面（只是擺著，每 8 秒揮一次手）
+    const avOn = typeof AvatarUI !== 'undefined' && Avatar.on();
+    Px.drawDesk(c, tt, 164, Hs - 36, avOn ? AvatarUI.counterDrawer(p, tt, CONFIG.social.visitFrameMs) : null);
     Px.drawDoorMat(c, 72, Hs);
     const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam);
     ctx.imageSmoothingEnabled = false;
@@ -734,6 +746,8 @@ const SocialUI = (() => {
       const tier = CONFIG.tiers[t.tier - 1] || CONFIG.tiers[0];
       tag('t' + i, TCX, visitCy(L, i) - 47, 'tag', [['dot', ''], [null, (i + 1) + ' 號桌・' + tier.name], ['seat num', t.n + '/9']].concat(dealerPart(dn ? dn.poker[i] || '' : null)));
     });
+    // P11a 櫃台上好友化身頭上的藍色名牌（暱稱；textContent）
+    if (avOn) tag('owner', 164 + 10 + 6, Hs - 36 - 12 - 3, 'plate friend', [[null, p.ownerName]]);
     if (L.an) tag('annex', 60, 84, 'tag annex', [['dot', ''], [null, '餐飲區'], ['seat num', '吧台 Lv.' + ex.bar + (ex.kitchen ? '・廚房 Lv.' + ex.kitchen : '')]]);
     if (L.band) {
       [['bj', 140, 1, ex.bj, 7], ['bac', 45, 2, ex.bac, 9]].forEach(([k, x, bit, gn, seats]) => {

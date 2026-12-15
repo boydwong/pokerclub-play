@@ -164,7 +164,8 @@ const Scene = (() => {
   function look(g) {
     let L = lookCache.get(g.id);
     if (!L) {
-      if (g.typeId && Px.GUEST_LOOKS[g.typeId]) L = Px.typedLook(g.typeId, g.seed % 100000);   // P4：圖鑑 12 種客人固定造型
+      if (g.friend && typeof Avatar !== 'undefined' && Avatar.on()) L = Avatar.gOfPub({ av: g.av, id: g.id8, uid: g.uid }, { phase: g.seed % 16 });   // P11b 好友來店：他的化身（沒 av → 遊戲 ID 算預設）
+      else if (g.typeId && Px.GUEST_LOOKS[g.typeId]) L = Px.typedLook(g.typeId, g.seed % 100000);   // P4：圖鑑 12 種客人固定造型
       else {
         L = Px.makeGuest(g.seed % 100000);
         if (g.kind === 'whale') { L.c = '#FFC23D'; L.p = '#1E1A22'; L.a = '#D98A1E'; } // 大戶：金色小人
@@ -862,6 +863,19 @@ const Scene = (() => {
   // ---- P10a：外掛圖層（畫在場景最上層、地圖標籤、優先處理點擊）----
   const overlays = [];
   function addOverlay(o) { overlays.push(o); }
+  // P11a 巡桌的老闆要讓路：現在正在走動的人（裝飾用的服務生／閒晃客人、走進來的客人、走出去的客人）的位置（人物左上角）
+  function movers() {
+    const out = [];
+    if (!st()) return out;
+    if (!reducedMotion && ambient) ambient.forEach(wk => { const p = wk.path[(tick + wk.off) % wk.path.length]; if (p) out.push({ x: p.x, y: p.y }); });
+    st().tables.forEach(t => t.guests.forEach(g => {
+      if (g.phase !== 'walkIn' || !g._path) return;
+      const p = g._path[Math.min(g._path.length - 1, Math.floor(g.d || 0))];
+      if (p) out.push({ x: p.x, y: p.y });
+    }));
+    Sim.leavers.forEach(L => { const p = L.path[Math.min(L.path.length - 1, Math.floor(L.d))]; if (p) out.push({ x: p.x, y: p.y }); });
+    return out;
+  }
   let onGuestTap = null, onCasinoTap = null, onCasinoOpen = null, onBoardTap = null, onAnnexTap = null;
   function bindInput() {
     let down = null;
@@ -920,7 +934,8 @@ const Scene = (() => {
   return {
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
-    pathSeatToSeat, addOverlay, hitTable, TABLE_CX,   // P10a
+    pathSeatToSeat, addOverlay, hitTable, hitGuest, TABLE_CX,   // P10a
+    movers, AISLE_X, get tick() { return tick; },      // P11a 老闆巡桌
     casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
     ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },

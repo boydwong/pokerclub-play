@@ -1177,3 +1177,35 @@ CONFIG_SOCIAL.helpProto = {
   introSaySec: 6,           // 介紹來的客人坐下後，藍色泡泡顯示幾秒
   doneKeep: 80,             // 記住最近處理過的收件匣文件（刪除失敗時不會重複領）
 };
+
+// ---- P11a 玩家化身：實作用的補充數字（Stark 自訂，可以調；見 docs/DECISIONS.md「P11a」）----
+CONFIG_SOCIAL.avatarProto = {
+  checkSec: 1,              // 多久檢查一次解鎖條件
+  hintFlashTimes: 3,        // 第 3 張桌：頭像閃幾次
+  previewScale: 10,         // 編輯器大預覽放大倍數（人物 12×16 → 120×160px）
+  // 巡桌（美術規範 14-7）：場景每格 125ms
+  walkEveryTicks: 1,        // 每幾格走一步
+  stepPx: 1,                // 一步走幾個邏輯像素（每 125ms 1px，比客人慢一點，像在巡視；美術規範 14-7）
+  laneReach: 1,             // 下一個要看的桌子：離現在的橫走道最多幾條（不會一下從最上面走到最下面）
+  stopTicks: 24,            // 每到一桌停多久（24 格＝3 秒）
+  restTicks: [8, 24],       // 看完一桌後原地站一下再走（格數，隨機）
+  rightStopShare: 0.7,      // 停在桌子右邊（靠走道）的機率；其他停在左邊
+  yieldDist: [11, 14],      // 有客人／服務生在前方這個距離內（x、y）就先停下等
+  yieldMaxTicks: 32,        // 最多等 4 秒，還擋住就照走（避免卡死；只是畫面，不影響數字）
+  tapPad: 10,               // 點老闆的範圍：人物四周再多 10 個邏輯像素（手機上約 64×72px ≥ 44px）
+  tipMaxStops: 3,           // 「點老闆 → 換造型」小提示：新手最多顯示幾次停下
+  waveEverySec: 8,          // 參觀好友：櫃台上的好友化身每 8 秒揮一次手
+};
+
+// ---- P11b 好友來店：畫面用的補充數字（Stark 自訂，可以調；見 docs/DECISIONS.md「P11b」）----
+CONFIG_SOCIAL.visitProto = {
+  walkGapSec: 1.2,          // 同一群好友：一位一位進門，間隔幾秒（不然幾個人疊在一起走看起來像一個人）
+  bannerSec: 4,             // 進門橫幅「{name} 來捧場了！」顯示幾秒
+  leaveSaySec: 3,           // 離開時頭上泡泡「下次換你來我店裡！」顯示幾秒（現實秒）
+  maxCacheList: 50,         // 快取最多幾位互加好友（和好友上限一樣）
+  demoFriends: [            // 除錯「好友來店（立刻）」：還沒有互加好友時用的示範好友（不存檔、點了打不開小卡）
+    { uid: 'demo_a', id8: '27182818', ownerName: '阿嘉', clubName: '阿嘉的深夜牌局', av: null, tierLv: 3 },
+    { uid: 'demo_b', id8: '31415926', ownerName: '小明', clubName: '小明的俱樂部', av: 'v1-1-2-3-4-1-2-3-1', tierLv: 2 },
+    { uid: 'demo_c', id8: '16180339', ownerName: '', clubName: '巷口小桌', av: null, tierLv: 1 },
+  ],
+};

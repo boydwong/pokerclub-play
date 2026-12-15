@@ -379,6 +379,7 @@ const P10UI = (() => {
   let introPending = false;
   function canPop() {
     if (pol || card) return false;
+    if (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) return false;   // P11a 化身編輯器開著
     if (!$('#modal').classList.contains('hidden')) return false;
     if (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) return false;
     if (UI.sheetOpen || UI.hintId) return false;
@@ -407,7 +408,7 @@ const P10UI = (() => {
     if (typeof Wishes === 'undefined' || !st()) return;
     const quiet = !$('#modal').classList.contains('hidden') || !!pol || UI.sheetOpen ||
       (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) || (typeof SocialUI !== 'undefined' && !!SocialUI.visiting) ||
-      (typeof P8UI !== 'undefined' && P8UI.busy);
+      (typeof P8UI !== 'undefined' && P8UI.busy) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen);
     Wishes.frame(Math.min(dtMs, 250) / 1000, { quiet });
     if (card) { slow += dtMs; if (slow >= 250) { slow = 0; refreshCard(); } }
     if (typeof Policy !== 'undefined') { policyFrame(dtMs); updateChip(); }

@@ -71,8 +71,8 @@ const HelpUI = (() => {
     c.appendChild(el('button', 'xx', '×', { 'data-h': 'close', 'aria-label': '關閉' }));
     const top = el('div', 'top');
     const big = el('div', 'big');
-    const cv = el('canvas', 'pxicon', null, { width: 16, height: 16 }); cv.dataset.draw = 'friend'; cv.style.cssText = 'width:56px;height:56px';
-    big.appendChild(cv);
+    if (typeof AvatarUI !== 'undefined' && Avatar.on()) big.appendChild(AvatarUI.pubHead(f, 'fc-av'));   // P11a 好友的化身頭像（沒 av → 用遊戲 ID 算預設化身）
+    else { const cv = el('canvas', 'pxicon', null, { width: 16, height: 16 }); cv.dataset.draw = 'friend'; cv.style.cssText = 'width:56px;height:56px'; big.appendChild(cv); }
     const info = el('div', 'inf');
     const nm = el('div', 'nm');
     nm.appendChild(el('span', 'nmt', f.ownerName));

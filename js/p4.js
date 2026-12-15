@@ -287,7 +287,7 @@ const P4 = (() => {
       }
       case 'noRake': if (t) t.noRake = (t.noRake || 0) + f.hands; break;
       case 'leave':
-        if (t) Sim.seatedOf(t).filter(g => g.kind !== 'whale' && g.typeId !== LEGEND()).sort(() => Math.random() - 0.5).slice(0, half ? halfN(f.n) : f.n).forEach(g => Sim.leave(t, g, 'event'));
+        if (t) Sim.seatedOf(t).filter(g => g.kind !== 'whale' && g.typeId !== LEGEND() && !g.friend).sort(() => Math.random() - 0.5).slice(0, half ? halfN(f.n) : f.n).forEach(g => Sim.leave(t, g, 'event'));
         if (f.alsoHeat) addHeat(f.alsoHeat, 'event');
         break;
       case 'spawn':

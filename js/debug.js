@@ -13,6 +13,8 @@ const Debug = (() => {
     if (typeof Jackpot !== 'undefined') Object.assign(window.PC, { CONFIG_P5, Jackpot, Food, HandEval, P5Px, P8UI: typeof P8UI !== 'undefined' ? P8UI : null });   // P8
     if (typeof Wishes !== 'undefined') Object.assign(window.PC, { Wishes, Policy, P10UI: typeof P10UI !== 'undefined' ? P10UI : null, CONFIG_SOCIAL });   // P10a
     if (typeof Help !== 'undefined') Object.assign(window.PC, { Help, HelpUI: typeof HelpUI !== 'undefined' ? HelpUI : null });   // P10b
+    if (typeof Avatar !== 'undefined') Object.assign(window.PC, { Avatar, AvatarUI: typeof AvatarUI !== 'undefined' ? AvatarUI : null });   // P11a
+    if (typeof FriendVisit !== 'undefined') Object.assign(window.PC, { FriendVisit, FriendVisitUI: typeof FriendVisitUI !== 'undefined' ? FriendVisitUI : null });   // P11b
     if (typeof Dealers !== 'undefined') Object.assign(window.PC, { Dealers, Chars: typeof Chars !== 'undefined' ? Chars : null, P9UI: typeof P9UI !== 'undefined' ? P9UI : null, Px, Bus });   // P9
     if (!on) return;
     const btn = document.createElement('button');
@@ -42,6 +44,7 @@ const Debug = (() => {
       <div class="dbg-row"><b>方針</b><button data-p10="polUnlock">解鎖</button><button data-p10="polReroll">重抽今日方針</button><button data-p10="polDay">模擬換日</button></div>` : ''}
       ${typeof Help !== 'undefined' ? `<div class="dbg-row"><b>互助</b><button data-p10b="intro">收到介紹</button><button data-p10b="lend">收到借荷官</button><button data-p10b="like">收到讚</button></div>
       <div class="dbg-row"><b>互助</b><button data-p10b="lendBack">借出的荷官到期</button><button data-p10b="guestBack">借來的荷官到期</button><button data-p10b="day">重置今日互助次數</button><button data-p10b="read">讀收件匣</button></div>` : ''}
+      ${typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="dbg-row"><b>來店</b><button data-p11b="now">好友來店（立刻）</button><button data-p11b="roll">擲一次骰</button><button data-p11b="day">重置今日來店</button></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -76,6 +79,13 @@ const Debug = (() => {
         if (k === 'guestBack') UI.toast(D.guestExpire() ? '借來的荷官回去了' : '沒有借來的荷官');
         if (k === 'day') { D.resetDay(); UI.toast('今日互助次數已重置'); }
         if (k === 'read') D.readNow().then(ok => UI.toast(ok ? '已讀收件匣' : '讀不到（要綁定 Google）'));
+      }
+      // ---- P11b 好友來店 ----
+      if (b.dataset.p11b) {
+        const k = b.dataset.p11b, why = { ok: '好友來了！', off: '沒開', locked: '要先有 ' + CONFIG_SOCIAL.friendVisit.unlockTables + ' 張桌', nobind: '要先綁定 Google', nofriend: '還沒有互加好友（或好友資料還沒讀到）', cap: '今天來滿了', miss: '沒擲中（25%）', noseat: '沒有夠多空位的桌，這次取消' };
+        if (k === 'now') { const r = FriendVisit.debug.now(); UI.toast(r === 'ok' ? '好友來了！（沒有互加好友時是示範好友）' : (why[r] || r)); }
+        if (k === 'roll') UI.toast(why[FriendVisit.roll()] || '');
+        if (k === 'day') { const v = FriendVisit.V(); v.day = null; FriendVisit.ensureDay(); Game.save(); UI.toast('今日來店次數已重置'); }
       }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }

@@ -11,15 +11,16 @@ const Sim = (() => {
   const p4 = () => Game.p4On() && typeof P4 !== 'undefined';
 
   // ---- 產生一位客人（typeId：指定種類，P4 事件叫來的客人用）----
-  function makeGuest(t, seat, typeId) {
+  // plain：P11b 好友來店（一般散客：不抽圖鑑種類、不會是大戶）
+  function makeGuest(t, seat, typeId, plain) {
     const st = S();
     const polBuy = typeof Policy !== 'undefined' ? Policy.mult('buyIn') : 1;   // P10a 每日方針（畫面上的買入；收入在 rakeFor 算）
     const g = CONFIG.guest;
     const tier = Game.tierOf(t);
     let type = null;
-    if (p4()) type = typeId ? P4.typeOf(typeId) : P4.pickType(t);
+    if (p4() && !plain) type = typeId ? P4.typeOf(typeId) : P4.pickType(t);
     // P4：大戶由種類決定（科技新貴、陳董）；P4 關閉時照舊 5% 機率
-    const whale = type ? !!type.whale : Math.random() < g.whale.chance;
+    const whale = plain ? false : type ? !!type.whale : Math.random() < g.whale.chance;
     const mods = type ? type.mods : {};
     const buyBB = whale ? g.whale.buyInBB : g.buyInBB;
     const stayType = type ? (mods.stay || 1) : (whale ? g.whale.stayMult : 1);
@@ -53,8 +54,11 @@ const Sim = (() => {
   function seatAt(target, typeId, extra) {
     const seats = freeSeats(target);
     const seat = seats[Math.floor(Math.random() * seats.length)];
-    const g = makeGuest(target, seat, typeId);
+    const fr = extra && extra.friend;
+    const g = makeGuest(target, seat, fr ? undefined : typeId, !!fr);
     if (extra && extra.by) { g.by = String(extra.by).slice(0, 40); g.byAt = S().clubAgeSec; }
+    // P11b 好友來店：特殊客人（不存檔；圖鑑、小心願、事件卡都跳過他，見 js/friendvisit.js）
+    if (fr) Object.assign(g, { friend: true, uid: fr.uid, id8: fr.id8 || '', ownerName: extra.name || fr.ownerName || '', av: fr.av || null, clubName: fr.clubName || '' });
     target.guests.push(g);
     Bus.emit('guestArrive', { table: target, guest: g });
     return g;
@@ -159,6 +163,7 @@ const Sim = (() => {
       // 走過來的客人
       t.guests.forEach(g => {
         if (g.phase === 'walkIn') {
+          if (g.fw > 0) { g.fw -= dt; return; }   // P11b 同一群好友一位一位進門（等的時候在畫面下緣外面）
           if (!g._path) g._path = Scene.pathToSeat(ti, g.seat);
           g.d = (g.d || 0) + (Scene.reducedMotion ? 1e9 : walk);
           if (g.d >= g._path.length - 1) { g.phase = 'seated'; g._path = null; g.d = 0; }

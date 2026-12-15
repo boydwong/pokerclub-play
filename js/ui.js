@@ -141,6 +141,7 @@ const UI = (() => {
       setHTML(q('stats'), clubStatsHtml());
       setHTML(q('acct'), acctHtml());
       if (typeof SocialUI !== 'undefined') SocialUI.updateClubHead(sh);   // P7 店名（textContent）、第一次取名提示
+      if (typeof AvatarUI !== 'undefined') { AvatarUI.updateClub(sh); AvatarUI.updateAcct(q('acct')); }   // P11a 頭像、紅點、第 3 張桌提示；帳號區暱稱（textContent）
       // P4：名氣段位、客人圖鑑入口；錦標賽區寫哪一段開放；段位 5 才出現「開分店（即將開放）」
       const p4 = Game.p4On(), lv = st().fameTierLv;
       const p4html = p4ClubRows();
@@ -315,6 +316,7 @@ const UI = (() => {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'close') { closeSheet(); return; }
+    if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
@@ -370,11 +372,12 @@ const UI = (() => {
     return `
       <div class="grab"></div>
       <div class="sheet-head">
-        <div class="hic"><canvas class="pxicon" data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas></div>
+        ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.headHtml() : '<div class="hic"><canvas class="pxicon" data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas></div>'}
         <div class="cn-wrap">${typeof SocialUI !== 'undefined' ? SocialUI.clubHeadHtml() : '<h2>俱樂部</h2>'}<div class="sub" data-k="age"></div></div>
         <button class="x px" data-act="close" aria-label="關閉">×</button>
       </div>
       <div class="cn-hint" data-k="cnHint"></div>
+      <div class="cn-hint av-hint" data-k="avHint"></div>
       <div class="brk num px" data-k="stats"></div>
       <div class="ups" data-k="p4rows"></div>
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
@@ -469,8 +472,9 @@ const UI = (() => {
     btns.push(`<button class="btn btn-ghost px danger" data-act="delete"${a.uid ? '' : ' disabled'}>刪除帳號</button>`);
     return `<div class="acct-h">帳號${a.mode === 'mock' ? '<span class="mock">模擬後端</span>' : ''}</div>
       <div class="acct-s">${state}</div>${sync ? `<div class="acct-sync">${sync}</div>` : ''}
-      ${typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : ''}
+      ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.acctHtml(typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : '') : typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : ''}
       ${a.anon && a.uid ? '<div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
+      ${a.anon && a.uid && typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="acct-tip fv-tip">${CONFIG_SOCIAL.hints.noBind}</div>` : ''}
       <div class="acct-btns">${btns.join('')}</div>`;
   }
 
@@ -518,7 +522,7 @@ const UI = (() => {
     $('#modal').classList.add('hidden');
     Game.save();
   }
-  const modalOpen = () => !$('#modal').classList.contains('hidden') || (typeof P10UI !== 'undefined' && P10UI.policyOpen);   // P10a 每日方針視窗也算
+  const modalOpen = () => !$('#modal').classList.contains('hidden') || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen);   // P10a 每日方針視窗、P11a 化身編輯器也算
 
   // ================= 更新公告（資料在 js/changelog.js）=================
   // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
@@ -855,6 +859,8 @@ const UI = (() => {
     if (typeof P8UI !== 'undefined') P8UI.init();
     if (typeof P10UI !== 'undefined') P10UI.init();
     if (typeof HelpUI !== 'undefined') HelpUI.init();   // P10b 好友互助
+    if (typeof AvatarUI !== 'undefined') AvatarUI.init(); // P11a 玩家化身
+    if (typeof FriendVisitUI !== 'undefined') FriendVisitUI.init(); // P11b 好友來店（點擊要排在心願泡泡、巡桌老闆之後）
   }
   // 換面板內容（例如俱樂部 → 圖鑑），面板開著就直接換，不重播滑入動畫
   function openSheetKind(kind, ti) {
@@ -880,6 +886,8 @@ const UI = (() => {
     if (typeof P8UI !== 'undefined') P8UI.frame(dtMs);
     if (typeof P10UI !== 'undefined') P10UI.frame(dtMs);   // P10a 小心願、每日方針
     if (typeof HelpUI !== 'undefined') HelpUI.frame(dtMs); // P10b 好友互助：收件匣小卡、好友小卡
+    if (typeof AvatarUI !== 'undefined') AvatarUI.frame(dtMs); // P11a 解鎖檢查、編輯器預覽動畫
+    if (typeof FriendVisitUI !== 'undefined') FriendVisitUI.frame(dtMs); // P11b 好友來店：畫面開著每 10 分鐘擲一次
     if (hintNow) placeHint();
     slowAcc += dtMs;
     if (slowAcc >= 200) {
