@@ -163,7 +163,7 @@ const Help = (() => {
     }
     return { ok: false, why: 'none' };
   }
-  const feeOf = type => (type === 'intro' ? C().intro.feeM : type === 'lend' ? C().lend.feeM : 0) * P4.M();
+  const feeOf = type => Price.of(type === 'intro' ? C().intro.feeM : type === 'lend' ? C().lend.feeM : 0);   // 送出那一刻的 U（企劃 8）
   const busy = new Set();
   let sending = false;   // 送出中鎖：任何一筆互助還沒寫完雲端前，其他互助按鈕都不動作
   // 送出一次互助。arg：intro → 客人 id；lend → 荷官 id。回傳 { ok, err, fee }

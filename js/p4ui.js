@@ -142,14 +142,15 @@ const P4UI = (() => {
     x.globalCompositeOperation = 'lighter'; Px.drawGlow(x, K * dpr, 22, 36, 30, .3); Px.drawGlow(x, K * dpr, tb.cx, tb.cy - 4, 70, .28); x.globalCompositeOperation = 'source-over';
     return t ? `<div class="tag ev-tag"><span class="dot"${t.guests.length >= CONFIG.table.seats ? ' style="background:var(--bad)"' : ''}></span>${t.id} 號桌<span class="seat num">${t.guests.length}/${CONFIG.table.seats}${t.guests.length >= CONFIG.table.seats ? ' 滿' : ''}</span></div>` : '';
   }
+  // 選項右邊的花費（企劃 8 第 74 節：不再出現「M」，一律實際金額）
+  const costHtml = v => (v.afford ? `<div class="cost pay num">花 ${Fmt.num(v.pay)}</div>` : `<div class="cost off">金幣不足<small class="num">要 ${Fmt.num(v.pay)}</small></div>`);
   function cardHtml() {
     const P = st().events.pending, card = P4.cardOf(P.id);
     const letters = 'ABC';
     const opts = card.options.map((o, i) => {
       const v = P4.optionView(card, i, P);
       const off = !v.afford;
-      const cost = v.costM ? (off ? '<div class="cost off">金幣不足<small class="num">花 ' + v.costM + 'M</small></div>'
-        : `<div class="cost pay num">花 ${v.costM}M<small>約 ${Fmt.num(v.cost)} 金幣</small></div>`) : '<div class="cost free">免費</div>';
+      const cost = v.pay ? costHtml(v) : '<div class="cost free">免費</div>';
       const tags = v.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('') || '<span class="fx">照平常營業</span>';
       return `<div class="opt px${v.isDefault ? ' def' : ''}${off ? ' off' : ''}" data-opt="${i}"><span class="no">${letters[i]}</span>
         <div><div class="ot">${esc(v.label)}${v.isDefault ? ' <span class="star">★ 預設</span>' : ''}</div><div class="fxs">${tags}</div></div>${cost}</div>`;
@@ -191,7 +192,7 @@ const P4UI = (() => {
       if (el.classList.contains('off') === v.afford) {
         el.classList.toggle('off', !v.afford);
         const c = el.querySelector('.cost');
-        if (v.costM) c.outerHTML = v.afford ? `<div class="cost pay num">花 ${v.costM}M<small>約 ${Fmt.num(v.cost)} 金幣</small></div>` : `<div class="cost off">金幣不足<small class="num">花 ${v.costM}M</small></div>`;
+        if (v.pay) c.outerHTML = costHtml(v);
       }
     });
   }

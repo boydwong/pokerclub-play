@@ -1084,3 +1084,307 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 /* P11c 刪除好友的確認視窗從好友小卡（z-index 10）上打開 → 要蓋在小卡上面 */
 .modal.del{z-index:12}
 #modalScrim.del{z-index:11}
+
+/* ================================================================
+   P12 踢館（美術規範第 16 節；設計稿 design/mockup-raid.html RAID-6、RAID-7）
+   ================================================================ */
+:root{
+  --raid:#D0612E; --raid-hi:#F08A4E; --raid-lo:#9A3E18; --raid-dk:#4A1C08; --raid-tx:#FFB08A;
+  --def:#46C2B4; --def-hi:#A8F0E4; --def-bg:#113532; --def-dk:#0A1F1D;
+}
+.toast.warn{color:var(--wait);box-shadow:inset 0 0 0 2px var(--wait)}
+.lock-cond.def-cond{color:var(--def);font-weight:900}
+/* RAID-6 防守面板 */
+.ph-sub{font-size:12px;color:var(--muted);font-weight:800;margin-top:2px}
+.dp{padding:8px 10px 8px;display:flex;flex-direction:column;gap:8px}
+.dp-total{background:var(--outline);padding:10px 10px 8px}
+.dp-total .h{display:flex;align-items:baseline;gap:6px}
+.dp-total .h b{font-size:22px;font-weight:900;color:var(--def)}
+.dp-total .h span{font-size:13px;font-weight:900}
+.dp-total .h small{margin-left:auto;font-size:11px;color:var(--muted);font-weight:800}
+.dbar{position:relative;display:grid;grid-template-columns:repeat(20,1fr);gap:2px;margin-top:8px;height:16px}
+.dbar i{background:#2A3634}
+.dbar i.dg{background:var(--def);box-shadow:inset 0 3px 0 var(--def-hi)}
+.dbar i.da{background:#8BD8F0;box-shadow:inset 0 3px 0 #D8F4FF}
+.dbar i.dx{background:repeating-linear-gradient(135deg,#2A2232 0 3px,#1C1622 3px 6px)}
+.dbar .cap14{position:absolute;top:-5px;bottom:-5px;left:calc(70% - 1px);width:3px;background:var(--brass-light);box-shadow:0 0 0 1px var(--outline)}
+.dlbl{position:relative;height:28px;font-size:10px;font-weight:800;color:var(--muted);margin-top:3px}
+.dlbl span{position:absolute;top:0;white-space:nowrap;line-height:1.3}
+.dlbl .a{left:0}.dlbl .b{left:70%;transform:translateX(-50%);color:var(--brass-light);text-align:center}.dlbl .c{right:0;text-align:right;color:#9A86B0}
+.dleg{display:flex;gap:10px;font-size:11px;font-weight:800;color:var(--cream-2);margin-top:2px}
+.dleg i{display:inline-block;width:10px;height:10px;margin-right:4px;vertical-align:-1px}
+.dcard{display:flex;align-items:center;gap:10px;background:var(--panel-2);padding:8px;min-height:76px;position:relative;box-shadow:inset 0 -3px 0 var(--wood-700)}
+.dcard .pic{width:56px;height:56px;background:var(--outline);flex:none;display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.dcard .pic canvas{width:42px;height:56px;image-rendering:pixelated}
+.dcard .pic.dl canvas{width:48px;height:42px;margin-bottom:4px}
+.dcard .t{flex:1;min-width:0}
+.dcard .k{font-size:11px;color:var(--muted);font-weight:800}
+.dcard .nm{font-size:16px;font-weight:900;display:flex;align-items:center;flex-wrap:wrap;gap:0 4px}
+.dcard .nm .v{color:var(--def);font-size:14px}
+.dcard .nm .v.off{color:var(--muted);text-decoration:line-through}
+.dcard .nm .v0{color:var(--muted);font-size:13px}
+.dcard .s{font-size:11.5px;color:var(--cream-2);font-weight:800;margin-top:2px}
+.dcard .s.mute{color:var(--muted)}
+.dcard .s .g{color:var(--ok)}
+.dcard .s .w,.ace .sub .w{color:var(--wait)}
+.dcard .btn{min-height:48px;font-size:14px;padding:0 8px;flex:none;flex-direction:column;gap:0;line-height:1.1;width:100px;margin-left:0}
+.dcard .btn small{font-size:10px;font-weight:800}
+.stars-s{color:var(--gold);font-size:13px;margin-left:4px}
+.dsafe{display:flex;align-items:center;gap:10px;background:var(--outline);padding:8px 10px;font-size:12.5px;font-weight:800;color:var(--cream-2);line-height:1.45}
+.dsafe canvas{width:28px;height:28px;flex:none;image-rendering:pixelated}
+.dsafe b{color:var(--gold);font-size:15px}
+.dsafe.def{background:var(--def-bg);box-shadow:inset 0 0 0 2px #1E5650;color:var(--def-hi)}
+.dshield{display:flex;align-items:center;gap:8px;background:var(--def-bg);box-shadow:inset 0 0 0 2px var(--def);padding:6px 10px;font-size:14px;font-weight:900;color:var(--def-hi)}
+.dshield canvas{width:16px;height:18px;image-rendering:pixelated}
+.dshield small{margin-left:auto;font-size:11px;color:var(--def);font-weight:800}
+.dshield.off{background:var(--outline);box-shadow:inset 0 0 0 2px var(--panel-3);color:var(--muted)}
+.dshield.off canvas{filter:grayscale(1);opacity:.6}
+.dshield.off small{color:var(--muted)}
+.lseg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:2px}
+.lseg button{height:44px;background:var(--outline);color:var(--cream-2);font-weight:900;font-size:14px;position:relative;border:none;font-family:inherit;cursor:pointer}
+.lseg button.on{background:var(--panel-3);color:var(--brass-light);box-shadow:inset 0 -4px 0 var(--brass)}
+.r-empty{background:var(--outline);color:var(--muted);font-size:13px;font-weight:800;text-align:center;padding:18px 10px}
+.r-note{font-size:11.5px;color:var(--muted);font-weight:800;line-height:1.6;background:var(--outline);padding:8px 10px}
+.r-noace{width:100%;min-height:44px;font-size:14px}
+/* RAID-7 王牌荷官選擇清單 */
+.ace-list{display:flex;flex-direction:column;gap:5px}
+.ace{display:flex;align-items:center;gap:8px;background:var(--panel-2);min-height:56px;padding:4px 8px 4px 6px;box-shadow:inset 0 -3px 0 var(--wood-700);border:none;color:var(--cream);font-family:inherit;text-align:left;width:100%;cursor:pointer}
+.ace .ic{width:44px;height:44px;background:var(--outline);display:flex;align-items:center;justify-content:center;flex:none}
+.ace .ic canvas{width:32px;height:28px;image-rendering:pixelated}
+.ace .t{flex:1;min-width:0}
+.ace .nm{font-size:15px;font-weight:900;display:flex;align-items:center;flex-wrap:wrap}
+.ace .sub{font-size:11px;color:var(--muted);font-weight:800;margin-top:1px}
+.ace .val{font-size:18px;font-weight:900;color:var(--def);width:54px;text-align:right;flex:none}
+.ace .chk{width:32px;height:32px;flex:none;background:var(--outline);box-shadow:inset 0 0 0 2px var(--panel-3);display:grid;place-items:center;font-weight:900;color:var(--outline);font-size:18px}
+.ace.on{background:#16302C;box-shadow:inset 0 0 0 2px var(--def),inset 0 -3px 0 var(--wood-700)}
+.ace.on .chk{background:var(--def);box-shadow:inset 0 0 0 2px var(--def-hi);color:var(--outline)}
+.ace.lent{background:#1E2430}
+.ace.lent .val{color:var(--muted);text-decoration:line-through}
+.ace .lenttag{font-size:10px;font-weight:900;background:var(--visit,#8FB4FF);color:var(--visit-dk,#141B2E);padding:1px 5px;margin-left:6px}
+/* 稀有度（照第 15 節，保全卡、荷官卡沿用） */
+.dcard.rar-rare,.dcard.rar-epic{box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rd),inset 0 -4px 0 var(--rd)}
+.dcard.rar-legendary{box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rl),inset 0 0 0 4px var(--rd),inset 0 -5px 0 var(--rd)}
+.ace.rar-rare .ic,.ace.rar-epic .ic{box-shadow:inset 0 0 0 2px var(--rc)}
+.ace.rar-legendary .ic{box-shadow:inset 0 0 0 2px var(--rc),inset 0 0 0 3px var(--rl)}
+.ace.rar-legendary::after{display:none}
+
+/* ================================================================
+   P12b 踢館：入口鈕、派遣視窗、過場、結果卡、被踢館小卡、紀錄（美術規範 16-2～16-6、16-9；設計稿 RAID-1、3、4、5、8）
+   ================================================================ */
+/* 王牌荷官卡（Thor 建議）：名字一行不換行，−N% 固定寬；副標一行 */
+.dcard .nm.one{flex-wrap:nowrap;white-space:nowrap;min-width:0}
+.dcard .nm.one .nmt{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+.dcard .nm.one .stars-s{font-size:11px;margin-left:2px;flex:none;letter-spacing:-1px}
+.dcard .nm.one .rar-chip{flex:none;margin-left:3px}
+.dcard .nm.one .v{flex:none;white-space:nowrap;margin-left:auto;padding-left:4px}
+.dcard .s.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* RAID-1 入口鈕＋原因 */
+.kick{min-height:40px;width:60px;flex:none;font-size:14px;font-weight:900;padding:0;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.05;cursor:pointer;font-family:inherit;
+  background:var(--raid);color:var(--cream);border:none;border-bottom:4px solid var(--raid-dk);box-shadow:inset 0 3px 0 var(--raid-hi),inset 0 -3px 0 var(--raid-lo)}
+.kick.off{background:#4A3426;color:#9C8268;border-color:#2A1A10;box-shadow:inset 0 3px 0 #5A4232}
+.kick.sh{background:var(--def-dk);color:var(--def);border-color:#050E0D;box-shadow:inset 0 0 0 2px #1E5650;font-size:12px;gap:1px}
+.kick canvas{image-rendering:pixelated}
+.kick.lg{width:auto;min-height:48px;font-size:16px;flex-direction:row;gap:6px;padding:0 14px}
+.why{font-size:11px;font-weight:800;color:var(--wait);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.why.sh{color:var(--def)}
+.why.lock{color:var(--muted)}
+.kickinfo{display:flex;align-items:center;gap:6px;background:var(--outline);padding:6px 10px;font-size:12px;font-weight:800;color:var(--cream-2);flex:none;margin-bottom:6px}
+.kickinfo canvas{image-rendering:pixelated}
+.kickinfo b{color:var(--raid-tx)}
+.kickinfo .r{margin-left:auto;color:var(--muted)}
+.fcard .help .kick.lg{flex:1;min-height:56px;padding:0;flex-direction:column;gap:0;font-size:14px}
+.fcard .hc-kick{justify-content:flex-end}
+.fcard .hc-kick .kick.lg{flex:none;width:88px}
+.fcard .hc-why{text-align:right;margin-top:4px;white-space:normal}
+.v-top:has(.v-acts){height:auto}
+.v-acts{display:flex;align-items:center;gap:8px;margin-top:8px}
+.v-acts .kick.lg{min-height:44px;flex:none;width:112px}
+.v-acts .why{margin-top:0;white-space:normal;line-height:1.3}
+.up .dotnew,.p4row .dotnew{position:absolute;top:5px;left:5px;width:10px;height:10px;background:var(--bad);box-shadow:0 0 0 2px var(--outline)}
+.p4row{position:relative}
+/* 共用：蓋在畫面上的一層（比好友小卡 10 晚加入 → 在上面；比 toast 11 低）*/
+.raid-layer{position:absolute;inset:0;z-index:10}
+.raid-dim{position:absolute;inset:0;background:rgba(10,6,4,.6)}
+.cut-wrap{z-index:10}
+/* RAID-3 派遣視窗 */
+.dsp{position:absolute;left:0;right:0;bottom:0;background:var(--panel);padding:0 12px calc(14px + var(--safe-b));max-height:86%;overflow-y:auto;color:var(--cream);
+  box-shadow:0 -4px 0 var(--outline),inset 0 3px 0 var(--brass)}
+.dsp.rv{box-shadow:0 -4px 0 var(--outline),inset 0 3px 0 var(--raid)}
+.dsp .grab{width:48px;height:5px;background:var(--panel-3);margin:8px auto 6px}
+.dsp-h{display:flex;align-items:center;gap:10px;padding-right:44px;position:relative}
+.dsp-h .t{min-width:0;flex:1}
+.dsp-h h3{font-size:19px;font-weight:900;display:flex;align-items:center;gap:5px;white-space:nowrap;overflow:hidden;margin:0}
+.dsp-h h3 .k{color:var(--raid-tx);flex:none}
+.dsp-h h3 .cn{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dsp-h .xx{position:absolute;right:-4px;top:-2px;width:44px;height:44px;background:var(--panel-2);display:grid;place-items:center;font-weight:900;color:var(--cream-2);font-size:20px}
+.rvtag{font-size:11px;font-weight:900;background:var(--raid);color:var(--cream);padding:2px 6px;box-shadow:inset 0 -2px 0 var(--raid-lo);flex:none}
+.dsp-load{margin-top:12px}
+.dsp-stats{display:grid;grid-template-columns:1.25fr 1.25fr 1fr;gap:4px;margin-top:10px}
+.dsp-stats div{background:var(--outline);padding:6px 6px 5px;text-align:center;min-width:0}
+.dsp-stats small{display:block;font-size:11px;color:var(--muted);font-weight:800}
+.dsp-stats b{font-size:16px;font-weight:900;white-space:nowrap}
+.dsp-stats .cash b{color:var(--gold)}
+.dsp-stats .safe b{color:var(--cream-2)}
+.dsp-stats .df b{color:var(--def)}
+.dsp-note{font-size:11px;color:var(--raid-tx);font-weight:800;margin-top:5px;display:flex;align-items:center;gap:5px}
+.dsp-note canvas{image-rendering:pixelated}
+.style-seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.style-seg button{height:44px;background:var(--outline);color:var(--cream-2);font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;gap:6px}
+.style-seg button.on{background:var(--panel-3);color:var(--brass-light);box-shadow:inset 0 -4px 0 var(--brass)}
+.style-seg i{width:14px;height:10px;display:inline-block;box-shadow:0 0 0 2px var(--outline)}
+.style-seg i.sw-bac{background:#145C50}.style-seg i.sw-bj{background:#8A2232}
+.gmb-list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.gmb{display:flex;align-items:center;gap:10px;min-height:84px;width:100%;padding:6px 10px 6px 6px;background:var(--panel-2);color:var(--cream);box-shadow:inset 0 0 0 2px var(--panel-3),inset 0 -4px 0 var(--wood-700);position:relative;text-align:left}
+.gmb.on{background:#4A3016;box-shadow:inset 0 0 0 3px var(--brass-light),inset 0 -4px 0 var(--wood-700)}
+.gmb.on::before{content:"";position:absolute;left:-1px;top:50%;margin-top:-7px;border:7px solid transparent;border-left-color:var(--brass-light)}
+.gmb .pic{width:64px;height:64px;background:var(--outline);flex:none;position:relative;overflow:hidden}
+.gmb .pic canvas{image-rendering:pixelated}
+.gmb.k-street .pic{background:#20303A}.gmb.k-pro .pic{background:#2A2238}.gmb.k-god .pic{background:#3A2A0E}
+.gmb .mid{flex:1;min-width:0}
+.gmb .gn{font-size:16px;font-weight:900;display:flex;align-items:center;gap:6px}
+.gmb .gn small{font-size:11px;color:var(--muted);font-weight:800}
+.gmb .prize{font-size:20px;font-weight:900;color:var(--gold);margin-top:1px;white-space:nowrap}
+.gmb .prize small{font-size:11px;color:var(--muted);margin-right:4px}
+.gmb .fee{font-size:12px;font-weight:800;color:var(--cream-2);white-space:nowrap}
+.gmb .fee s{color:var(--muted)}
+.gmb .rate{width:70px;flex:none;text-align:center}
+.gmb .rate b{display:block;font-size:24px;font-weight:900;color:var(--cream)}
+.gmb .rate small{display:block;font-size:10px;color:var(--muted);font-weight:800;line-height:1.3}
+.gmb .rate .bar{height:6px;background:var(--outline);margin:3px 4px 0;position:relative}
+.gmb .rate .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--ok)}
+.gmb.off{background:#2A1E16;box-shadow:inset 0 0 0 2px #3A2A20}
+.gmb.off .pic canvas{filter:grayscale(1) brightness(.6)}
+.gmb.off .gn,.gmb.off .rate b,.gmb.off .prize{color:#8A7460}
+.gmb .poor{position:absolute;right:8px;top:6px;font-size:11px;font-weight:900;color:var(--wait);background:var(--outline);padding:2px 6px}
+.half{display:inline-block;font-size:10px;font-weight:900;background:var(--raid);color:var(--cream);padding:1px 4px;margin-left:3px;vertical-align:1px}
+.dsp-foot{font-size:12px;color:var(--cream-2);line-height:1.5;margin-top:10px;background:var(--outline);padding:7px 9px;text-align:left}
+.dsp-go{display:flex;align-items:center;gap:8px;margin-top:10px}
+.dsp-go .left{font-size:12px;font-weight:800;color:var(--muted);width:92px;line-height:1.35}
+.dsp-go .left b{display:block;color:var(--raid-tx);font-size:15px}
+.dsp-go .btn{flex:1;min-height:56px;font-size:19px;flex-direction:column;gap:0;line-height:1.1}
+.dsp-go .btn small{font-size:12px;font-weight:800}
+/* RAID-4 過場 */
+.cut{position:absolute;inset:0;background:#0B0706;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--cream)}
+.cut-top{position:absolute;top:calc(48px + var(--safe-t));left:0;right:0;text-align:center;padding:0 12px}
+.cut-top .k{font-size:12px;font-weight:900;color:var(--raid-tx);letter-spacing:2px}
+.cut-top .c{font-size:20px;font-weight:900;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cut-st{position:relative;width:360px;max-width:96vw;aspect-ratio:6/5}
+.cut-st canvas.stage{width:100%;height:100%;image-rendering:pixelated;box-shadow:0 0 0 3px var(--outline),0 0 0 5px var(--panel-3)}
+.cut-skip{position:absolute;right:14px;bottom:calc(30px + var(--safe-b));min-height:44px;padding:0 14px;background:rgba(22,13,8,.8);color:var(--cream-2);font-size:13px;font-weight:900;box-shadow:inset 0 0 0 2px var(--panel-3)}
+.cut-bar{position:absolute;left:24px;right:120px;bottom:calc(48px + var(--safe-b));height:6px;background:var(--panel-2)}
+.cut-bar i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--brass)}
+.cut-stamp{position:absolute;left:50%;top:calc(100% + 84px);transform:translate(-50%,-50%) rotate(-6deg);font-size:44px;font-weight:900;padding:4px 18px;color:var(--gold);white-space:nowrap;
+  text-shadow:3px 3px 0 var(--outline);box-shadow:inset 0 0 0 4px var(--gold),inset 0 0 0 7px var(--outline);background:rgba(22,13,8,.75);animation:stampIn .3s steps(3)}
+.cut-stamp.lose{color:#C8BFB4;box-shadow:inset 0 0 0 4px #8A8078,inset 0 0 0 7px var(--outline)}
+.cut-score{position:absolute;left:0;right:0;bottom:-30px;display:flex;justify-content:center;gap:24px;font-size:13px;font-weight:900;color:var(--cream-2)}
+.cut-score span{background:var(--outline);padding:3px 8px}
+@keyframes stampIn{0%{transform:translate(-50%,-50%) rotate(-6deg) scale(1.8);opacity:0}100%{transform:translate(-50%,-50%) rotate(-6deg) scale(1);opacity:1}}
+/* RAID-5 結果卡 */
+.res{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:338px;max-width:94vw;background:var(--panel);padding:0 18px 18px;text-align:center;color:var(--cream);
+  box-shadow:inset 0 0 0 3px var(--gold),inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--gold-shadow)}
+.res .ban{padding:12px 0 10px;background:var(--gold);color:var(--outline);font-size:22px;font-weight:900;letter-spacing:2px;box-shadow:inset 0 3px 0 #FFE08A,inset 0 -4px 0 var(--gold-dark);margin:8px -10px 0}
+.res .pic{width:96px;height:96px;margin:14px auto 0;background:#3A2A0E;box-shadow:0 0 0 3px var(--outline),0 0 0 5px var(--gold)}
+.res .pic canvas{image-rendering:pixelated}
+.res .msg{font-size:14px;color:var(--cream-2);line-height:1.6;margin-top:12px}
+.res .msg b{color:var(--cream)}
+.res .amt{font-size:44px;font-weight:900;color:var(--gold);text-shadow:3px 3px 0 var(--outline);margin-top:2px;line-height:1.1}
+.res .lines{background:var(--outline);margin-top:10px;padding:6px 10px;font-size:13px;font-weight:800;text-align:left}
+.res .lines div{display:flex;justify-content:space-between;padding:2px 0}
+.res .lines .g{color:var(--ok)} .res .lines .r{color:#E07A6A} .res .lines .m{color:var(--muted)}
+.res .btn{width:100%;margin-top:14px;min-height:54px;font-size:18px}
+.res.lose{box-shadow:inset 0 0 0 3px #8A8078,inset 0 0 0 6px var(--outline),inset 0 0 0 8px #4A4440}
+.res.lose .ban{background:#5A524C;color:var(--cream-2);box-shadow:inset 0 3px 0 #7A706A,inset 0 -4px 0 #3A3430}
+.res.lose .pic{background:#2A2624;box-shadow:0 0 0 3px var(--outline),0 0 0 5px #8A8078}
+.res.lose .pic canvas{filter:grayscale(.7)}
+.res.lose .amt{color:#C8BFB4;font-size:36px}
+.fly{position:absolute;width:18px;height:18px;z-index:12;pointer-events:none}
+.fly canvas{image-rendering:pixelated;display:block}
+/* RAID-8 被踢館小卡、總結卡、紀錄 */
+.hit{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:338px;max-width:94vw;background:var(--panel);padding:0 16px 16px;text-align:left;color:var(--cream);
+  box-shadow:inset 0 0 0 3px var(--raid),inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--panel-3)}
+.hit.blk{box-shadow:inset 0 0 0 3px var(--def),inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--panel-3)}
+.hit .hh{display:flex;align-items:center;gap:8px;margin:8px -8px 0;padding:12px 8px 10px;background:#3A1A0E;box-shadow:inset 0 -3px 0 var(--raid-lo)}
+.hit.blk .hh{background:var(--def-bg);box-shadow:inset 0 -3px 0 #1E5650}
+.hit .hh canvas{image-rendering:pixelated}
+.hit .hh b{font-size:18px;font-weight:900}
+.hit .hh small{margin-left:auto;font-size:11px;color:var(--muted);font-weight:800}
+.hit .scene{display:flex;align-items:flex-end;justify-content:center;gap:4px;margin-top:12px;background:var(--outline);height:96px;overflow:hidden}
+.hit .scene canvas{margin-bottom:6px;image-rendering:pixelated}
+.hit .scene .vs{font-size:16px;font-weight:900;color:var(--raid-tx);align-self:center;margin:0 8px}
+.hit.blk .scene .vs{color:var(--def)}
+.hit p{font-size:14px;line-height:1.6;margin-top:10px;color:var(--cream-2)}
+.hit p b{color:var(--cream)}
+.hit p .neg,.sum-rows .neg{color:#E07A6A;font-weight:900}
+.hit p .pos,.sum-rows .pos{color:var(--ok);font-weight:900}
+.hit .note{font-size:12px;color:var(--muted);background:var(--outline);padding:6px 8px;margin-top:8px;line-height:1.5}
+.hit .shl{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;font-weight:900;color:var(--def-hi)}
+.hit .shl canvas{image-rendering:pixelated}
+.hit .row2{display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-top:14px}
+.hit .row2.one{grid-template-columns:1fr}
+.hit .row2 .btn{min-height:52px;padding:0 6px;flex-direction:column;gap:0;line-height:1.1}
+.hit .row2 .btn small{font-size:11px;font-weight:800}
+.btn-raid{background:var(--raid);color:var(--cream);border-color:var(--raid-dk);box-shadow:inset 0 3px 0 var(--raid-hi),inset 0 -3px 0 var(--raid-lo)}
+.sum-rows{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+.sum-rows div{display:flex;align-items:center;gap:8px;background:var(--outline);padding:6px 8px;font-size:13px;font-weight:800}
+.sum-rows canvas{image-rendering:pixelated;flex:none}
+.sum-rows .cn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.sum-rows .r{margin-left:auto;flex:none}
+.sum-rows .more{color:var(--muted);justify-content:center}
+.lg-list{display:flex;flex-direction:column;gap:5px}
+.lg{display:flex;align-items:center;gap:8px;min-height:62px;padding:5px 6px 5px 8px;background:var(--panel-2);box-shadow:inset 3px 0 0 var(--raid),inset 0 -3px 0 var(--wood-700)}
+.lg.b{box-shadow:inset 3px 0 0 var(--def),inset 0 -3px 0 var(--wood-700)}
+.lg.new{background:#3E2616}
+.lg .t{flex:1;min-width:0}
+.lg .l1{display:flex;align-items:center;gap:5px;font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden}
+.lg .l1 .c{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.lg .l2{font-size:11.5px;font-weight:800;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lg .l2 .neg{color:#E07A6A}.lg .l2 .pos{color:var(--ok)}
+.lg .tm{font-size:11px;color:var(--muted);font-weight:800;width:38px;flex:none;text-align:center;line-height:1.25}
+.lg .rv{min-width:92px;flex:none;text-align:center}
+.lg .rv .btn{width:100%;min-height:40px;font-size:13px;padding:0;flex-direction:column;gap:0;line-height:1.05}
+.lg .rv .btn small{font-size:9.5px}
+.lg .rv .s{font-size:10px;font-weight:800;color:var(--muted);margin-top:2px;line-height:1.25;white-space:nowrap}
+.lg .rv .s.sh{color:var(--def)} .lg .rv .s.ok{color:var(--ok)} .lg .rv .s.w{color:var(--wait)}
+.lg .newtag{font-size:10px;font-weight:900;padding:1px 4px;background:var(--bad);color:var(--cream);flex:none}
+.lg .gmini{flex:none;image-rendering:pixelated}
+.lseg .seg-n{position:absolute;top:-6px;right:6px;min-width:18px;height:18px;padding:0 4px;background:var(--bad);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--outline)}
+@media (prefers-reduced-motion:reduce){.cut-stamp{animation:none}}
+
+/* ================================================================
+   P12c 稱號（美術規範 16-8；設計稿 RAID-2、祝賀小卡）
+   ================================================================ */
+.ttl{width:16px;height:16px;flex:none;display:inline-block;vertical-align:-3px;image-rendering:pixelated}
+canvas.ttl[data-ricon=shield]{height:18px}
+.ttl-nm{display:flex;align-items:center;gap:4px;min-width:0}
+.ttl-nm>.t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.rk-nm .ttl,.lg .l1 .ttl{flex:none}
+.ttl-chips{display:inline-flex;gap:4px;flex:none;vertical-align:middle}
+.ttl-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:900;padding:2px 6px 2px 4px;white-space:nowrap;line-height:1}
+.ttl-chip canvas{width:14px;height:14px;image-rendering:pixelated}
+.ttl-chip.king{background:#3A2A0E;color:var(--brass-light);box-shadow:inset 0 0 0 2px var(--gold)}
+.ttl-chip.guard{background:var(--def-bg);color:var(--def-hi);box-shadow:inset 0 0 0 2px var(--def)}
+.fcard .club{display:flex;align-items:center;gap:6px}
+.fcard .club .cn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.dsp-ttl{margin-bottom:2px}
+.lg .rv .s.wrap{white-space:normal}
+.lg .rv .btn.btn-off{min-height:32px}
+/* 祝賀小卡 */
+.cg-card{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:338px;max-width:calc(100% - 24px);z-index:9;background:var(--panel);padding:0 18px 18px;text-align:center;
+  box-shadow:inset 0 0 0 3px var(--gold),inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--gold-shadow)}
+.cg-card.g{box-shadow:inset 0 0 0 3px var(--def),inset 0 0 0 6px var(--outline),inset 0 0 0 8px #1E5650}
+.cg-card .big{width:120px;height:120px;margin:22px auto 0;position:relative;display:flex;justify-content:center}
+.cg-card .big canvas.ic{image-rendering:pixelated}
+.cg-card h3{font-size:22px;font-weight:900;margin-top:8px;color:var(--brass-light)}
+.cg-card.g h3{color:var(--def-hi)}
+.cg-card p{font-size:14px;line-height:1.6;color:var(--cream-2);margin-top:8px}
+.cg-card p b{color:var(--gold);font-size:18px}
+.cg-card.g p b{color:var(--def-hi)}
+.cg-card .demo{background:var(--outline);padding:8px;margin-top:10px;display:flex;align-items:center;gap:6px;justify-content:center;font-size:15px;font-weight:900}
+.cg-card .demo .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cg-card .demo canvas{flex:none;image-rendering:pixelated}
+.cg-card .cg-note{font-size:11px;color:var(--muted);margin-top:4px;font-weight:800}
+.cg-card .btn{width:100%;margin-top:14px;min-height:54px;font-size:18px}
+.cg-card .spark{position:absolute;width:6px;height:6px;background:var(--brass-light);animation:spk 1.2s steps(2) infinite}
+.cg-card.g .spark{background:var(--def-hi)}
+@keyframes spk{0%,49%{opacity:1}50%,100%{opacity:.15}}
+@media (prefers-reduced-motion:reduce){.cg-card .spark{animation:none}}

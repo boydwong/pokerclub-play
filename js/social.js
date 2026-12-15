@@ -180,6 +180,8 @@ const Social = (() => {
     };
     // P11c：讀過好友清單才附上好友人數、等我回覆的申請數（別人送申請前看我滿了沒）
     if (fr.list && fr.at) { doc.fn = Math.min(999, fr.list.length); doc.rq = Math.min(999, fr.inc.length); }
+    // P12 踢館（企劃 56-1）：現金、防守 %、保全等級、王牌荷官
+    if (typeof RaidGame !== 'undefined' && RaidGame.on()) { const rf = RaidGame.publicFields(); if (rf) Object.assign(doc, rf); }
     return doc;
   }
   // ---- P9 修正 2：公開資料新欄位（舊版 P9 只看 look，不受影響）----
@@ -277,6 +279,11 @@ const Social = (() => {
       dn: parseDn(d.dn),           // P9 修正 2：null＝舊版，沒有荷官名字
       fn: Number.isInteger(d.fn) && d.fn >= 0 ? d.fn : null,   // P11c 好友人數（null＝舊版沒傳）
       rq: Number.isInteger(d.rq) && d.rq >= 0 ? d.rq : null,   // P11c 等他回覆的申請數
+      // P12 踢館：舊版沒傳 → null（企劃 54-3 第 3 條「對方還沒更新遊戲」）
+      cash: typeof d.cash === 'number' && Number.isFinite(d.cash) && d.cash >= 0 ? Math.floor(d.cash) : null,
+      df: Number.isInteger(d.df) ? Math.max(0, Math.min(20, d.df)) : 0,
+      gl: Number.isInteger(d.gl) ? Math.max(0, Math.min(10, d.gl)) : 0,
+      ad: typeof d.ad === 'string' && /^[a-z0-9_]{1,24}$/.test(d.ad) ? d.ad : null,
     };
   }
   // 自己（畫面用，即時）

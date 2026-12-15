@@ -189,14 +189,14 @@ CONFIG.account = {
 };
 
 // 撲克俱樂部｜P4 留存四項數值（企劃 Strange，2026-12-12，對應 docs/企劃.md 第 13～20 節）
-// M ＝ 目前每分鐘收入（最近 5 分鐘平均，最少 baseM）。事件的花費與獎勵都用 M 的倍數。
+// M ＝ 目前每分鐘收入（最近 5 分鐘平均）：穩定價格（企劃 8）之後只給除錯面板看；所有價格、獎勵改用 CONFIG_PRICE 的 U（欄位名 m／tipM／feeM… 都是「U 的倍數」）
 const CONFIG_P4 = {
   enabled: true,                 // 總開關；false 時回到第 1～12 節的原始規格
 
   // ===== 共用 =====
   M: {
     windowMin: 5,                // 用最近 5 分鐘平均
-    baseM: 100,                  // 最低 100 金幣/分
+    baseM: 100,                  // 最低 100 金幣/分（已由 CONFIG_PRICE.minU 取代，只給除錯面板的 M 用）
   },
 
   // ===== 名氣段位 =====
@@ -355,7 +355,7 @@ const CONFIG_P4 = {
   guests: {
     collectNeed: { common: 5, uncommon: 3, rare: 2 }, // 見過幾次算收錄
     reward: {
-      perCollectM: 10,           // 每收錄一位，一次性 +10M
+      perCollectM: 10,           // 每收錄一位，一次性 +10U（U＝穩定價格單位，CONFIG_PRICE）
       perCollectRake: 0.002,     // 每收錄一位，永久抽水 +0.2%
       set6Rake: 0.01,            // 收錄 6 位，再 +1%（頭銜「熟面孔」）
       set12Rake: 0.02,           // 全收錄，再 +2%（頭銜「閱人無數」）
@@ -787,7 +787,7 @@ Object.assign(CONFIG_P5, {
       refillAfterHireHours: 1,   // 招募後 1 小時補一位
       starChance: { 1: 0.70, 2: 0.25, 3: 0.05 },
       starFameLv: { 1: 1, 2: 2, 3: 3 },   // 幾段開放該星等
-      hireCostM: { 1: 20, 2: 60, 3: 200 },
+      hireCostM: { 1: 20, 2: 60, 3: 200 },   // 招募價格＝U 的倍數（應徵者產生時存好，換一批才重算）
       rosterExtra: 2,            // 荷官人數上限 = 桌數 + 2
     },
     specialties: {
@@ -816,7 +816,7 @@ Object.assign(CONFIG_P5, {
   // ===== 其他店員 =====
   staff: {
     manager: {
-      name: '蘇經理', unlockFameLv: 4, hireCostM: 300,
+      name: '蘇經理', unlockFameLv: 4, hireCostM: 300,   /* U 的倍數 */
       look: '短髮、深藍套裝、胸前別名牌、拿平板的女性',
       // 事件卡沒處理時改用的選項（卡片 id → 選項序號，從 0 起算）
       autoPick: { 1: 1, 2: 0, 3: 0, 4: 1, 5: 1, 6: 0, 7: 1, 8: 1, 9: 0, 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0 },
@@ -877,7 +877,7 @@ Object.assign(CONFIG_CHARS, {
   legend: {
     id: 'spade', needFameLv: 5, needCollected: 15, needTimeSlots: true,
     rollAtGameHour: 23, chance: 0.15, maxPerDay: 1, stayGameHours: 4,
-    toTopTable: true, leaveCoinsM: 30, offline: false,
+    toTopTable: true, leaveCoinsM: 30 /* U 的倍數 */, offline: false,
   },
   codexReward: {
     set16Rake: 0.01,                    // 「老主顧滿堂」
@@ -1017,7 +1017,7 @@ const CONFIG_SOCIAL = {
     retrySec: 15,                       // 沒人符合條件時多久再試
     excludeWhale: true, excludeLegend: true, excludeFriend: true,
     oncePerGuestVisit: true,
-    types: [
+    types: [   // cost.m、tipM、tipOpenM、tipBetterM＝U 的倍數（穩定價格，企劃 8）
       { id:'drink',  weight:30, cost:{ m:0.3 }, stayMult:1.3, tipM:0.5,
         p5Bar:{ cost:null, barSale:true, tipM:0.3 } },               // 吧台蓋好後：免費、算一杯吧台收入
       { id:'wait',   weight:20, cost:{ m:0.2 }, refillPatience:true, tipM:0.3, minWaitRatio:0.5 },
@@ -1106,6 +1106,7 @@ const CONFIG_SOCIAL = {
   help: {
     unlockFameLv: 2,
     mutualOnly: true,                   // 互加才能互助
+    // feeM＝報酬是 U 的倍數（穩定價格，企劃 8）
     intro: { sendPerDay:3, perFriendPerDay:1, recvPerDay:5, feeM:2, sightGain:2, queuePatienceMult:2, expireDays:3,
              noLegend:true, recvTierMustAllow:true },
     lend:  { needP5:true, benchOnly:true, maxOut:1, perDay:1, recvMax:1, hours:4, feeM:3, expHours:4 },
@@ -1219,12 +1220,176 @@ CONFIG_SOCIAL.visitProto = {
 const CONFIG_GRADE = {
   list: ['common', 'rare', 'epic', 'legendary'],
   names: { common: '普通', rare: '稀有', epic: '史詩', legendary: '傳說' },
-  // P12 保全的資料定義先留位置（現在還沒有保全）：每位 { id, name, grade, skill, … }
-  guards: [],
+  // P12 保全（企劃 57-1）：每位 { id, name, grade, skill }；P12 只有普通的「石頭」
+  guards: [
+    { id: 'g_stone', name: '石頭', grade: 'common', skill: null },
+  ],
+  // P12 Captain 決定（企劃 58-5 選 A）：人力市場的 3★ 荷官標成稀有（藍框），1★、2★ 普通；數值不改
+  dealerGradeByStar: { 1: 'common', 2: 'common', 3: 'rare' },
 };
 (function applyGrades() {
   const fix = x => { if (!CONFIG_GRADE.list.includes(x.grade)) x.grade = 'common'; if (x.skill === undefined) x.skill = null; };
-  if (typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.dealers) CONFIG_P5.dealers.roster.forEach(fix);   // 荷官（現有全部普通）
+  if (typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.dealers) CONFIG_P5.dealers.roster.forEach(d => {   // 荷官：照星等（P12 起 3★ 稀有、其他普通）
+    if (!CONFIG_GRADE.list.includes(d.grade)) d.grade = CONFIG_GRADE.dealerGradeByStar[d.star] || 'common';
+    fix(d);
+  });
   if (typeof CONFIG_P4 !== 'undefined') CONFIG_P4.guests.types.forEach(fix);                         // 客人（現有全部普通）
   CONFIG_GRADE.guards.forEach(fix);                                                                  // 保全（P12）
 })();
+
+// P12 踢館（企劃 docs/企劃/7_踢館.md 第 53～68 節）
+const CONFIG_RAID = {
+  enabled: true,
+  unlockFameLv: 3,              // 自己和對方都要名氣段位 ≥ 3（提案「店面等級 3」）
+
+  // ===== 三種賭客（老闆定案）=====
+  gamblers: {
+    street: { name: '街頭賭客', take: 0.05,  feeRate: 0.15, winRate: 0.30 },
+    pro:    { name: '職業牌手', take: 0.075, feeRate: 0.30, winRate: 0.45 },
+    god:    { name: '賭神',     take: 0.10,  feeRate: 0.45, winRate: 0.60 },
+  },
+  order: ['street', 'pro', 'god'],
+  styles: ['bac', 'bj'],        // 百家樂／21 點：只影響畫面
+  minWinRate: 0.10,             // 實際勝率最低
+
+  // ===== 防守上限（老闆 10-3b）=====
+  defense: {
+    totalCap: 20,               // 保全＋荷官合計上限（永遠不能突破，付費也一樣）
+    freeCap: 14,                // 免費玩家（普通、稀有）合計最多
+    itemCapByGrade: { common: 7, rare: 7, epic: 9, legendary: 10 },   // 單項（保全或荷官）最多
+  },
+
+  // ===== 保全 =====
+  guard: {
+    id: 'g_stone',
+    maxLvByGrade: { common: 7, rare: 7, epic: 9, legendary: 10 },
+    gradeBonus: { common: 0, rare: 1, epic: 0, legendary: 0 },        // 防守% = min(上限, 等級 + 加成)
+    pctPerLv: 1,                // 每級 −1%
+    costSumBB: 300,             // 第 n 級價格 = Σbb × 300 × 1.8^(n−1)
+    costGrowth: 1.8,
+    lvByFameTier: { 3: 3, 4: 5, 5: 7 },   // 名氣段位 → 保全最多升到幾級
+    shieldBonusMaxH: 2,         // 未來保全技能「保護時間 +N 小時」最多 +2（P15）
+  },
+
+  // ===== 王牌荷官 =====
+  ace: {
+    starBase: { 1: 1, 2: 2, 3: 3 },
+    perLv: 0.4,                 // 防守% = min(上限, 星等基礎 + floor(等級 × 0.4) + grade 加成)
+    gradeBonus: { common: 0, rare: 1, epic: 2, legendary: 3 },
+    lentCountsZero: true,       // 外借給好友時算 0%
+    canDealWhileAce: true,      // 坐鎮的荷官照樣上桌
+  },
+
+  // ===== 保險箱（保底線）=====
+  vault: {
+    opsPerTableBB: 200,         // 每日營運費 = Σ撲克桌大盲 × 200
+    days: 7,                    // 保險箱 = 每日營運費 × 7 = Σbb × 1400
+  },
+
+  // ===== 次數與保護 =====
+  limits: {
+    perDay: 5,                  // 踢館的人每天最多派幾次（復仇不算）
+    perTargetPerDay: 1,         // 同一間店一天幾次（復仇不算）
+    shieldHours: 6,             // 被踢成功後保護
+    maxLossesPerDay: 4,         // 一天最多被踢成功幾次
+    // 換日：CONFIG_SOCIAL.dayResetHour（05:00）＋ helpProto.twOffsetHours（台灣時間），和 firestore.rules twDay() 一致
+  },
+
+  // ===== 反殺與復仇 =====
+  counter: { feeShare: 0.5 },   // 踢失敗：出場費一半給防守方
+  revenge: {
+    windowHours: 24,            // 被踢成功後幾小時內可以復仇
+    feeMult: 0.5,               // 出場費半價
+    obeyShield: true,           // 要遵守對方的保護、一天 4 次、保險箱
+    revengeOnRevenge: false,    // 復仇成功不再給對方復仇機會
+  },
+
+  // ===== 收件匣 =====
+  inbox: {
+    keepHours: 48,              // 處理完的文件 48 小時後才刪（復仇要驗證）
+    doneMax: 80,
+    logMax: 30,                 // 被踢館紀錄／我的踢館紀錄各留幾筆
+    mergeOver: 2,               // 超過 2 筆合成一張總結卡
+  },
+
+  // ===== 稱號 =====
+  titles: {
+    weekStartTwHour: 0,         // 週一 00:00（台灣時間）換週
+    epochOffsetDays: 4,         // 週編號 W = floor((ms + 8h − 4 天) / 7 天)
+    topN: 5,                    // 每週查前 5 名，手機自己排平手（at 早的贏，再比 uid）
+    minScore: 1,                // 沒成績不給稱號
+    king:  { name: '本週踢館王' },
+    guard: { name: '本週最強防守' },
+  },
+
+  // ===== 畫面 =====
+  anim: { sec: 3, skippable: true },
+};
+// ---- P12a 實作用的補充數字（Stark 自訂，可以調；見 docs/DECISIONS.md「P12a」）----
+CONFIG_RAID.proto = {
+  guardBreathSec: 3,            // 店門口保全：每 3 秒呼吸下沉 1px（美術規範 16-7）
+  guardTurnSec: 6,              // 每 6 秒轉頭一次（頭往旁邊偏 1 格，0.5 秒）
+  guardDoorDx: 42,              // 站在門口地墊（x72，寬 40）右邊 +2 格
+  // ---- P12b 派遣＋收件匣（Stark 自訂）----
+  inboxFirstSec: 4,             // 綁定、雲端比對完後幾秒讀第一次踢館收件匣（和好友互助錯開 1 秒）
+  inboxPollSec: 300,            // 之後每 5 分鐘讀一次
+  inboxMax: 60,                 // 一次最多讀幾封
+  shieldCacheSec: 120,          // 別人的保護狀態（raidshield）讀過後幾秒內不重讀（排行榜一次讀很多間）
+  rvKeepDays: 3,                // 已經復仇過的紀錄 rvUsed 保留幾天
+  cutFrameMs: 33,               // 過場每幀毫秒
+  resultCoins: 4,               // 成功時飛進金幣框的金幣數（3～5）
+  // ---- P12c 稱號＋P12b 收尾（Stark 自訂）----
+  dropMax: 40,                  // 從「處理過」清單擠出去、雲端還沒刪成功的文件 ID 最多記幾筆
+  titleRetrySec: 60,            // 查上週第 1 名失敗，幾秒後再試（查到就整週不再查）
+};
+// P12b 文案（企劃第 64 節；{club} 店名、{who} 賭客名、{game} 百家樂／21 點）
+CONFIG_RAID.text = {
+  games: { bac: '百家樂', bj: '21 點' },
+  why: {
+    tier: '名氣段位 3 開放踢館', bind: '綁定 Google 才能踢館', old: '對方還沒更新遊戲', newbie: '對方還是新店，段位 3 才能踢',
+    shield: '對方保護中（還剩 {left}）', full: '對方今天被踢太多次了，明天再來', hit: '今天踢過這間店了', used: '今天 5 次用完了（05:00 重置）',
+    vault: '對方的錢都在保險箱裡，踢了也贏不到', coins: '錢不夠付出場費', busy: '出發中…',
+  },
+  title: '踢館：', rvTitle: '復仇：',
+  sub: '對方現金 {cash}・保險箱 {floor}・防守 −{df}%',
+  foot: '出場費不管輸贏都不退。贏了拿獎金；輸了出場費一半給對方。',
+  left: '今天還能踢 {n} 次',
+  win: '踢館成功！{who}在 {club} 打{game}贏走 {prize}！',
+  lose: '踢館失敗…{club} 守住了。出場費 {fee} 沒了（一半給了對方）。',
+  rvWin: '復仇成功！{who}從 {club} 贏回 {prize}！',
+  rvLose: '復仇失敗…{club} 又守住了。出場費 {fee} 沒了。',
+  failShield: '對方剛好進入保護時間，這次沒有出發，出場費沒有扣。',
+  failNet: '網路不穩，這次沒有出發，出場費沒有扣。',
+  failUsed: '今天 5 次用完了，這次沒有出發，出場費沒有扣。',
+  failHit: '今天已經踢過這間店了，這次沒有出發，出場費沒有扣。',   // P12c：本機紀錄被清掉、從今天的派遣票認出來
+  hit: '{club} 派了{who}來踢館，打{game}贏走了 {took}。',
+  hitShield: '接下來 6 小時你的店受到保護。',
+  hitVault: '大部分錢在保險箱裡，原本要被拿走 {prize}，實際只被拿走 {took}。',
+  blockAce: '{club} 派了{who}來踢館，被你的王牌荷官{ace}擊退！反殺拿到 {gain}。',
+  blockGuard: '{club} 派了{who}來踢館，被保全{guard}擋在門外！反殺拿到 {gain}。',
+  blockLuck: '{club} 派了{who}來踢館，結果手氣不好鎩羽而歸！反殺拿到 {gain}。',
+  rvHit: '{club} 回來復仇了！{who}贏走了 {took}。',
+  rvBlock: '{club} 回來復仇，又被你擋下了！反殺拿到 {gain}。',
+  sum: '你不在的時候有 {n} 間店來踢館：擋下 {a} 次（反殺 +{gain}），被踢成功 {b} 次（−{took}）。',
+  rvLeft: '還剩 {t} 可以復仇', rvShield: '對方保護中，還剩 {t}', rvDone: '已復仇', rvOver: '復仇時間已過',
+  rvFull: '對方今天被踢太多次了，明天再來', rvVault: '對方的錢都在保險箱裡',   // P12c：紀錄列直接顯示
+  // P12c 稱號（企劃 64）
+  titleKing: '恭喜！你是本週踢館王，上週贏了 {rw}！稱號會掛一整週。',
+  titleGuard: '恭喜！你是本週最強防守，上週擋下 {rb} 次！',
+  titleDemo: '別人在排行榜會看到你這樣',
+  titleOk: '太好了！',
+  emptyIn: '還沒有人來踢館。', emptyOut: '還沒有踢過別人的店。',
+  unlock: '你的店有名氣了！現在可以派賭客去別人店裡踢館，也要小心別人來踢你。到『防守』請保全、挑王牌荷官吧！',
+};
+
+// 撲克俱樂部｜穩定價格單位 U（企劃 Strange，2026-12-16，docs/企劃/8_穩定價格.md 第 69～77 節）
+// U ＝ 這個店面規模「平均每分鐘收入」：只在買新桌、升盲注時變，刷新、時段、大底池都不會變
+// 所有事件卡、小心願、圖鑑、好友互助、荷官招募、場務經理的金額＝ 倍數 × U（倍數照舊寫在各自的 config）
+const CONFIG_PRICE = {
+  perSumBB: 30,                 // U ＝ Σbb（所有撲克桌大盲加總）× 30；和保險箱同一個 Σbb
+  earlyMult: { 1: 0.3, 2: 0.7 },// 只有 1 張／2 張桌時打折（牌桌等級還低，實際收入較少）；3 張以上 ×1
+  minU: 100,                    // U 最少 100（取代 CONFIG_P4.M.baseM）
+  roundDigits: 2,               // 取整：100 以上保留前 2 位數（8,437 → 8,400）；100 以下四捨五入成整數
+  lockMarketPrice: true,        // 應徵者產生時把價格存起來，換一批才重算
+  badCostMult: 10,              // 讀檔時存的價格 > 應有價格 × 10（或不是正數）→ 當壞資料重算
+};

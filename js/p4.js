@@ -39,8 +39,9 @@ const P4 = (() => {
     return who ? { who, mult: typeOf(who.typeId).mods.tableStayTick } : null;
   }
 
-  // ================= M＝目前每分鐘收入 =================
+  // ================= M＝目前每分鐘收入（只給除錯面板看）=================
   // 最近 5 分鐘抽水 ÷ 5，最少 baseM。剛開機／剛從離線回來（紀錄不到 1 分鐘）先用上次記下的 M。
+  // 穩定價格（企劃 8）之後，所有價格、獎勵都改用 Price（js/price.js 的 U），不能再用 M()
   function M() {
     const s = st(), w = Sim.rakeWindow(), base = C().M.baseM;
     if (w.coverSec >= C().proto.mMinCoverSec) {
@@ -112,12 +113,12 @@ const P4 = (() => {
   function collect(id, g) {
     const c = codexOf(id);
     c.got = true; c.isNew = true;
-    const m = M();
-    Game.earn(C().guests.reward.perCollectM * m);
+    const coins = Price.of(C().guests.reward.perCollectM);   // 穩定價格：10U（企劃 8 第 72-3 節）
+    Game.earn(coins);
     const s = st();
     s.flags.firstCollect = true;
     if (g) g._heartAt = s.clubAgeSec;
-    Bus.emit('collect', { id, guest: g || null, coins: C().guests.reward.perCollectM * m, count: Game.codexGotCount() });
+    Bus.emit('collect', { id, guest: g || null, coins, count: Game.codexGotCount() });
   }
   Bus.on('guestArrive', e => {
     if (!on() || !e.guest || !e.guest.typeId) return;
@@ -225,7 +226,7 @@ const P4 = (() => {
   }
   function startCard(card, ctx, offline) {
     const e = E(), s = st();
-    e.pending = { id: card.id, table: ctx.table, guest: ctx.guest, m: M(), shown: 0, offline: !!offline };
+    e.pending = { id: card.id, table: ctx.table, guest: ctx.guest, u: Price.unit(), shown: 0, offline: !!offline };   // u＝卡片出現當下的價格單位，處理完之前價格不變
     if (ctx.casino) e.pending.casino = ctx.casino;   // P9 #19：哪張娛樂桌
     e.recent = [card.id].concat(e.recent.filter(x => x !== card.id)).slice(0, 10);
     e.cooldown[card.id] = s.clubAgeSec + card.cooldownH * 3600;
@@ -258,8 +259,12 @@ const P4 = (() => {
     s.waitlist.push({ typeId, table: tableIdx, notBefore: now, until: now + waitSec });
   }
 
+  // 這張卡的價格單位（舊存檔沒有 u → 讀檔時已補；保險起見再用現在的 U）
+  const uOf = P => (P && typeof P.u === 'number' && P.u > 0 ? P.u : Price.unit());
+  // 一個金幣效果的金額（倍數 × U，取整）
+  const coinsOf = (f, P) => Price.of(Math.abs(f.m), uOf(P));
   // 選項的花費（金幣）
-  function costOf(opt, P) { return opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 && f.chance == null ? -f.m * P.m : 0), 0); }
+  function costOf(opt, P) { return opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 && f.chance == null ? coinsOf(f, P) : 0), 0); }
 
   // 套用一個效果；回傳畫面要顯示的效果小標
   // P9 穩重荷官 2★ 起：負面事件對這桌效果減半（壞的 buff 倍率差一半、客人離開人數一半）
@@ -272,7 +277,7 @@ const P4 = (() => {
     const half = t && typeof Dealers !== 'undefined' && Dealers.negHalfAt(ti);
     switch (f.t) {
       case 'coins':
-        if (f.m < 0) Game.spend(-f.m * P.m); else Game.earn(f.m * P.m);
+        if (f.m < 0) Game.spend(coinsOf(f, P)); else Game.earn(coinsOf(f, P));
         break;
       case 'heat': addHeat(f.v, 'event'); break;
       case 'buff': {
@@ -366,7 +371,7 @@ const P4 = (() => {
     const add = (cls, text) => out.push({ cls: chance ? 'fxr' : cls, text: (chance ? '有機會 ' : '') + text });
     const heatTag = v => Game.heatVisible() ? add(v > 0 ? 'fxu' : 'fxd', '熱度 ' + sign(v)) : add(v > 0 ? 'fxu' : 'fxd', '來客 ' + sign(v) + '%（' + C().events.preHeatBarBuffMin + ' 分）');
     switch (f.t) {
-      case 'coins': if (f.m > 0) add('fxu', '金幣 +' + f.m + 'M'); break;
+      case 'coins': if (f.m > 0) add('fxu', '金幣 +' + Fmt.num(coinsOf(f, P))); break;
       case 'heat': heatTag(f.v); break;
       case 'buff': {
         const good = f.kind === 'handTime' ? f.mult < 1 : f.mult > 1;
@@ -393,14 +398,14 @@ const P4 = (() => {
     }
     return out;
   }
-  // 選項的預覽：{ tags, cost（金幣）, costM, afford }
+  // 選項的預覽：{ tags, cost（扣得到的金幣，用來判斷買不買得起）, pay（畫面上顯示的花費金額；0＝免費）, afford }
   function optionView(card, idx, P) {
     const opt = card.options[idx];
     const tags = [];
     opt.effects.forEach(f => fxTagsOf(f, P, true).forEach(x => tags.push(x)));
-    const costM = opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 ? -f.m : 0), 0);
+    const pay = opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 ? coinsOf(f, P) : 0), 0);
     const cost = costOf(opt, P);
-    return { label: opt.label, isDefault: !!opt.isDefault, tags, costM, cost, afford: st().coins + 1e-6 >= cost };
+    return { label: opt.label, isDefault: !!opt.isDefault, tags, pay, cost, afford: st().coins + 1e-6 >= cost };
   }
   // 卡片文字：{table}、{guest} 換成實際的桌號與客人名字
   const casinoName = k => k === 'bac' ? '百家樂桌' : k === 'bj' ? '21 點桌' : '娛樂桌';

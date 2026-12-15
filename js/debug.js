@@ -16,6 +16,8 @@ const Debug = (() => {
     if (typeof Avatar !== 'undefined') Object.assign(window.PC, { Avatar, AvatarUI: typeof AvatarUI !== 'undefined' ? AvatarUI : null });   // P11a
     if (typeof FriendVisit !== 'undefined') Object.assign(window.PC, { FriendVisit, FriendVisitUI: typeof FriendVisitUI !== 'undefined' ? FriendVisitUI : null });   // P11b
     if (typeof Dealers !== 'undefined') Object.assign(window.PC, { Dealers, Chars: typeof Chars !== 'undefined' ? Chars : null, P9UI: typeof P9UI !== 'undefined' ? P9UI : null, Px, Bus });   // P9
+    if (typeof Price !== 'undefined') Object.assign(window.PC, { Price, CONFIG_PRICE });   // 穩定價格（企劃 8）
+    if (typeof RaidGame !== 'undefined') Object.assign(window.PC, { Raid, RaidGame, RaidUI: typeof RaidUI !== 'undefined' ? RaidUI : null, RaidPx: typeof RaidPx !== 'undefined' ? RaidPx : null, CONFIG_RAID, CONFIG_GRADE });   // P12
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
@@ -45,6 +47,9 @@ const Debug = (() => {
       ${typeof Help !== 'undefined' ? `<div class="dbg-row"><b>互助</b><button data-p10b="intro">收到介紹</button><button data-p10b="lend">收到借荷官</button><button data-p10b="like">收到讚</button></div>
       <div class="dbg-row"><b>互助</b><button data-p10b="lendBack">借出的荷官到期</button><button data-p10b="guestBack">借來的荷官到期</button><button data-p10b="day">重置今日互助次數</button><button data-p10b="read">讀收件匣</button></div>` : ''}
       ${typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="dbg-row"><b>來店</b><button data-p11b="now">好友來店（立刻）</button><button data-p11b="roll">擲一次骰</button><button data-p11b="day">重置今日來店</button></div>` : ''}
+      ${typeof RaidGame !== 'undefined' && RaidGame.on() ? `<div class="dbg-row"><b>踢館</b>保全 <select id="dbgGuard">${[0, 1, 2, 3, 4, 5, 6, 7].map(v => `<option value="${v}">Lv${v}</option>`).join('')}</select><button data-p12="guard">設保全等級</button> 段位 <select id="dbgTier">${[1, 2, 3, 4, 5].map(v => `<option value="${v}">${v}</option>`).join('')}</select><button data-p12="tier">設段位</button></div>
+      <div class="dbg-row"><b>踢館</b><button data-p12="hitWin">被踢成功</button><button data-p12="hitLose">被擋下</button><button data-p12="hit3">3 筆（總結卡）</button><button data-p12="day">重置今日踢館</button><button data-p12="read">讀踢館收件匣</button></div>
+      <div class="dbg-info" id="dbgRaid"></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -87,6 +92,14 @@ const Debug = (() => {
         if (k === 'roll') UI.toast(why[FriendVisit.roll()] || '');
         if (k === 'day') { const v = FriendVisit.V(); v.day = null; FriendVisit.ensureDay(); Game.save(); UI.toast('今日來店次數已重置'); }
       }
+      // ---- P12 踢館 ----
+      if (b.dataset.p12 === 'guard') { const lv = RaidGame.debug.setGuardLv(Number(document.getElementById('dbgGuard').value)); UI.toast('保全設成 Lv' + lv); UI.refreshSheet(); }
+      if (b.dataset.p12 === 'hitWin') RaidGame.debug.recv({ win: true });
+      if (b.dataset.p12 === 'hitLose') RaidGame.debug.recv({ win: false });
+      if (b.dataset.p12 === 'hit3') { RaidGame.debug.recv({ win: true, name: '轉角撲克屋' }); RaidGame.debug.recv({ win: false, kind: 'street', name: '夜貓牌室' }); RaidGame.debug.recv({ win: false, kind: 'god', name: '金獅俱樂部' }); }
+      if (b.dataset.p12 === 'day') { RaidGame.debug.resetDay(); UI.toast('今天的踢館次數重置了'); }
+      if (b.dataset.p12 === 'read') RaidGame.debug.readNow().then(ok => UI.toast(ok ? '讀完踢館收件匣' : '現在讀不了（沒綁定、還沒比對完或沒網路）'));
+      if (b.dataset.p12 === 'tier') { const lv = Math.max(1, Math.min(5, Number(document.getElementById('dbgTier').value) || 1)); Game.S.fameTierLv = lv; Game.save(); if (typeof Social !== 'undefined') Social.publishSoon(); UI.toast('名氣段位設成 ' + lv + '（手數、桌數夠的話之後會自動升回來）'); UI.refreshSheet(); }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }
@@ -128,6 +141,8 @@ const Debug = (() => {
       refresh();
     });
     setInterval(refresh, 500);
+    // 借出／歸還荷官、踢館後馬上更新那一行（不等 0.5 秒）
+    if (typeof Bus !== 'undefined') ['helpSent', 'helpLendBack', 'raidSent', 'raidInbox'].forEach(ev => Bus.on(ev, () => refresh()));
   }
 
   function refresh() {
@@ -135,6 +150,11 @@ const Debug = (() => {
     if (!info || !Game.S) return;
     const s = Game.S;
     info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜口碑 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
+    const ri = document.getElementById('dbgRaid');
+    if (ri && typeof RaidGame !== 'undefined' && s.raid) {
+      const df = RaidGame.defense(), d = RaidGame.aceDealer(), pf = RaidGame.publicFields();
+      ri.textContent = `防守 −${df.total}%（保全 ${df.guard}＋王牌 ${df.ace}）｜保全 Lv${RaidGame.guardLv()}（段位上限 ${RaidGame.guardTierMax()}）｜王牌 ${d ? Dealers.nameOf(d) + (RaidGame.isLent(d) ? '・外借中' : '') : '—'}｜Σbb ${Fmt.num(RaidGame.sumBB())}｜保險箱 ${Fmt.num(RaidGame.vault())}｜公開 cash ${Fmt.num(pf.cash)} df ${pf.df} gl ${pf.gl} ad ${pf.ad || 'null'}｜今天踢 ${s.raid.used}/${CONFIG_RAID.limits.perDay}｜保護 ${RaidGame.shieldLeftMs() > 0 ? Help.fmtLeft(RaidGame.shieldLeftMs()) : '—'}｜紀錄 ${s.raid.log.length}/${s.raid.out.length}`;
+    }
     const a = Sync.status();
     const c = document.getElementById('dbgCloud');
     if (c) c.textContent = `後端 ${a.mode === 'real' ? '真 Firebase' : '模擬'}${Cloud.why ? '（' + Cloud.why + '）' : ''}｜uid ${a.uid || '—'}｜${a.anon ? '訪客' : a.email}｜${a.offline ? '斷線中' : '連線'}｜伺服器時間差 ${a.serverDiff == null ? '未取得' : (a.serverDiff / 1000).toFixed(1) + ' 秒'}｜已比對 ${a.reconciled ? '是' : '否'}｜rev ${s.rev}/${s.syncedRev}${a.error ? '｜錯誤 ' + a.error : ''}`;

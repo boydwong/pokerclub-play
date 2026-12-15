@@ -384,6 +384,7 @@ const Scene = (() => {
       const p = L.path[Math.min(L.path.length - 1, Math.floor(L.d))];
       Px.drawWalker(c, { g: look(L.g), st: p }, tick);
     });
+    drawGuardAtDoor(c, H, st().raid ? st().raid.guardLv : 0);   // P12 保全石頭（Lv1 起站在門口右邊）
     drawBigPotFx(c);
     drawBbjHitFx(c);
     drawFoodBubbles(c);
@@ -559,6 +560,19 @@ const Scene = (() => {
   const hitAnnex = (lx, ly) => ANNEX() > 0 && ly >= 0 && ly < ANNEX() - 4;
   const boardPoint = () => { const B = BOARD(); return { x: B.x + 38, y: B.y + 30, y2: B.y + 32 }; };
   const annexPoint = () => ({ x: 52, y: 34, y2: 70 });
+
+  // ---- P12 保全「石頭」：Lv0 不出現；Lv1 起站在門口地墊右邊、和門底對齊（美術規範 16-7）----
+  // 待機：每 3 秒呼吸下沉 1px、每 6 秒轉頭一次；減少動態時不動。只站著，不做抓人、打架的動作
+  // 參觀別人的店也用這個（js/socialui.js 傳對方公開資料的 gl）
+  function drawGuardAtDoor(c, H, lv, t) {
+    if (!lv || lv < 1 || typeof RaidPx === 'undefined') return;
+    const P = (typeof CONFIG_RAID !== 'undefined' && CONFIG_RAID.proto) || { guardBreathSec: 3, guardTurnSec: 6, guardDoorDx: 42 };
+    const tk = reducedMotion ? 0 : (t == null ? tick : t);
+    const br = Math.round(P.guardBreathSec * 8), tu = Math.round(P.guardTurnSec * 8);   // 一格 125ms
+    const sink = tk % br >= br - 4 ? 1 : 0;
+    const turn = tk % tu >= tu - 4 ? ((Math.floor(tk / tu) % 2) ? 1 : -1) : 0;
+    RaidPx.drawGuard(c, lv, 72 + P.guardDoorDx, H - 17 + sink, 1, { turn });
+  }
 
   // ---- P4 場上記號：收錄愛心、事件驚嘆號、門口等位的客人、段位 5 金色招牌、名人牆 ----
   let legendFx = 0;   // 黑桃夫人進門光暈結束的時間（performance.now 毫秒）
@@ -999,7 +1013,7 @@ const Scene = (() => {
     pathSeatToSeat, addOverlay, hitTable, hitGuest, TABLE_CX,   // P10a
     movers, AISLE_X, get tick() { return tick; },      // P11a 老闆巡桌
     set tick(v) { tick = v; }, get ambient() { return ambient; }, serveRoute, behindTable,   // 測試用：服務生路線檢查、指定格數截圖
-    casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY,
+    casinoFloat, focusCasino, casinoPoint, casinoAnimDone, OY, drawGuardAtDoor,
     ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },
     get reducedMotion() { return reducedMotion; },

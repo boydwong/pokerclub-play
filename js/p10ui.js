@@ -51,7 +51,7 @@ const P10UI = (() => {
     return cv;
   }
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-  const mTxt = m => (Math.round(m * 100) / 100) + 'M';
+  const mTxt = m => Fmt.num(Price.of(m));   // 倍數 → 實際金額（企劃 8：畫面不再出現「M」）
 
   // ================= 小心願：場景上的泡泡 =================
   let card = null;        // { w, el, choose }
@@ -152,7 +152,7 @@ const P10UI = (() => {
     d.btns.forEach(b => {
       const btn = el('button', 'btn btn-gold px', b.label);
       btn.dataset.k = b.k;
-      if (b.m) { btn.dataset.m = b.m; btn.appendChild(el('small', 'num', '約 ' + Fmt.num(Wishes.costCoins(b.m)))); }
+      if (b.m) btn.dataset.m = b.m;   // 金額已經寫在按鈕上（「送（250）」）
       bb.appendChild(btn);
     });
     const no = el('button', 'btn btn-ghost px', '算了'); no.dataset.k = 'no';

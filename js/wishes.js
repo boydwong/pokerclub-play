@@ -13,7 +13,6 @@ const Wishes = (() => {
   const pickOne = a => a[Math.floor(Math.random() * a.length)];
   const typeCfg = id => W().types.find(x => x.id === id);
   const LEGEND = () => typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.legend ? CONFIG_CHARS.legend.id : 'spade';
-  const M = () => P4.M();
 
   let list = [];          // 畫面上的泡泡 { id, type, gid, ti, other:{gid, ti}, age }
   let seq = 0;
@@ -124,11 +123,11 @@ const Wishes = (() => {
   }
 
   // ---- 完成 ----
-  // 可以付錢嗎（花費 M 的倍數 → 金幣）
-  const costCoins = m => (m || 0) * M();
+  // 可以付錢嗎（花費 U 的倍數 → 金幣；企劃 8 穩定價格）
+  const costCoins = m => Price.of(m || 0);
   const canPay = m => st().coins + 1e-6 >= costCoins(m);
   function finish(w, L, tipM, extra) {
-    const tip = (tipM || 0) * M();
+    const tip = Price.of(tipM || 0);
     if (tip > 0) Game.earn(tip);
     WS().done++;
     if (L.g.typeId) P4.seeType(L.g.typeId, W().sightOnDone, L.ti, L.g);

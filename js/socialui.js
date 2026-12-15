@@ -219,7 +219,7 @@ const SocialUI = (() => {
     if (Social.bound()) Social.loadFriends(false);
   }
   function render(sh, force) {
-    const b = Social.bound(), key = [tab, Social.ver, uiVer, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : ''].join('|');
+    const b = Social.bound(), key = [tab, Social.ver, uiVer, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : '', typeof RaidUI !== 'undefined' ? RaidUI.kickKey() : ''].join('|');
     if (!force && key === builtKey) return;
     builtKey = key;
     const keepVal = sh.querySelector('.fr-in') ? sh.querySelector('.fr-in').value : '';
@@ -232,6 +232,7 @@ const SocialUI = (() => {
     sh.appendChild(body);
     sh.appendChild(meEl());
     SocialPx.paint(sh);
+    if (typeof RaidPx !== 'undefined') RaidPx.paint(sh);   // P12c 稱號圖示（皇冠、盾牌）
     const inp = sh.querySelector('.fr-in');
     if (inp) {
       inp.value = keepVal;
@@ -287,13 +288,17 @@ const SocialUI = (() => {
     const mid = el('div', 'rk-mid');
     const nm = el('div', 'rk-nm');
     nm.appendChild(el('span', 'rk-nmt', r.name));
+    if (typeof RaidUI !== 'undefined') nm.appendChild(RaidUI.titleIcons(r.uid));   // P12c 稱號圖示（名字截斷、圖示永遠露出）
     if (r.me) nm.appendChild(el('span', 'rk-tag me', '你'));
     else if (opt.friend) nm.appendChild(el('span', 'rk-tag fr', '好友'));   // P11c：好友都是互相的，沒有「已加」了
     else if (opt.req) nm.appendChild(el('span', 'rk-tag req', '已申請'));
     if (opt.fresh) nm.appendChild(el('span', 'rk-tag new', '新'));
     mid.appendChild(nm);
     mid.appendChild(el('div', 'rk-tier', (av ? r.ownerName + '・' : '') + 'Lv.' + r.tierLv + ' ' + tierName(r.tierLv) + (opt.sub ? '・' + opt.sub : '')));
-    b.append(noEl, badge, mid, el('span', 'rk-life num', Fmt.num(r.life)), el('span', 'go', '›'));
+    // P12b 踢館鈕：有鈕的列拿掉 ›；不能踢的原因放在名字下面
+    const kv = !r.me && typeof RaidUI !== 'undefined' ? RaidUI.kickEl(r, 'rank') : null;
+    if (kv && kv.w) mid.appendChild(kv.w);
+    b.append(noEl, badge, mid, el('span', 'rk-life num', Fmt.num(r.life)), kv ? kv.k : el('span', 'go', '›'));
     return b;
   }
   function stateCard(body, kind, retryAct) {
@@ -317,6 +322,7 @@ const SocialUI = (() => {
     if (!R.list.length) body.appendChild(el('div', 'rk-empty', '還沒有人上榜，綁定 Google 後你就是第一名！'));
     const me = Cloud.user ? Cloud.user.uid : '';
     const F = Social.friends.list || [];
+    if (typeof RaidUI !== 'undefined') { const ki = RaidUI.kickInfoEl(); if (ki) body.appendChild(ki); RaidGame.wantShields(R.list.map(r => r.uid)); }   // P12b
     R.list.forEach((r, i) => {
       const f = F.find(x => x.uid === r.uid);
       const row = r.uid === me ? Object.assign(Social.selfRow(), { life: r.life }) : r;
@@ -351,6 +357,7 @@ const SocialUI = (() => {
     if (vl) body.insertBefore(vl, body.children[1] || null);   // 加好友卡下面
     if (fvOn && !F.list.length) body.appendChild(el('div', 'rk-empty fv-empty', CONFIG_SOCIAL.hints.noFriend));
     else if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 送出申請，對方接受後就是好友'));
+    if (typeof RaidGame !== 'undefined' && RaidGame.on()) RaidGame.wantShields(F.list.map(f => f.uid));   // P12b
     rows.forEach((x, i) => body.appendChild(rowEl(x.r, i + 1, x.opt)));
   }
   // 小頭像（40px；small＝32px）：有化身用化身，沒有用好友小圖
@@ -639,7 +646,7 @@ const SocialUI = (() => {
       drawTop();
       bindMap(map);
       clearInterval(V.timer);
-      V.timer = setInterval(() => { if (V && !document.hidden) { V.tick++; paintMap(); } }, CONFIG.social.visitFrameMs);
+      V.timer = setInterval(() => { if (V && !document.hidden) { V.tick++; paintMap(); if (typeof RaidUI !== 'undefined' && V.state === 'ok' && V.kk !== RaidUI.kickKey()) drawTop(); } }, CONFIG.social.visitFrameMs);
       paintMap();
     }
     SocialPx.paint(r);
@@ -655,7 +662,8 @@ const SocialUI = (() => {
     r1.appendChild(el('button', 'v-back px', '‹ 返回', { 'data-v': 'back' }));
     const mid = el('div', 'v-mid');
     mid.appendChild(el('span', 'v-chip', '參觀中'));
-    mid.appendChild(el('div', 'v-name', p.name));
+    if (typeof RaidUI !== 'undefined') mid.appendChild(RaidUI.nameWithTitle('v-name', p.name, V.uid));   // P12c 標題後面只放稱號圖示
+    else mid.appendChild(el('div', 'v-name', p.name));
     r1.appendChild(mid);
     const me = Cloud.user && Cloud.user.uid === V.uid;
     const fs = el('div', 'v-fr');
@@ -678,7 +686,18 @@ const SocialUI = (() => {
     life.append(cvs('icon', 'coin', 9, 9, 'width:18px;height:18px'), el('span', null, '累計收入 ' + Fmt.num(p.life)));
     r2.append(lv, life);
     t.append(r1, r2);
+    // P12b 參觀列下面一排：踢館鈕＋不能踢的原因（v-fr 保持原樣）
+    const kv = !me && typeof RaidUI !== 'undefined' ? RaidUI.kickEl(p, 'visit') : null;
+    if (kv) {
+      const r3 = el('div', 'v-acts');
+      r3.appendChild(kv.k);
+      if (kv.w) r3.appendChild(kv.w);
+      t.appendChild(r3);
+      RaidGame.wantShields([V.uid]);
+    }
+    if (V) V.kk = typeof RaidUI !== 'undefined' ? RaidUI.kickKey() : '';
     SocialPx.paint(t);
+    if (typeof RaidPx !== 'undefined') RaidPx.paint(t);
   }
   async function onVisitClick(e) {
     const b = e.target.closest('[data-v]');
@@ -686,6 +705,7 @@ const SocialUI = (() => {
     const a = b.dataset.v;
     if (a === 'back') closeVisit();
     else if (a === 'help') HelpUI.openCard(V.uid);   // P10b
+    else if (a === 'kick') { if (typeof RaidUI !== 'undefined') RaidUI.kickClick(V.uid, V.pub); }   // P12b
     else if (a === 'home') { closeVisit(); UI.closeSheet(); }
     else if (a === 'add') {
       b.disabled = true;
@@ -835,6 +855,7 @@ const SocialUI = (() => {
     const avOn = typeof AvatarUI !== 'undefined' && Avatar.on();
     Px.drawDesk(c, tt, 164, Hs - 36, avOn ? AvatarUI.counterDrawer(p, tt, CONFIG.social.visitFrameMs) : null);
     Px.drawDoorMat(c, 72, Hs);
+    if (p.gl) Scene.drawGuardAtDoor(c, Hs, p.gl, tt * 2);   // P12：對方的保全（公開資料 gl）
     const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(V.off, 0, cam, VW, cv.height / SS, 0, 0, cv.width, cv.height);

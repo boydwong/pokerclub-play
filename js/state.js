@@ -140,6 +140,8 @@ const Game = (() => {
       friendCache: null,
       // ---- P11c 好友申請（js/social.js）：舊關係轉換做過了沒（帳號 uid）、「已成為好友」通知與申請紅點看到哪個時間 ----
       frq: { mig: null, okSeen: 0, rqSeen: 0 },
+      // ---- P12 踢館（js/raidgame.js）：保全、王牌荷官、紀錄 ----
+      raid: typeof RaidGame !== 'undefined' && RaidGame.on() ? RaidGame.fresh() : null,
     };
   }
 
@@ -487,6 +489,7 @@ const Game = (() => {
     if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
     if (typeof FriendVisit !== 'undefined') FriendVisit.sanitize(d, s);   // P11b 好友來店：舊存檔沒有 → 預設值；壞快取 → null（好友不會來，等重讀）
+    if (typeof RaidGame !== 'undefined') RaidGame.sanitize(d, s);   // P12 踢館：舊存檔沒有 → 預設值、壞值清掉（要在荷官之後：王牌荷官要真的存在）
     if (typeof Help !== 'undefined') Help.sanitize(d, s);       // P10b 好友互助：舊存檔沒有 → 預設值、壞資料清掉（要在荷官之後：借出的荷官要真的存在）
     s.treatAt = d.treatAt == null ? null : num(d.treatAt, null, 0);
     const lg = d.legend && typeof d.legend === 'object' ? d.legend : {};
@@ -526,7 +529,7 @@ const Game = (() => {
         id: p.id,
         table: Number.isInteger(p.table) && p.table >= 0 && p.table < s.tables.length ? p.table : null,
         guest: ids.includes(p.guest) ? p.guest : null,
-        m: num(p.m, 0, 0),
+        u: typeof p.u === 'number' && Number.isFinite(p.u) && p.u > 0 && p.u <= Price.unitOf(s.tables) * CONFIG_PRICE.badCostMult ? p.u : Price.unitOf(s.tables),   // 穩定價格：舊存檔只有 m（舊的 M）→ 丟掉，用讀檔當下的 U
         shown: num(p.shown, 0, 0),
         offline: p.offline === true,
       };

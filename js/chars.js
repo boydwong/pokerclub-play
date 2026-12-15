@@ -167,10 +167,10 @@ const Chars = (() => {
     if (!legendReady() || legendHere()) return;
     if (Math.random() < LEG().chance) spawnLegend();
   }
-  // 她離開時留下一張黑桃 A：coins +30M
+  // 她離開時留下一張黑桃 A：coins +30U（穩定價格）
   Bus.on('guestLeave', e => {
     if (!on() || !e.guest || e.guest.typeId !== LEG().id) return;
-    const coins = LEG().leaveCoinsM * P4.M();
+    const coins = Price.of(LEG().leaveCoinsM);
     Game.earn(coins);
     Bus.emit('legendLeave', { ti: st().tables.indexOf(e.table), coins });
   });

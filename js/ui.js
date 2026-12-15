@@ -81,12 +81,12 @@ const UI = (() => {
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
     if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
     setTab(tabOf(kind));
-    sh.classList.toggle('codex', kind === 'codex' || kind === 'market');
+    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'defense' || kind === 'defAce');   // P12 防守面板也用整頁版型
     sh.classList.toggle('rankpage', kind === 'rank');
     if (kind === 'rank' || kind === 'market') sh.scrollTop = 0;
   }
   // 面板 → 底部哪一格亮起來
-  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
+  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market' || kind === 'defense' || kind === 'defAce') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
     if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
@@ -149,6 +149,7 @@ const UI = (() => {
       // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
       setHTML(q('casRows'), casinoClubRows());
       if (p9On()) { const h9 = P9UI.clubRows(); if (q('p9rows')._html !== h9) { setHTML(q('p9rows'), h9); } P9UI.updateClub(sh); }   // P9 人力市場、場務經理
+      if (typeof RaidUI !== 'undefined') { const hr = RaidUI.clubRow(); if (q('raidRow')._html !== hr) { setHTML(q('raidRow'), hr); RaidUI.paint(q('raidRow')); } }   // P12 防守
       if (typeof P8UI !== 'undefined' && q('p8rows')._html !== P8UI.clubRows()) { setHTML(q('p8rows'), P8UI.clubRows()); P8UI.paintClubRows(q('p8rows')); }   // P8 餐飲區、壞牌彩池
       setText(q('lockT'), '之後的版本推出');
       setHTML(q('branch'), p4 && lv >= 5 ? '<div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div><div class="up-mid"><div class="nm">開分店</div><div class="ef">在別的城市開第二間俱樂部</div></div><span class="lock-cond">即將開放</span></div>' : '');
@@ -157,6 +158,8 @@ const UI = (() => {
       const key = P8UI.sheetKey(sheetKind);
       if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = P8UI.build(sheetKind); paintIcons(sh); P8UI.afterRender(sheetKind, sh); sh.scrollTop = top; }
       P8UI.update(sheetKind, sh);
+    } else if (typeof RaidUI !== 'undefined' && RaidUI.KINDS.includes(sheetKind)) {
+      RaidUI.render(sh, sheetKind, force);   // P12 防守面板、王牌荷官清單（js/raidui.js）
     } else if (sheetKind === 'market') {
       if (typeof P9UI !== 'undefined') P9UI.render(sh, force);   // P9 人力市場（js/p9ui.js）
     } else if (sheetKind === 'rank') {
@@ -319,6 +322,7 @@ const UI = (() => {
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
+    if (typeof RaidUI !== 'undefined') { const r = RaidUI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P12 防守
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
     if (p9On()) { const r = P9UI.onAct(act, b, sheetKind === 'casino' ? sheetTable : null); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P9 人力市場、改名、經理
     if (typeof P8UI !== 'undefined') { const r = P8UI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P8 彩池、餐飲
@@ -384,6 +388,7 @@ const UI = (() => {
         <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
       <div class="ups">
         <div data-k="p9rows" style="display:contents"></div>
+        <div data-k="raidRow" style="display:contents"></div>
         <div data-k="p8rows" style="display:contents"></div>
         <div data-k="casRows" style="display:contents"></div>
         <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
@@ -702,6 +707,9 @@ const UI = (() => {
     { id: 'bar', when: () => p8food() && Food.barUnlocked() && !Food.built('bar'), text: () => CONFIG_P5.hints.bar, target: () => ({ el: sheetKind === 'club' ? '#sheet [data-act="food"]' : '.tab[data-tab="club"]' }) },
     { id: 'kitchen', when: () => p8food() && Food.kitchenUnlocked() && !Food.built('kitchen') && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.kitchen, target: () => ({ map: Scene.annexPoint() }) },
     { id: 'lateNight', when: () => p8food() && Food.lateOn() && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.lateNight, target: () => ({ map: Scene.annexPoint() }) },
+    // ---- P12b 踢館：段位 3 第一次（企劃第 64 節）----
+    { id: 'raidUnlock', when: () => typeof RaidGame !== 'undefined' && RaidGame.on() && st().fameTierLv >= CONFIG_RAID.unlockFameLv, text: () => CONFIG_RAID.text.unlock,
+      target: () => ({ el: sheetKind === 'club' ? '#sheet [data-row="raid"]' : '.tab[data-tab="club"]' }) },
   ];
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
   // P9：「荷官{name}越熟練…點{pron}升級」用 1 號桌（或第一張有正式荷官的桌）的荷官
@@ -832,6 +840,7 @@ const UI = (() => {
     el.textContent = msg;
     el.classList.toggle('ok', kind === 'ok');
     el.classList.toggle('mute', kind === 'mute');
+    el.classList.toggle('warn', kind === 'warn');   // P12 橘框提示（借出王牌荷官）
     el.classList.toggle('low', !$('#sheet').classList.contains('hidden'));   // 面板開著：提示條改到畫面底部，不擋頁籤
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
@@ -892,6 +901,7 @@ const UI = (() => {
     if (typeof AvatarUI !== 'undefined') AvatarUI.frame(dtMs); // P11a 解鎖檢查、編輯器預覽動畫
     if (typeof FriendVisitUI !== 'undefined') FriendVisitUI.frame(dtMs); // P11b 好友來店：畫面開著每 10 分鐘擲一次
     if (typeof SocialUI !== 'undefined' && SocialUI.frame) SocialUI.frame(dtMs); // P11c 好友申請紅點、「已成為好友」通知條
+    if (typeof RaidUI !== 'undefined' && RaidUI.frame) RaidUI.frame(dtMs); // P12b 踢館：紅點、被踢館小卡
     if (hintNow) placeHint();
     slowAcc += dtMs;
     if (slowAcc >= 200) {

@@ -4,7 +4,7 @@
 // 存檔欄位（Game.S）：
 //   dealers: [{ id 名冊 id, lv 等級, at 在哪（撲克桌的索引 0～／'bj'／'bac'／null＝替補）, nick 暱稱（沒改＝null）}]
 //            P11c 起每位多 grade（稀有度 common／rare／epic／legendary）、skill（特殊技能，現在 null）
-//   market:  { slots: [{ id }｜{ id:null, refillAt }]（3 格）, nextRefreshAt（俱樂部秒數）, bonus: { id, until }｜null }
+//   market:  { slots: [{ id, cost }｜{ id:null, refillAt }]（3 格）, nextRefreshAt（俱樂部秒數）, bonus: { id, until, cost }｜null }（cost＝產生時存好的招募價格）
 //   manager: 有沒有請場務經理；staffNick: { bartender, chef, manager }（沒改＝null）
 // 會發出的 Bus 事件：dealerHire {d}、dealerMove {d}、dealerUp {d}、managerHire
 const Dealers = (() => {
@@ -19,7 +19,7 @@ const Dealers = (() => {
   const byId = id => list().find(d => d.id === id) || null;
   const starOf = d => (R(d.id) || { star: 1 }).star;
   // P11c 稀有度預留：每位荷官（存檔）帶 grade（common／rare／epic／legendary）、skill（特殊技能代號，現在一律 null）
-  //   新請的荷官照名冊的 grade（現在全部普通）；之後抽卡（P17）抽到的稀有荷官，存檔上的 grade 會和名冊不同
+  //   新請的荷官照名冊的 grade（P12 起 3★＝稀有、其他普通）；之後抽卡（P17）抽到的稀有荷官，存檔上的 grade 會和名冊不同
   const GRADES = () => (typeof CONFIG_GRADE !== 'undefined' ? CONFIG_GRADE.list : ['common', 'rare', 'epic', 'legendary']);
   const gradeDef = id => (R(id) && GRADES().includes(R(id).grade) ? R(id).grade : 'common');
   const gr = o => { o.grade = gradeDef(o.id); o.skill = null; return o; };
@@ -28,7 +28,11 @@ const Dealers = (() => {
   const specName = sp => C().specialties[sp] ? C().specialties[sp].name : '';
   const maxLv = d => C().maxLvByStar[starOf(d)] || 6;
   const fameOk = lv => !Game.p4On() || st().fameTierLv >= lv;
-  const M = () => (Game.p4On() && typeof P4 !== 'undefined') ? P4.M() : (typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.M.baseM : 100);
+  // 穩定價格（企劃 8 第 73 節）：應徵者產生時用當下的 U 把價格算好存起來，畫面重畫、重開都不變
+  const priceOf = (id, tables) => Price.of(C().market.hireCostM[R(id).star], tables ? Price.unitOf(tables) : undefined);
+  const slotOf = id => ({ id, cost: priceOf(id) });
+  // 讀檔時：存的價格不是正數、或比應有價格 ×10 還貴 → 壞資料，用讀檔當下的 U 重算
+  const costOk = (id, c, tables) => typeof c === 'number' && Number.isFinite(c) && c > 0 && c <= C().market.hireCostM[R(id).star] * Price.unitOf(tables) * CONFIG_PRICE.badCostMult;
 
   // ================= 新遊戲 =================
   function fresh() {
@@ -166,7 +170,7 @@ const Dealers = (() => {
     m.slots = [];
     for (let i = 0; i < C().market.slots; i++) {
       const id = pickCandidate(rollStar(), keep.concat(m.slots.map(x => x.id).filter(Boolean)));
-      m.slots.push(id ? { id } : { id: null, refillAt: null });
+      m.slots.push(id ? slotOf(id) : { id: null, refillAt: null });
     }
     m.nextRefreshAt = s.clubAgeSec + C().market.refreshHours * HOUR;
     Bus.emit('marketRefresh', {});
@@ -179,7 +183,7 @@ const Dealers = (() => {
     m.slots.forEach((x, i) => {
       if (x.id || x.refillAt == null || s.clubAgeSec < x.refillAt) return;
       const id = pickCandidate(rollStar(), shownIds());
-      m.slots[i] = id ? { id } : { id: null, refillAt: null };
+      m.slots[i] = id ? slotOf(id) : { id: null, refillAt: null };   // 補上的這一位用當下的 U
     });
     if (m.bonus && (s.clubAgeSec >= m.bonus.until || hired(m.bonus.id))) m.bonus = null;
   }
@@ -188,10 +192,14 @@ const Dealers = (() => {
     const m = mk(), s = st();
     const id = pickCandidate(star, shownIds());
     if (!id) return null;
-    m.bonus = { id, until: s.clubAgeSec + hours * HOUR };
+    m.bonus = { id, until: s.clubAgeSec + hours * HOUR, cost: priceOf(id) };
     return id;
   }
-  const hireCost = id => C().market.hireCostM[R(id).star] * M();
+  // 招募價格＝存著的價格（不重算）；萬一找不到（不在名單上）才照當下的 U 算
+  function hireCost(id) {
+    const m = mk(), x = m.slots.find(v => v.id === id) || (m.bonus && m.bonus.id === id ? m.bonus : null);
+    return x && x.cost > 0 ? x.cost : priceOf(id);
+  }
   // 招募：slot＝0～2 或 'bonus'。招來的人先補到「代班荷官」的撲克桌，沒有就當替補
   function hire(slot) {
     if (!marketUnlocked() || isFull()) return null;
@@ -231,7 +239,7 @@ const Dealers = (() => {
 
   // ================= 場務經理 =================
   const managerUnlocked = () => on() && Game.p4On() && st().fameTierLv >= CONFIG_P5.staff.manager.unlockFameLv;
-  const managerCost = () => CONFIG_P5.staff.manager.hireCostM * M();
+  const managerCost = () => Price.of(CONFIG_P5.staff.manager.hireCostM);   // 只有一位、不用存：照當下的 U（買桌／升盲注才變）
   function hireManager() {
     if (!managerUnlocked() || st().manager) return false;
     if (!Game.spend(managerCost())) return false;
@@ -366,7 +374,9 @@ const Dealers = (() => {
         if (at != null) places.add(at);
         const r = R(x.id);
         const o = { id: x.id, lv: int(x.lv, 0, 0, C().maxLvByStar[r.star]), at, nick: cleanNick(x.nick) };
-        o.grade = GRADES().includes(x.grade) ? x.grade : gradeDef(x.id);              // P11c 舊存檔沒有 → 照名冊（普通）
+        o.grade = GRADES().includes(x.grade) ? x.grade : gradeDef(x.id);              // P11c 舊存檔沒有 → 照名冊
+        // P12 Captain 決定：名冊 3★ 改成稀有 → 舊存檔存著「普通」的也補成名冊的等級（只往上補，不會把抽卡抽到的高等級降回去）
+        if (GRADES().indexOf(o.grade) < GRADES().indexOf(gradeDef(x.id))) o.grade = gradeDef(x.id);
         o.skill = typeof x.skill === 'string' && /^[a-z0-9_]{1,24}$/.test(x.skill) ? x.skill : null;
         const xp = num(x.xp, 0, 0, 100);   // P10b 帶桌經驗（小時）：沒有就不加這個欄位
         if (xp > 0) o.xp = xp;
@@ -416,12 +426,12 @@ const Dealers = (() => {
     const inSlots = new Set();
     src.forEach(x => {
       const id = x && okId(x.id);
-      if (id && !inSlots.has(id)) { inSlots.add(id); s.market.slots.push({ id }); }
+      if (id && !inSlots.has(id)) { inSlots.add(id); s.market.slots.push({ id, cost: costOk(id, x.cost, s.tables) ? x.cost : priceOf(id, s.tables) }); }   // 舊存檔沒有價格 → 用讀檔當下的 U 補上
       // refillAt：null＝抽不到人、等下次換一批（照存）；原本有人但不能用（已招募、名冊沒有）→ 0＝馬上補
       else s.market.slots.push({ id: null, refillAt: x && x.id == null && x.refillAt === null ? null : x && x.refillAt != null ? num(x.refillAt, 0, 0) : 0 });
     });
     if (s.market.slots.length && s.market.slots.length < C().market.slots) while (s.market.slots.length < C().market.slots) s.market.slots.push({ id: null, refillAt: 0 });
-    if (m.bonus && typeof m.bonus === 'object' && okId(m.bonus.id) && !inSlots.has(m.bonus.id)) s.market.bonus = { id: m.bonus.id, until: num(m.bonus.until, 0, 0) };
+    if (m.bonus && typeof m.bonus === 'object' && okId(m.bonus.id) && !inSlots.has(m.bonus.id)) s.market.bonus = { id: m.bonus.id, until: num(m.bonus.until, 0, 0), cost: costOk(m.bonus.id, m.bonus.cost, s.tables) ? m.bonus.cost : priceOf(m.bonus.id, s.tables) };
   }
 
   // ================= 除錯 =================

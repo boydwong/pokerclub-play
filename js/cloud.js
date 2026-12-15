@@ -71,6 +71,109 @@ const Cloud = (() => {
     const setEdge = (db, a, b, v) => { (db.friends[a] = db.friends[a] || {})[b] = v; };
     const delEdge = (db, a, b) => { if (db.friends[a]) delete db.friends[a][b]; };
     const deny = why => { throw err('permission-denied', why); };
+
+    // ---- P12b 踢館：raidbox／raidtix／raidshield／raidweek 的規則（和 firestore.rules 同樣的檢查）----
+    // 模擬後端的派遣票 key 用「uid|day|n」（模擬帳號 uid 有底線；真後端文件 ID 是 {uid}_{day}_{n}）
+    const HOUR = 3600000;
+    const NOW_MARK = '__now';   // 等於真後端的 serverTimestamp()：規則要求 createdAt／last／at ＝ 伺服器時間
+    const tixKey = (u, day, n) => u + '|' + day + '|' + n;
+    const raidDb = db => { soc(db); db.rbox = db.rbox || {}; db.rtix = db.rtix || {}; db.rshield = db.rshield || {}; db.rweek = db.rweek || {}; return db; };
+    const BOX_KEYS = ['t', 'from', 'fromName', 'fromId', 'day', 'kind', 'style', 'win', 'prize', 'fee', 'rate', 'def', 'n', 'src', 'createdAt'];
+    // 成功：對方保護＋自己本週贏到的錢；失敗：對方本週擋下 +1
+    function raidCompanions(db, me, to, docId, d, now) {
+      const day = twDay(now), out = [];
+      const sb = db.rshield[to];
+      if (d.win) out.push({ k: 'shield', uid: to, d: { last: NOW_MARK, day, wins: sb && sb.day === day ? sb.wins + 1 : 1, ref: docId } });
+      const w = Raid.weekOf(now), who = d.win ? me : to;
+      const old = (db.rweek[w] && db.rweek[w][who]) || { rw: 0, rb: 0 };
+      out.push({ k: 'week', w, uid: who, d: d.win ? { rw: old.rw + d.prize, rb: old.rb, at: NOW_MARK, rt: to, ref: docId } : { rw: old.rw, rb: old.rb + 1, at: NOW_MARK, rt: to, ref: docId } });
+      return out;
+    }
+    // 一批寫入照規則檢查：不合格回傳原因
+    function raidBad(db, me, ops, now) {
+      raidDb(db);
+      if (!Array.isArray(ops) || !ops.length) return '沒有寫入';
+      if (!isG(db, me)) return '訪客不能踢館';
+      const L = CONFIG_RAID.limits, day = twDay(now);
+      const boxes = ops.filter(o => o && o.k === 'box');
+      const inBatch = (to, id) => boxes.find(b => b.to === to && b.id === id);
+      for (const o of ops) {
+        const d = o && o.d;
+        if (!d || typeof d !== 'object' || Array.isArray(d)) return '資料不對';
+        if (o.k === 'box') {
+          const to = o.to;
+          if (typeof to !== 'string' || !to || to === me) return '不能踢自己';
+          if (!has(d, BOX_KEYS)) return '欄位不對';
+          if (d.from !== me) return '踢的人要是自己';
+          if (d.t !== 'raid' && d.t !== 'rv') return '種類不對';
+          if (!okStr(d.fromName, 48)) return '店名不對';
+          if (!idOf(db, d.fromId, me)) return '遊戲 ID 要是自己的';
+          if (d.day !== day) return '日期要用伺服器時間算';
+          if (!CONFIG_RAID.order.includes(d.kind) || !CONFIG_RAID.styles.includes(d.style) || typeof d.win !== 'boolean') return '賭客、遊戲、勝負不對';
+          if (!isInt(d.prize) || d.prize < 1 || !isInt(d.fee) || d.fee < 0) return '金額要是整數';
+          if (!isInt(d.rate) || d.rate < 10 || d.rate > 60 || !isInt(d.def) || d.def < 0 || d.def > 20) return '勝率、防守不對';
+          if (d.createdAt !== NOW_MARK) return '時間要用伺服器時間';
+          if (d.t === 'raid') {
+            if (!isInt(d.n) || d.n < 0 || d.n >= L.perDay || d.src !== null) return '派遣票號不對';
+            if (o.id !== day + '_' + me + '_r') return '文件 ID 不對';
+          } else {
+            if (d.n !== null || typeof d.src !== 'string' || !d.src || d.src.length > 200) return '復仇要有原文件';
+            if (o.id !== 'rv_' + d.src) return '文件 ID 不對';
+          }
+          if (db.rbox[to] && db.rbox[to][o.id]) return '文件已經存在（今天踢過、或已經復仇過）';
+          const pm = db.pub[me], pt = db.pub[to];
+          if (!pm || !pt || !(pm.tierLv >= CONFIG_RAID.unlockFameLv) || !(pt.tierLv >= CONFIG_RAID.unlockFameLv)) return '兩邊都要名氣段位 3';
+          if (typeof pt.cash !== 'number' || !Raid.prizeOk(d.prize, pt.cash, d.kind)) return '獎金超過對方現金的比例';
+          if (!Raid.feeOk(d.prize, d.fee, d.kind, d.t === 'rv')) return '出場費不對';
+          const sb = db.rshield[to];
+          if (sb && sb.last > now - L.shieldHours * HOUR) return '對方保護中';
+          if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) return '對方今天被踢滿了';
+          if (d.t === 'raid') {
+            const k = tixKey(me, day, d.n), tx = ops.find(x => x.k === 'tix' && x.id === k);
+            const after = tx ? tx.d : db.rtix[k];
+            if (!after || after.to !== to) return '要同時用掉一張派遣票';
+            if (db.rtix[k]) return '派遣票要是這一批新建的';   // P12c（Thor）：規則 !exists(tixPath(...))，不能拿以前用過的票
+          } else {
+            const s = db.rbox[me] && db.rbox[me][d.src];
+            if (!s || s.from !== to || s.win !== true || s.t !== 'raid' || !(s.createdAt > now - CONFIG_RAID.revenge.windowHours * HOUR)) return '復仇條件不對';
+          }
+          if (d.win && !ops.some(x => x.k === 'shield' && x.uid === to && x.d && x.d.last === NOW_MARK)) return '成功要同時寫入對方保護';
+        } else if (o.k === 'tix') {
+          const m = /^(.+)\|(\d{4}-\d{2}-\d{2})\|([0-9]+)$/.exec(String(o.id));
+          if (!m || m[1] !== me || m[2] !== day || Number(m[3]) >= L.perDay) return '派遣票 ID 不對';
+          if (!has(d, ['to', 'at']) || d.at !== NOW_MARK || typeof d.to !== 'string') return '派遣票欄位不對';
+          if (db.rtix[o.id]) return '派遣票已經用過';
+          const b = inBatch(d.to, day + '_' + me + '_r');
+          if (!b || b.d.from !== me || b.d.t !== 'raid' || b.d.n !== Number(m[3])) return '派遣票要配一筆踢館';
+        } else if (o.k === 'shield') {
+          if (!has(d, ['last', 'day', 'wins', 'ref']) || d.last !== NOW_MARK || d.day !== day || !isInt(d.wins)) return '保護欄位不對';
+          const sb = db.rshield[o.uid];
+          if (sb && sb.last > now - L.shieldHours * HOUR) return '保護還沒過';
+          const want = sb && sb.day === day ? sb.wins + 1 : 1;
+          if (d.wins !== want || d.wins > L.maxLossesPerDay) return '被踢次數不對';
+          const b = inBatch(o.uid, d.ref);
+          if (!b || b.d.from !== me || b.d.win !== true) return '保護要配一筆踢館成功';
+        } else if (o.k === 'week') {
+          if (o.w !== Raid.weekOf(now)) return '週編號不對';
+          if (!has(d, ['rw', 'rb', 'at', 'rt', 'ref']) || d.at !== NOW_MARK || !isInt(d.rw) || !isInt(d.rb) || d.rw < 0 || d.rb < 0) return '本週成績欄位不對';
+          const old = (db.rweek[o.w] && db.rweek[o.w][o.uid]) || { rw: 0, rb: 0 };
+          const b = inBatch(d.rt, d.ref);
+          if (!b || b.d.from !== me) return '本週成績要配一筆踢館';
+          if (o.uid === me) { if (b.d.win !== true || d.rw !== old.rw + b.d.prize || d.rb !== old.rb) return '贏到的錢不對'; }
+          else if (o.uid !== d.rt || b.d.win !== false || d.rb !== old.rb + 1 || d.rw !== old.rw) return '擋下次數不對';
+        } else return '不能寫這個路徑';
+      }
+      return '';
+    }
+    function raidApply(db, ops, now) {
+      const fix = d => { const x = {}; Object.keys(d).forEach(k => { x[k] = d[k] === NOW_MARK ? now : d[k]; }); return x; };
+      ops.forEach(o => {
+        if (o.k === 'box') (db.rbox[o.to] = db.rbox[o.to] || {})[o.id] = fix(o.d);
+        else if (o.k === 'tix') db.rtix[o.id] = fix(o.d);
+        else if (o.k === 'shield') db.rshield[o.uid] = fix(o.d);
+        else if (o.k === 'week') (db.rweek[o.w] = db.rweek[o.w] || {})[o.uid] = fix(o.d);
+      });
+    }
     // 模擬「Google 登入視窗」：讓玩家輸入一個信箱代表 Google 帳號
     function askEmail() {
       const e = window.prompt('（模擬後端）假裝這是 Google 登入視窗，請輸入一個信箱：', 'player@gmail.com');
@@ -292,6 +395,7 @@ const Cloud = (() => {
           Object.keys(db.freq).forEach(k => { const r = db.freq[k]; if (r.to === uid || (r.from === uid && (r.st === 'p' || r.at < Date.now() - REQ_COOL_DAYS * DAY))) delete db.freq[k]; });
           delete db.myid[uid]; delete db.pub[uid]; delete db.friends[uid];
           if (db.inbox) delete db.inbox[uid];   // P10b 我的收件匣
+          if (db.rbox) delete db.rbox[uid];     // P12b 我的踢館收件匣（派遣票規則不能刪，留著）
         });
       },
       // ---- P10b 好友互助收件匣 inbox/{收件人}/items/{文件 ID}（照 firestore.rules 同樣的檢查）----
@@ -312,6 +416,59 @@ const Cloud = (() => {
       },
       async listInbox(uid) { return op(db => { own(uid); const box = (db.inbox && db.inbox[uid]) || {}; return Object.keys(box).map(id => Object.assign({ id }, box[id])); }); },
       async deleteInbox(uid, id) { return op(db => { own(uid); if (db.inbox && db.inbox[uid]) delete db.inbox[uid][id]; }); },
+      // ---- P12b 踢館（照 firestore.rules 同樣的檢查；一次送出＝一批寫入，全部通過才寫）----
+      // 送出一次踢館：在「交易」裡讀對方保護、自己的派遣票、本週成績，組成一批寫入（收件匣＋派遣票＋保護＋本週成績）
+      async raidSend(me, to, docId, doc) {
+        return op(db => {
+          own(me); raidDb(db);
+          const now = Date.now(), day = twDay(now), L = CONFIG_RAID.limits;
+          const sb = db.rshield[to];
+          if (sb && sb.last > now - L.shieldHours * HOUR) throw err('shield', '對方保護中');
+          if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) throw err('full', '對方今天被踢滿了');
+          const d = Object.assign({}, doc, { createdAt: NOW_MARK });
+          const ops = [];
+          if (d.t === 'raid') {
+            let n = -1;
+            for (let i = 0; i < L.perDay; i++) {
+              const t = db.rtix[tixKey(me, day, i)];
+              if (!t) { n = i; break; }
+              if (t.to === to) throw err('hit', '今天已經踢過這間店了');   // P12c：本機紀錄被清掉時，從今天的派遣票認出來
+            }
+            if (n < 0) throw err('used', '今天 5 次用完了');
+            d.n = n;
+            ops.push({ k: 'tix', id: tixKey(me, day, n), d: { to, at: NOW_MARK } });
+          }
+          ops.push({ k: 'box', to, id: docId, d });
+          ops.push(...raidCompanions(db, me, to, docId, d, now));
+          const why = raidBad(db, me, ops, now);
+          if (why) throw err('permission-denied', why);
+          raidApply(db, ops, now);
+          return { n: d.n, createdAt: now };
+        });
+      },
+      // 測試用：直接送一批寫入（模擬改過的客戶端亂送），一樣照規則檢查
+      async raidBatch(me, ops) {
+        return op(db => {
+          own(me); raidDb(db);
+          const now = Date.now();
+          const why = raidBad(db, me, ops, now);
+          if (why) throw err('permission-denied', why);
+          raidApply(db, ops, now);
+        });
+      },
+      async raidList(me) { return op(db => { own(me); raidDb(db); const box = db.rbox[me] || {}; return Object.keys(box).map(id => Object.assign({ id }, box[id])); }); },
+      async raidDelete(me, id) { return op(db => { own(me); raidDb(db); if (db.rbox[me]) delete db.rbox[me][id]; }); },
+      async raidShields(uids) { return op(db => { signedIn(); raidDb(db); return uids.map(u => db.rshield[u] ? Object.assign({ uid: u }, db.rshield[u]) : null); }); },
+      async raidWeekGet(w, uid) { return op(db => { signedIn(); raidDb(db); return (db.rweek[w] && db.rweek[w][uid]) || null; }); },
+      // P12c 稱號：某一週照 rw 或 rb 由大到小的前 n 名（和真後端 orderBy(field,'desc').limit(n) 一樣；同分照文件 ID 由大到小排）
+      async raidWeekTop(w, field, n) {
+        return op(db => {
+          signedIn(); raidDb(db);
+          const wk = db.rweek[w] || {};
+          return Object.keys(wk).sort().reverse().map(uid => Object.assign({ uid }, wk[uid])).filter(x => typeof x[field] === 'number')
+            .sort((a, b) => b[field] - a[field]).slice(0, n);
+        });
+      },
       // 除錯用：直接把一份存檔放到雲端（測衝突）
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
     };
@@ -322,7 +479,7 @@ const Cloud = (() => {
   const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c[0-3]$/;
   const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
   const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
-  const PUB_OPT = ['ex', 'dn', 'fn', 'rq'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數
+  const PUB_OPT = ['ex', 'dn', 'fn', 'rq', 'cash', 'df', 'gl', 'ad'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數；P12 踢館 cash 現金、df 防守 %、gl 保全等級、ad 王牌荷官
   // P11c 好友申請的天數（和 firestore.rules 一樣；要改兩邊一起改）
   const REQ_EXP_DAYS = 7, REQ_COOL_DAYS = 3;
   const EX_RE = /^v2;a[01];f[0-9]{1,2}\.[0-9]{1,2};g[0-9]\.[0-9]$/;
@@ -336,6 +493,11 @@ const Cloud = (() => {
     if ('ex' in d && !(typeof d.ex === 'string' && EX_RE.test(d.ex))) return false;
     if ('dn' in d && !okStr(d.dn, 400)) return false;
     if (['fn', 'rq'].some(k => k in d && !(isInt(d[k]) && d[k] >= 0 && d[k] <= 999))) return false;
+    // P12 踢館（和 firestore.rules 的 validPublicExtra 一樣）
+    if ('cash' in d && !(typeof d.cash === 'number' && Number.isFinite(d.cash) && d.cash >= 0 && d.cash < 1e18)) return false;
+    if ('df' in d && !(isInt(d.df) && d.df >= 0 && d.df <= 20)) return false;
+    if ('gl' in d && !(isInt(d.gl) && d.gl >= 0 && d.gl <= 10)) return false;
+    if ('ad' in d && !(d.ad === null || (typeof d.ad === 'string' && /^[a-z0-9_]{1,24}$/.test(d.ad)))) return false;
     return typeof d.id === 'string' && ID_RE.test(d.id) && okStr(d.name, 80) && okStr(d.ownerName, 48)
       && typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0
       && typeof d.look === 'string' && LOOK_RE.test(d.look) && (d.av === null || (typeof d.av === 'string' && AV_RE.test(d.av)))
@@ -598,6 +760,8 @@ const Cloud = (() => {
           .concat(rq.out.map(r => withTimeout(rdoc(uid, r.to).delete()).catch(() => {}))));
         const ib = await withTimeout(db.collection('inbox').doc(uid).collection('items').get());   // P10b 我的收件匣
         await Promise.all(ib.docs.map(d => withTimeout(d.ref.delete())));
+        const rb = await withTimeout(db.collection('raidbox').doc(uid).collection('items').get()).catch(() => ({ docs: [] }));   // P12b 踢館收件匣
+        await Promise.all(rb.docs.map(d => withTimeout(d.ref.delete()).catch(() => {})));
       },
       // ---- P10b 好友互助收件匣（規則：只有寄件人本人、互加好友、每種每天一份、不能覆蓋；只有收件人能讀和刪）----
       async sendHelp(from, to, docId, doc) {
@@ -608,6 +772,58 @@ const Cloud = (() => {
         return q.docs.map(d => { const x = d.data(); return Object.assign({}, x, { id: d.id, createdAt: x.createdAt && x.createdAt.toMillis ? x.createdAt.toMillis() : 0 }); });
       },
       async deleteInbox(uid, id) { await withTimeout(db.collection('inbox').doc(uid).collection('items').doc(id).delete()); },
+      // ---- P12b 踢館（規則見 firestore.rules 的 raidbox／raidtix／raidshield／raidweek）----
+      // 交易：讀對方保護、自己今天的派遣票、本週成績 → 同一批寫入（收件匣＋派遣票＋保護＋本週成績）
+      async raidSend(me, to, docId, doc) {
+        const L = CONFIG_RAID.limits, H = 3600000;
+        const nowMs = serverEstimate() != null ? serverEstimate() : Date.now();
+        const day = doc.day, w = Raid.weekOf(nowMs);
+        const shRef = db.collection('raidshield').doc(to);
+        const boxRef = db.collection('raidbox').doc(to).collection('items').doc(docId);
+        const tixRef = n => db.collection('raidtix').doc(me + '_' + day + '_' + n);
+        return withTimeout(db.runTransaction(async tx => {
+          const sh = await tx.get(shRef);
+          const sb = sh.exists ? { last: sh.get('last') ? sh.get('last').toMillis() : 0, day: sh.get('day'), wins: sh.get('wins') || 0 } : null;
+          if (sb && sb.last > nowMs - L.shieldHours * H) throw err('shield', '對方保護中');
+          if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) throw err('full', '對方今天被踢滿了');
+          const d = Object.assign({}, doc);
+          if (d.t === 'raid') {
+            let n = -1;
+            for (let i = 0; i < L.perDay; i++) {
+              const t = await tx.get(tixRef(i));
+              if (!t.exists) { n = i; break; }
+              if (t.get('to') === to) throw err('hit', '今天已經踢過這間店了');   // P12c：本機紀錄被清掉時，從今天的派遣票認出來
+            }
+            if (n < 0) throw err('used', '今天 5 次用完了');
+            d.n = n;
+          }
+          const who = d.win ? me : to;
+          const wRef = db.collection('raidweek').doc(String(w)).collection('p').doc(who);
+          const ws = await tx.get(wRef);
+          const old = ws.exists ? { rw: ws.get('rw') || 0, rb: ws.get('rb') || 0 } : { rw: 0, rb: 0 };
+          const TS = FV.serverTimestamp();
+          tx.set(boxRef, Object.assign(d, { createdAt: TS }));
+          if (d.t === 'raid') tx.set(tixRef(d.n), { to, at: TS });
+          if (d.win) tx.set(shRef, { last: TS, day, wins: sb && sb.day === day ? sb.wins + 1 : 1, ref: docId });
+          tx.set(wRef, d.win ? { rw: old.rw + d.prize, rb: old.rb, at: TS, rt: to, ref: docId } : { rw: old.rw, rb: old.rb + 1, at: TS, rt: to, ref: docId });
+          return { n: d.n, createdAt: nowMs };
+        }));
+      },
+      async raidList(me) {
+        const q = await withTimeout(db.collection('raidbox').doc(me).collection('items').limit(CONFIG_RAID.proto.inboxMax).get({ source: 'server' }));
+        return q.docs.map(x => { const v = x.data(); return Object.assign({}, v, { id: x.id, createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0 }); });
+      },
+      async raidDelete(me, id) { await withTimeout(db.collection('raidbox').doc(me).collection('items').doc(id).delete()); },
+      async raidShields(uids) {
+        return Promise.all(uids.map(u => withTimeout(db.collection('raidshield').doc(u).get()).then(s => s.exists
+          ? { uid: u, last: s.get('last') ? s.get('last').toMillis() : 0, day: s.get('day'), wins: s.get('wins') || 0 } : null).catch(() => undefined)));
+      },
+      async raidWeekGet(w, uid) { const s = await withTimeout(db.collection('raidweek').doc(String(w)).collection('p').doc(uid).get()); return s.exists ? s.data() : null; },
+      // P12c 稱號：單一欄位排序，不用建複合索引（企劃 61-3）
+      async raidWeekTop(w, field, n) {
+        const q = await withTimeout(db.collection('raidweek').doc(String(w)).collection('p').orderBy(field, 'desc').limit(n).get());
+        return q.docs.map(x => { const v = x.data(); return { uid: x.id, rw: v.rw, rb: v.rb, at: v.at && v.at.toMillis ? v.at.toMillis() : 0 }; });
+      },
       setOffline(v) { off = v; v ? db.disableNetwork() : db.enableNetwork(); },
       get offline() { return off || navigator.onLine === false; },
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
@@ -690,12 +906,21 @@ const Cloud = (() => {
     listInbox: () => be.listInbox(needUid()),
     deleteInbox: id => be.deleteInbox(needUid(), id),
   };
+  // ---- P12b 踢館 ----
+  const raid = {
+    send: (to, docId, doc) => be.raidSend(needUid(), to, docId, doc),
+    list: () => be.raidList(needUid()),
+    del: id => be.raidDelete(needUid(), id),
+    shields: uids => uids.length ? be.raidShields(uids) : Promise.resolve([]),
+    weekGet: (w, uid) => be.raidWeekGet(w, uid),
+    weekTop: (w, field, n) => be.raidWeekTop(w, field, n),
+  };
   async function deleteUser() { await be.deleteUser(user); user = null; }
   async function signOut() { await be.signOut(); user = null; }
 
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
-    needsReauth, reauth, deleteData, deleteUser, social, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
+    needsReauth, reauth, deleteData, deleteUser, social, raid, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
     get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),
     debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),

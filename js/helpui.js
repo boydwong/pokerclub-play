@@ -55,7 +55,7 @@ const HelpUI = (() => {
     return { label: L, sub: '成為好友後才能', off: true };
   }
   function cardKey(f) {
-    return [card.mode, Help.ver, Social.ver, Help.fmtLeft(Help.lendLeftMs()), f ? f.mutual : '', Math.floor(st().coins > 0 ? 1 : 0)].join('|');
+    return [card.mode, Help.ver, Social.ver, Help.fmtLeft(Help.lendLeftMs()), f ? f.mutual : '', Math.floor(st().coins > 0 ? 1 : 0), typeof RaidUI !== 'undefined' ? RaidUI.kickKey() : ''].join('|');
   }
   function drawCard(force) {
     if (!card) return;
@@ -78,7 +78,11 @@ const HelpUI = (() => {
     nm.appendChild(el('span', 'nmt', f.ownerName));
     nm.appendChild(el('span', 'bdg fr', '好友'));   // P11c 好友都是互相的
     info.appendChild(nm);
-    info.appendChild(el('div', 'club', f.name));
+    const club = el('div', 'club');
+    club.appendChild(el('span', 'cn', f.name));
+    const chips = typeof RaidUI !== 'undefined' ? RaidUI.titleChips(f.uid) : null;   // P12c 稱號小牌（圖示＋字）
+    if (chips) club.appendChild(chips);
+    info.appendChild(club);
     info.appendChild(el('div', 'tier', '★ Lv' + f.tierLv + ' ' + tierName(f.tierLv)));
     top.append(big, info);
     c.appendChild(top);
@@ -89,7 +93,7 @@ const HelpUI = (() => {
     else if (card.mode === 'lend') c.appendChild(lendList(f));
     else {
       const note = !Social.bound() ? NO_HELP_HINT : !f.mutual ? '對方也加你之後，就能互相介紹客人、借荷官、按讚' : !Help.unlocked() ? '名氣段位 ' + CONFIG_SOCIAL.help.unlockFameLv + ' 開放好友互助' : '';
-      if (note) c.appendChild(el('div', 'hc-note', note));
+      if (note) { c.appendChild(el('div', 'hc-note', note)); const kr = el('div', 'help hc-kick'); const kw = addKick(kr, f); if (kr.children.length) c.appendChild(kr); if (kw) c.appendChild(kw); }
       else {
         const row = el('div', 'help');
         ['intro', 'lend', 'like'].forEach(type => {
@@ -99,9 +103,11 @@ const HelpUI = (() => {
           if (v.off) b.setAttribute('aria-disabled', 'true');
           row.appendChild(b);
         });
+        const kw = addKick(row, f);
         c.appendChild(row);
+        if (kw) c.appendChild(kw);
         const h = Help.S();
-        c.appendChild(el('div', 'hc-cnt', '今天介紹 ' + h.sentIntro.length + '/' + CONFIG_SOCIAL.help.intro.sendPerDay + ' 次・介紹費 ' + CONFIG_SOCIAL.help.intro.feeM + 'M、借荷官 ' + CONFIG_SOCIAL.help.lend.feeM + 'M'));
+        c.appendChild(el('div', 'hc-cnt', '今天介紹 ' + h.sentIntro.length + '/' + CONFIG_SOCIAL.help.intro.sendPerDay + ' 次・介紹報酬 ' + Fmt.num(Help.feeOf('intro')) + '、借荷官報酬 ' + Fmt.num(Help.feeOf('lend'))));
       }
     }
     c.appendChild(el('button', 'btn btn-blue px go', '去參觀他的店 ›', { 'data-h': 'visit' }));
@@ -119,6 +125,15 @@ const HelpUI = (() => {
     }
     r.appendChild(c);
     SocialPx.paint(r);
+    if (typeof RaidPx !== 'undefined') RaidPx.paint(r);   // P12b 踢館鈕的拳頭、盾牌
+  }
+  // P12b 好友小卡第 4 顆：踢館（不加 .btn，互助鈕維持 3 顆）；不能踢的原因放在這排下面
+  function addKick(row, f) {
+    const kv = typeof RaidUI !== 'undefined' ? RaidUI.kickEl(f, 'card') : null;
+    if (!kv) return null;
+    row.appendChild(kv.k);
+    if (kv.w) kv.w.classList.add('hc-why');
+    return kv.w;
   }
   // 選要介紹的客人
   function introList(f) {
@@ -157,7 +172,12 @@ const HelpUI = (() => {
     if (res.ok) {
       const fee = res.fee > 0 ? '（+' + Fmt.num(res.fee) + '）' : '';
       if (type === 'intro') UI.toast('介紹了 ' + P4.typeName(arg) + ' 給「' + f.name + '」' + fee);
-      else if (type === 'lend') UI.toast('借出 ' + Dealers.nameOf(Dealers.byId(arg)) + ' 給「' + f.name + '」' + fee);
+      else if (type === 'lend') {
+        const warn = typeof RaidUI !== 'undefined' ? RaidUI.lendWarn(arg) : '';   // P12：借出的是王牌荷官 → 橘框提醒（照借），和借出那句合併成一則
+        const msg = '借出 ' + Dealers.nameOf(Dealers.byId(arg)) + ' 給「' + f.name + '」' + fee;
+        if (warn) { UI.toast(msg + '。' + warn, 'warn'); if (typeof Social !== 'undefined') Social.publishSoon(); }
+        else UI.toast(msg);
+      }
       else UI.toast('幫「' + f.name + '」按了讚');
       if (card) card.mode = 'main';
     } else if (res.err === 'permission-denied') UI.toast('送不出去：對方可能已經不是互加好友，或今天送過了，請稍後再試');
@@ -174,6 +194,7 @@ const HelpUI = (() => {
     if (a === 'visit') { const uid = f.uid, nm = f.name; closeCard(); SocialUI.visit(uid, nm); return; }
     if (a === 'back') { card.mode = 'main'; drawCard(true); return; }
     if (a === 'del') { SocialUI.askUnfriend(f.uid); return; }   // P11c 刪除好友（確認視窗）
+    if (a === 'kick') { if (typeof RaidUI !== 'undefined' && RaidUI.kickClick(f.uid, f)) closeCard(); return; }   // P12b 踢館
     if (a === 'intro' || a === 'lend' || a === 'like') {
       const c = Help.canSend(a, f);
       if (!c.ok) { if (c.why === 'today' || c.why === 'dayMax') UI.toast(H().helpTomorrow); return; }
@@ -272,9 +293,10 @@ const HelpUI = (() => {
   function init() {
     if (typeof Help === 'undefined') return;
     Scene.addOverlay({ tags: overlayTags });
-    Bus.on('helpLendBack', e => { const d = e.d; UI.toast(Dealers.nameOf(d) + ' 回來了！帶桌經驗：下次升級便宜 ' + Math.round(Help.xpDiscount(d) * 100) + '%'); Game.save(); UI.refreshSheet && UI.refreshSheet(); });
+    Bus.on('helpLendBack', e => { const d = e.d; UI.toast(Dealers.nameOf(d) + ' 回來了！帶桌經驗：下次升級便宜 ' + Math.round(Help.xpDiscount(d) * 100) + '%'); Game.save(); UI.refreshSheet && UI.refreshSheet(); if (typeof Social !== 'undefined') Social.publishSoon(); });   // P12：王牌荷官回來 → 公開資料的防守、ad 跟著更新
     Bus.on('helpGuestBack', e => { const g = e.g; if (g) UI.toast('客座荷官 ' + (g.nick || Dealers.R(g.id).name) + ' 回「' + g.fromName + '」了'); Game.save(); });
     Help.start();
+    if (typeof RaidGame !== 'undefined') RaidGame.start();   // P12b 踢館收件匣（綁定、比對完後幾秒讀第一次，之後每 5 分鐘）
   }
 
   return {
