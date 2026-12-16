@@ -118,7 +118,7 @@ const Cloud = (() => {
             if (o.id !== day + '_' + me + '_r') return '文件 ID 不對';
           } else {
             if (d.n !== null || typeof d.src !== 'string' || !d.src || d.src.length > 200) return '復仇要有原文件';
-            if (o.id !== 'rv_' + d.src) return '文件 ID 不對';
+            if (o.id !== 'rv_' + d.src + '_' + me) return '文件 ID 不對';   // P12 補充 2b：rv_{原文件}_{復仇的人}（不同店復仇同一個人不會撞號）
           }
           if (db.rbox[to] && db.rbox[to][o.id]) return '文件已經存在（今天踢過、或已經復仇過）';
           const pm = db.pub[me], pt = db.pub[to];
@@ -463,6 +463,8 @@ const Cloud = (() => {
       },
       async raidList(me) { return op(db => { own(me); raidDb(db); const box = db.rbox[me] || {}; return Object.keys(box).map(id => Object.assign({ id }, box[id])); }); },
       async raidDelete(me, id) { return op(db => { own(me); raidDb(db); if (db.rbox[me]) delete db.rbox[me][id]; }); },
+      // P12 補充 2b：讀自己收件匣的某一筆（復仇前確認原文件還在；不在回傳 null）
+      async raidGet(me, id) { return op(db => { own(me); raidDb(db); const x = db.rbox[me] && db.rbox[me][id]; return x ? Object.assign({ id }, x) : null; }); },
       async raidShields(uids) { return op(db => { signedIn(); raidDb(db); return uids.map(u => db.rshield[u] ? Object.assign({ uid: u }, db.rshield[u]) : null); }); },
       async raidWeekGet(w, uid) { return op(db => { signedIn(); raidDb(db); return (db.rweek[w] && db.rweek[w][uid]) || null; }); },
       // P12c 稱號：某一週照 rw 或 rb 由大到小的前 n 名（和真後端 orderBy(field,'desc').limit(n) 一樣；同分照文件 ID 由大到小排）
@@ -819,9 +821,16 @@ const Cloud = (() => {
         return q.docs.map(x => { const v = x.data(); return Object.assign({}, v, { id: x.id, createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0 }); });
       },
       async raidDelete(me, id) { await withTimeout(db.collection('raidbox').doc(me).collection('items').doc(id).delete()); },
+      // P12 補充 2b：讀自己收件匣的某一筆（一定問伺服器，不用快取；不在回傳 null）
+      async raidGet(me, id) {
+        const s = await withTimeout(db.collection('raidbox').doc(me).collection('items').doc(id).get({ source: 'server' }));
+        if (!s.exists) return null;
+        const v = s.data();
+        return Object.assign({}, v, { id: s.id, createdAt: v.createdAt && v.createdAt.toMillis ? v.createdAt.toMillis() : 0 });
+      },
       async raidShields(uids) {
         return Promise.all(uids.map(u => withTimeout(db.collection('raidshield').doc(u).get()).then(s => s.exists
-          ? { uid: u, last: s.get('last') ? s.get('last').toMillis() : 0, day: s.get('day'), wins: s.get('wins') || 0 } : null).catch(() => undefined)));
+          ? { uid: u, last: s.get('last') ? s.get('last').toMillis() : 0, day: s.get('day'), wins: s.get('wins') || 0, ref: s.get('ref') || '' } : null).catch(() => undefined)));
       },
       async raidWeekGet(w, uid) { const s = await withTimeout(db.collection('raidweek').doc(String(w)).collection('p').doc(uid).get()); return s.exists ? s.data() : null; },
       // P12c 稱號：單一欄位排序，不用建複合索引（企劃 61-3）
@@ -916,6 +925,7 @@ const Cloud = (() => {
     send: (to, docId, doc) => be.raidSend(needUid(), to, docId, doc),
     list: () => be.raidList(needUid()),
     del: id => be.raidDelete(needUid(), id),
+    get: id => be.raidGet(needUid(), id),   // P12 補充 2b
     shields: uids => uids.length ? be.raidShields(uids) : Promise.resolve([]),
     weekGet: (w, uid) => be.raidWeekGet(w, uid),
     weekTop: (w, field, n) => be.raidWeekTop(w, field, n),

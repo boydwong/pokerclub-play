@@ -260,7 +260,7 @@ const RaidGame = (() => {
     const uid = myUid(), day = today();
     const doc = { t: rv ? 'rv' : 'raid', from: uid, fromName: cut48(Social.clubName()), fromId: Social.myId(), day,
       kind, style, win, prize, fee, rate, def: Raid.clampDef(p.df), n: rv ? null : 0, src: rv ? rvEntry.id : null };
-    const docId = rv ? 'rv_' + rvEntry.id : day + '_' + uid + '_r';
+    const docId = rv ? rvDocId(rvEntry.id, uid) : day + '_' + uid + '_r';
     sending = true; bump();
     let sent = null;
     try {
@@ -275,6 +275,11 @@ const RaidGame = (() => {
         await loadShield(p.uid);
         const b2 = block(p, rv);
         if (b2 && (b2.why === 'full' || b2.why === 'shield')) return { ok: false, err: b2.why, left: b2.left };
+        // P12 補充 2b：復仇被拒 → 查原文件、是否已送出過、對方公開資料，看得出原因就講白話原因
+        if (rv) {
+          const why = await rvDeniedWhy(p, kind, style, rvEntry, prize, doc);
+          if (why) return { ok: false, err: why };
+        }
       }
       if (c === 'used') { ensureDay(); R().used = L().perDay; Game.save(); return { ok: false, err: 'used' }; }
       // P12c（Hulk）：本機紀錄被清掉時重複踢同一間 → 送出前從今天的派遣票認出來，補回本機紀錄
@@ -304,6 +309,31 @@ const RaidGame = (() => {
     bump();
     if (typeof Bus !== 'undefined') Bus.emit('raidSent', { to: p.uid, win, prize, fee, rv });
     return { ok: true, win, prize, fee, rate, kind, style, rv, name: p.name, ad: p.ad, gl: p.gl, hands: Raid.hands(style, win, Math.random()) };
+  }
+  // P12 補充 2b：復仇被伺服器拒絕後找原因。回傳 err 代碼（'rvGone'|'rvOver'|'rvSent'|'pubCash'|'pubTier'|'pubGone'|'style'）或 ''＝看不出來
+  //   看不出來時把檢查結果印在 console.warn（下次回報時可以看主控台）
+  async function rvDeniedWhy(p, kind, style, rvEntry, prize, doc) {
+    const out = { rv: null, pub: null, now: srvNow(), dev: Date.now(), day: today(), rvUntil: rvEntry.rvUntil, kind, style, prize, fee: doc.fee };
+    try {
+      const c = await rvCheck(rvEntry);
+      out.rv = c;
+      if (c.k === 'gone') return 'rvGone';
+      if (c.k === 'over') return 'rvOver';
+      if (c.k === 'sent') return 'rvSent';
+      let q = null;
+      try { q = await Social.fetchVisit(p.uid); } catch (x) { out.pubErr = (x && x.code) || String(x); }
+      if (q) {
+        setPub(p.uid, q);
+        const prize2 = Raid.prize(q.cash, vaultOf(q), kind);
+        out.pub = { cash: q.cash, cash0: p.cash, tierLv: q.tierLv, styles: stylesOf(q), prize2 };
+        if (!(q.tierLv >= C().unlockFameLv)) return 'pubTier';
+        if (!stylesOf(q).includes(style)) return 'style';
+        // 對方現金一直在變（掛機收入），只有「這次的獎金超過對方現在現金的比例」才算原因（和規則 prizeOk 一樣）
+        if (typeof q.cash !== 'number' || !Raid.prizeOk(prize, q.cash, kind)) return 'pubCash';
+      } else if (!out.pubErr) return 'pubGone';
+    } catch (x) { out.err = String(x); }
+    try { console.warn('復仇被伺服器拒絕，看不出原因，檢查結果：', JSON.stringify(out)); } catch (x) { /* 忽略 */ }
+    return '';
   }
   // 送出失敗的分類：'denied'＝伺服器規則拒絕；'net'＝連線問題（沒網路、逾時、交易衝突重試不成）；'other'＝其他錯誤
   const NET_CODES = ['unavailable', 'timeout', 'deadline-exceeded', 'aborted', 'cancelled', 'resource-exhausted'];
@@ -509,7 +539,45 @@ const RaidGame = (() => {
   // 開派遣視窗時：重讀這一間的保護（不看快取）
   async function loadShield(uid) {
     if (!bound() || !Cloud.raid) return;
-    try { const got = await Cloud.raid.shields([uid]); if (got[0] !== undefined) setShield(uid, got[0] ? { last: Number(got[0].last) || 0, day: got[0].day, wins: got[0].wins | 0 } : null); } catch (e) { /* 讀不到：送出時規則會擋 */ }
+    try { const got = await Cloud.raid.shields([uid]); if (got[0] !== undefined) setShield(uid, got[0] ? { last: Number(got[0].last) || 0, day: got[0].day, wins: got[0].wins | 0 } : null); return got[0]; } catch (e) { /* 讀不到：送出時規則會擋 */ }
+  }
+  // ---- P12 補充 2b：復仇前／被伺服器拒絕後，查這一筆在雲端還能不能復仇 ----
+  // 復仇文件 ID＝rv_{原文件 ID}_{復仇的人}（規則 validRaid 一樣）：原文件 ID {day}_{踢的人}_r 不含被踢的人，
+  //   只用 rv_{原文件} 的話，A 同一天踢了 B、C，B、C 復仇會撞到同一份文件（第二個被拒）
+  const rvDocId = (src, me) => 'rv_' + src + '_' + me;
+  // 規則（firestore.rules validRaid 復仇分支）要：我的收件匣還有原文件、是對方踢我成功、24 小時內；rv_{原文件}_{我} 還不存在（一筆只能復仇一次）
+  // 回傳 { k: 'ok'|'gone'|'over'|'sent'|'unk', info }：
+  //   gone＝原文件在雲端已經不在（或內容對不上）；over＝原文件超過 24 小時；sent＝這筆復仇其實已經送出過（對方保護／本週成績的 ref 指到 rv_ 文件）
+  //   unk＝讀不到（網路），照舊往下
+  // gone／over → 這筆標成不能復仇（rvUntil＝0，紀錄列變「復仇時間已過」）；sent → 記進 rvUsed（紀錄列變「已復仇」）
+  async function rvCheck(e, sh) {
+    const info = { id: e && e.id };
+    if (!e || !bound() || typeof Cloud === 'undefined' || !Cloud.raid || !Cloud.raid.get) return { k: 'unk', info };
+    const uid = myUid(), docId = rvDocId(e.id, uid), now = srvNow();
+    let src;
+    try { src = await Cloud.raid.get(e.id); } catch (x) { info.srcErr = (x && x.code) || String(x); return { k: 'unk', info }; }
+    if (myUid() !== uid) return { k: 'unk', info };
+    info.src = src ? { t: src.t, from: src.from === e.from, win: src.win, createdAt: src.createdAt } : null;
+    const r = R();
+    const mark = k => {
+      const x = r.log.find(y => y.id === e.id);
+      if (k === 'sent') { if (!r.rvUsed.some(y => y.id === e.id)) r.rvUsed.push({ id: e.id, at: now }); }
+      else { e.rvUntil = 0; if (x) x.rvUntil = 0; }
+      Game.save(); bump();
+      return { k, info };
+    };
+    if (!src || src.t !== 'raid' || src.from !== e.from || src.win !== true) return mark('gone');
+    if (!(src.createdAt > now - C().revenge.windowHours * HOUR)) return mark('over');
+    // 已經送出過？（例如上次送出其實成功、但手機逾時或存檔被還原，本機沒記到）：對方保護／雙方本週成績的 ref 會指到 rv_ 文件
+    try {
+      const weeks = [...new Set([Raid.weekOf(now), Raid.weekOf(src.createdAt)])];
+      const [shs, ...wks] = await Promise.all([sh !== undefined ? [sh] : Cloud.raid.shields([e.from]).catch(() => [undefined])]
+        .concat(weeks.flatMap(w => [Cloud.raid.weekGet(w, uid).catch(() => null), Cloud.raid.weekGet(w, e.from).catch(() => null)])));
+      const refs = [shs && shs[0] && shs[0].ref].concat(wks.map(w => w && w.ref));
+      info.refs = refs.map(x => (x === docId ? 'rv!' : x ? 'other' : '-'));
+      if (refs.includes(docId)) return mark('sent');
+    } catch (x) { info.refErr = (x && x.code) || String(x); }
+    return { k: 'ok', info };
   }
 
   // ================= 除錯（?debug=1）=================
@@ -538,7 +606,7 @@ const RaidGame = (() => {
     aceId, aceDealer, isLent, dealerPct, aceCandidates, setAce, defense, shieldLeftMs, publicFields, debug,
     // P12b
     today, srvNow, bound, ensureDay, usedToday, leftToday, wantShields, shieldOf, block, offers, dispatch, stylesOf, pickStyle, failKind, start, readBox, processBox,
-    rvState, unseen, markSeen, pops, clearPops, vaultOf, loadShield,
+    rvState, unseen, markSeen, pops, clearPops, vaultOf, loadShield, rvCheck,
     // P12c
     wantPubs, pubOf, loadTitles, titleOf, titlesNow, titlePops, seeTitles, weekNow,
     get sending() { return sending; }, get lastKind() { return lastKind; },

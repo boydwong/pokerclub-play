@@ -380,7 +380,9 @@ const RaidUI = (() => {
     if (!res.ok) {
       const msg = res.err === 'shield' ? T().failShield : res.err === 'full' ? T().failFull : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
         : res.err === 'denied' ? T().failDenied : res.err === 'other' ? fillT(T().failOther, { code: res.code || '?' }) : res.err === 'style' ? T().failStyle
-        : res.err === 'rvOver' ? T().rvOver : (T().why[res.err] || T().failNet);
+        : res.err === 'rvOver' ? T().rvOver
+        : (res.err === 'rvGone' || res.err === 'rvSent' || res.err === 'pubCash' || res.err === 'pubTier' || res.err === 'pubGone') ? T()[res.err]   // P12 補充 2b
+        : (T().why[res.err] || T().failNet);
       UI.toast(msg, 'warn');
       return;
     }
@@ -585,6 +587,7 @@ const RaidUI = (() => {
   // 復仇：從紀錄那一筆開派遣視窗
   // P12 補充 2：修「先亮鈕、按了才說不行」——按下去先重讀對方的保護（不用 2 分鐘快取），讀完再判斷；
   //   變成被踢滿 4 次就直接提示原因、不開視窗；讀不到就照舊往下（送出時規則會擋）
+  // P12 補充 2b：同時確認雲端原文件還在、沒超過 24 小時、這筆復仇沒有其實已經送出過（RaidGame.rvCheck）；不行就直接提示、不開視窗
   let rvBusy = false;
   function openRevenge(id) {
     const e = st().raid.log.find(x => x.id === id);
@@ -594,8 +597,12 @@ const RaidUI = (() => {
     if (!RaidGame.bound()) { UI.toast(T().why.bind, 'warn'); return false; }
     if (rvBusy) return false;
     rvBusy = true;
-    Promise.resolve(RaidGame.loadShield(e.from)).catch(() => null).then(() => {
+    Promise.resolve(RaidGame.loadShield(e.from)).catch(() => undefined)
+      .then(sh => Promise.resolve(RaidGame.rvCheck(e, sh)).catch(() => ({ k: 'unk' })))
+      .then(c => {
       rvBusy = false;
+      if (c && (c.k === 'gone' || c.k === 'sent')) { UI.toast(T()[c.k === 'gone' ? 'rvGone' : 'rvSent'], 'mute'); return; }
+      // over（原文件超過 24 小時）不用在這裡講：rvCheck 已經把 rvUntil 設成 0，下面 rvState 會變 'over'，提示「復仇時間已過」
       const s2 = RaidGame.rvState(e);
       if (!s2 || s2.k !== 'ok') { rvToast(s2); return; }
       openDispatch(e.from, e, { name: e.fromName, shieldFresh: true });
