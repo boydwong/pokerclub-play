@@ -1300,7 +1300,7 @@ const CONFIG_RAID = {
   revenge: {
     windowHours: 24,            // 被踢成功後幾小時內可以復仇
     feeMult: 0.5,               // 出場費半價
-    obeyShield: true,           // 要遵守對方的保護、一天 4 次、保險箱
+    obeyShield: false,          // P12 補充 2（老闆）：復仇不管對方的 6 小時保護；但照樣遵守一天最多被踢成功 4 次、保險箱
     revengeOnRevenge: false,    // 復仇成功不再給對方復仇機會
   },
 
@@ -1360,6 +1360,7 @@ CONFIG_RAID.text = {
   rvWin: '復仇成功！{who}從 {club} 贏回 {prize}！',
   rvLose: '復仇失敗…{club} 又守住了。出場費 {fee} 沒了。',
   failShield: '對方剛好進入保護時間，這次沒有出發，出場費沒有扣。',
+  failFull: '對方今天已經被踢成功 4 次（一天最多 4 次），這次沒有出發，出場費沒有扣。',   // P12 補充 2
   failNet: '網路不穩，這次沒有出發，出場費沒有扣。',
   failDenied: '踢館沒送出（伺服器拒絕），沒有扣錢，請回報 Captain。',   // P12 修正：Firestore permission-denied
   failOther: '踢館沒送出（錯誤代碼 {code}），沒有扣錢，請稍後再試。',

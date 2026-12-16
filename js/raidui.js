@@ -73,7 +73,7 @@ const RaidUI = (() => {
   function defenseHtml() {
     const df = RaidGame.defense(), sh = RaidGame.shieldLeftMs();
     const shield = sh > 0
-      ? `<div class="dshield px">${shieldIc(16, 18)}保護中，還剩 <span class="num">${hm(sh)}</span><small>這段時間沒人能踢你</small></div>`
+      ? `<div class="dshield px">${shieldIc(16, 18)}保護中，還剩 <span class="num">${hm(sh)}</span><small>這段時間只有來復仇的能踢你</small></div>`
       : `<div class="dshield off px">${shieldIc(16, 18)}沒有保護<small>被踢館成功後保護 ${C().limits.shieldHours} 小時</small></div>`;
     const un = RaidGame.unseen();
     return `<div class="page-head"><div class="ph-row"><button class="back px" data-act="raidBack" data-v="club" aria-label="返回">‹</button>
@@ -244,7 +244,8 @@ const RaidUI = (() => {
     root.addEventListener('click', onDspClick);
     drawDispatch();
     const my = D;
-    Promise.all([Social.fetchVisit(uid), RaidGame.loadShield(uid)]).then(([p]) => {
+    // P12 補充 2：復仇鈕按下去時已經重讀過保護（hint.shieldFresh）→ 這裡不再讀一次
+    Promise.all([Social.fetchVisit(uid), hint && hint.shieldFresh ? null : RaidGame.loadShield(uid)]).then(([p]) => {
       if (D !== my) return;
       if (!p) { UI.toast('讀不到這間俱樂部，請稍後再試', 'warn'); closeDispatch(); return; }
       pubs.set(uid, p);
@@ -377,7 +378,7 @@ const RaidUI = (() => {
     const res = await RaidGame.dispatch(my.p, my.kind, my.style, my.rv);
     if (D === my) closeDispatch();
     if (!res.ok) {
-      const msg = res.err === 'shield' ? T().failShield : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
+      const msg = res.err === 'shield' ? T().failShield : res.err === 'full' ? T().failFull : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
         : res.err === 'denied' ? T().failDenied : res.err === 'other' ? fillT(T().failOther, { code: res.code || '?' }) : res.err === 'style' ? T().failStyle
         : res.err === 'rvOver' ? T().rvOver : (T().why[res.err] || T().failNet);
       UI.toast(msg, 'warn');
@@ -578,15 +579,27 @@ const RaidUI = (() => {
   function closeHit() { if (hitEl) { hitEl.remove(); hitEl = null; } }
   function paintAll(root) { RaidPx.paint(root); if (typeof P9UI !== 'undefined' && P9UI.paintPortraits) P9UI.paintPortraits(root); }
   // 不能復仇的原因（紀錄列、按下去的提示共用）
-  const rvWhy = s => (!s ? T().rvOver : s.k === 'shield' ? fillT(T().rvShield, { t: hm(s.left) }) : s.k === 'done' ? T().rvDone : s.k === 'full' ? T().rvFull : s.k === 'vault' ? T().rvVault : s.k === 'noCasino' ? T().why.noCasino : T().rvOver);
+  // P12 補充 2：復仇不管對方保護，沒有 'shield' 狀態了
+  const rvWhy = s => (!s ? T().rvOver : s.k === 'done' ? T().rvDone : s.k === 'full' ? T().rvFull : s.k === 'vault' ? T().rvVault : s.k === 'noCasino' ? T().why.noCasino : T().rvOver);
+  const rvToast = s => UI.toast(rvWhy(s), s && (s.k === 'full' || s.k === 'vault' || s.k === 'noCasino') ? 'warn' : 'mute');
   // 復仇：從紀錄那一筆開派遣視窗
+  // P12 補充 2：修「先亮鈕、按了才說不行」——按下去先重讀對方的保護（不用 2 分鐘快取），讀完再判斷；
+  //   變成被踢滿 4 次就直接提示原因、不開視窗；讀不到就照舊往下（送出時規則會擋）
+  let rvBusy = false;
   function openRevenge(id) {
     const e = st().raid.log.find(x => x.id === id);
     if (!e) return false;
     const s = RaidGame.rvState(e);
-    if (!s || s.k !== 'ok') { UI.toast(rvWhy(s), s && (s.k === 'full' || s.k === 'vault' || s.k === 'noCasino') ? 'warn' : 'mute'); return false; }
+    if (!s || s.k !== 'ok') { rvToast(s); return false; }
     if (!RaidGame.bound()) { UI.toast(T().why.bind, 'warn'); return false; }
-    openDispatch(e.from, e, { name: e.fromName });
+    if (rvBusy) return false;
+    rvBusy = true;
+    Promise.resolve(RaidGame.loadShield(e.from)).catch(() => null).then(() => {
+      rvBusy = false;
+      const s2 = RaidGame.rvState(e);
+      if (!s2 || s2.k !== 'ok') { rvToast(s2); return; }
+      openDispatch(e.from, e, { name: e.fromName, shieldFresh: true });
+    });
     return true;
   }
 
@@ -631,7 +644,6 @@ const RaidUI = (() => {
         if (s) {
           const rv = el('div', 'rv');
           if (s.k === 'ok') { const b = el('button', 'btn btn-raid px', '復仇', { 'data-act': 'raidRv', 'data-id': e.id }); b.appendChild(el('small', null, '半價')); rv.appendChild(b); rv.appendChild(el('div', 's w', fillT(T().rvLeft, { t: hm(s.left) }))); }
-          else if (s.k === 'shield') rv.appendChild(el('div', 's sh', fillT(T().rvShield, { t: hm(s.left) })));
           else if (s.k === 'done') rv.appendChild(el('div', 's ok', T().rvDone));
           else if (s.k === 'full' || s.k === 'vault' || s.k === 'noCasino') { rv.appendChild(el('button', 'btn btn-off px', '復仇', { 'data-act': 'raidRv', 'data-id': e.id })); rv.appendChild(el('div', 's w wrap', rvWhy(s))); }
           else rv.appendChild(el('div', 's', T().rvOver));

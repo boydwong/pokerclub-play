@@ -268,7 +268,14 @@ const RaidGame = (() => {
     } catch (e) {
       sending = false; bump();
       const c = e && e.code;
-      if (c === 'shield' || c === 'full') { shields.delete(p.uid); wantShields([p.uid]); return { ok: false, err: 'shield' }; }
+      // P12 補充 2：被踢滿（一天 4 次）和保護中分開講（復仇不管保護，只會遇到 full）
+      if (c === 'shield' || c === 'full') { shields.delete(p.uid); wantShields([p.uid]); return { ok: false, err: c }; }
+      // P12 補充 2：規則擋下（permission-denied）→ 重讀對方保護，看得出原因就講白話原因（例如今天被踢滿 4 次）
+      if (c === 'permission-denied') {
+        await loadShield(p.uid);
+        const b2 = block(p, rv);
+        if (b2 && (b2.why === 'full' || b2.why === 'shield')) return { ok: false, err: b2.why, left: b2.left };
+      }
       if (c === 'used') { ensureDay(); R().used = L().perDay; Game.save(); return { ok: false, err: 'used' }; }
       // P12c（Hulk）：本機紀錄被清掉時重複踢同一間 → 送出前從今天的派遣票認出來，補回本機紀錄
       if (c === 'hit') { ensureDay(); if (!R().hit.includes(p.uid)) R().hit.push(p.uid); Game.save(); bump(); return { ok: false, err: 'hit' }; }
@@ -463,14 +470,14 @@ const RaidGame = (() => {
   }
 
   // ---- 被踢館紀錄：復仇按鈕的狀態（美術規範 16-9 四種）----
-  // 回傳 null（不放按鈕：擋下、被復仇）｜{ k:'ok'|'shield'|'done'|'over', left }
+  // 回傳 null（不放按鈕：擋下、被復仇）｜{ k:'ok'|'full'|'vault'|'noCasino'|'done'|'over', left }
+  // P12 補充 2（老闆）：復仇不管對方的 6 小時保護（沒有 'shield' 狀態了）；一天 4 次、保險箱照樣擋
   function rvState(e) {
     if (!e || !e.win || e.rv) return null;
     if (R().rvUsed.some(x => x.id === e.id)) return { k: 'done' };
     const now = srvNow(), left = e.rvUntil - now;
     if (!(left > 0)) return { k: 'over' };
     const sh = shieldOf(e.from);
-    if (sh && sh.last + L().shieldHours * HOUR > now) return { k: 'shield', left: sh.last + L().shieldHours * HOUR - now };
     // P12c（Thor）：對方今天被踢滿、錢都在保險箱 → 紀錄列直接顯示原因（不用等按下去才知道）
     if (sh && sh.day === today() && (sh.wins || 0) >= L().maxLossesPerDay) return { k: 'full', left };
     const p = pubOf(e.from);

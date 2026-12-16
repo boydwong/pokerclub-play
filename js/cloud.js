@@ -129,7 +129,8 @@ const Cloud = (() => {
           if (!Raid.styleOpen(cf ? Number(cf[1]) : 0, d.style)) return '對方沒開這種娛樂桌';
           if (!Raid.feeOk(d.prize, d.fee, d.kind, d.t === 'rv')) return '出場費不對';
           const sb = db.rshield[to];
-          if (sb && sb.last > now - L.shieldHours * HOUR) return '對方保護中';
+          // P12 補充 2（老闆）：6 小時保護只擋一般踢館；復仇只看一天 4 次（規則 notShielded／underDailyCap）
+          if (d.t === 'raid' && sb && sb.last > now - L.shieldHours * HOUR) return '對方保護中';
           if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) return '對方今天被踢滿了';
           if (d.t === 'raid') {
             const k = tixKey(me, day, d.n), tx = ops.find(x => x.k === 'tix' && x.id === k);
@@ -151,11 +152,12 @@ const Cloud = (() => {
         } else if (o.k === 'shield') {
           if (!has(d, ['last', 'day', 'wins', 'ref']) || d.last !== NOW_MARK || d.day !== day || !isInt(d.wins)) return '保護欄位不對';
           const sb = db.rshield[o.uid];
-          if (sb && sb.last > now - L.shieldHours * HOUR) return '保護還沒過';
           const want = sb && sb.day === day ? sb.wins + 1 : 1;
           if (d.wins !== want || d.wins > L.maxLossesPerDay) return '被踢次數不對';
           const b = inBatch(o.uid, d.ref);
           if (!b || b.d.from !== me || b.d.win !== true) return '保護要配一筆踢館成功';
+          // P12 補充 2（老闆）：配到的是復仇成功（t＝'rv'）就不檢查「舊的保護要過 6 小時」
+          if (b.d.t !== 'rv' && sb && sb.last > now - L.shieldHours * HOUR) return '保護還沒過';
         } else if (o.k === 'week') {
           if (o.w !== Raid.weekOf(now)) return '週編號不對';
           if (!has(d, ['rw', 'rb', 'at', 'rt', 'ref']) || d.at !== NOW_MARK || !isInt(d.rw) || !isInt(d.rb) || d.rw < 0 || d.rb < 0) return '本週成績欄位不對';
@@ -426,7 +428,7 @@ const Cloud = (() => {
           own(me); raidDb(db);
           const now = Date.now(), day = twDay(now), L = CONFIG_RAID.limits;
           const sb = db.rshield[to];
-          if (sb && sb.last > now - L.shieldHours * HOUR) throw err('shield', '對方保護中');
+          if (doc.t !== 'rv' && sb && sb.last > now - L.shieldHours * HOUR) throw err('shield', '對方保護中');   // P12 補充 2：復仇不管保護
           if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) throw err('full', '對方今天被踢滿了');
           const d = Object.assign({}, doc, { createdAt: NOW_MARK });
           const ops = [];
@@ -787,7 +789,7 @@ const Cloud = (() => {
         return withTimeout(db.runTransaction(async tx => {
           const sh = await tx.get(shRef);
           const sb = sh.exists ? { last: sh.get('last') ? sh.get('last').toMillis() : 0, day: sh.get('day'), wins: sh.get('wins') || 0 } : null;
-          if (sb && sb.last > nowMs - L.shieldHours * H) throw err('shield', '對方保護中');
+          if (doc.t !== 'rv' && sb && sb.last > nowMs - L.shieldHours * H) throw err('shield', '對方保護中');   // P12 補充 2：復仇不管保護
           if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) throw err('full', '對方今天被踢滿了');
           const d = Object.assign({}, doc);
           if (d.t === 'raid') {
