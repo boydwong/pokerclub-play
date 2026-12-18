@@ -90,6 +90,56 @@ const P9UI = (() => {
 
   // ================= 人力市場（整頁，kind 'market'）=================
   let tab = 'hire', pick = null;   // pick：{ id } 換這位荷官的位置／{ at } 幫這個位置派人
+  // 我的荷官排序（玩家回饋 2026-12-18）：'place' 桌位（預設）／'starDesc' 星級高→低／'starAsc' 星級低→高；記在這台裝置的 localStorage
+  const SORTS = [['place', '桌位'], ['starDesc', '星級↓'], ['starAsc', '星級↑']];
+  const SORT_KEY = () => ((typeof CONFIG !== 'undefined' && CONFIG.save && CONFIG.save.key) || 'pokerclub') + '_rosterSort';
+  let sortBy = (() => { try { const v = localStorage.getItem(SORT_KEY()); return SORTS.some(x => x[0] === v) ? v : 'place'; } catch (e) { return 'place'; } })();
+  function setSort(v) {
+    if (!SORTS.some(x => x[0] === v)) return;
+    sortBy = v;
+    try { localStorage.setItem(SORT_KEY(), v); } catch (e) { /* 忽略 */ }
+  }
+  // 位置順序：1～N 號桌 → 奧馬哈、短牌 → 娛樂桌（照 Casino.KINDS：21 點、百家樂、三公、妞妞）→ 高額桌 → 替補 → 外借中
+  const HI_ORDER = ['hbj', 'hbac'];   // 高額桌目前還不能派荷官，先留順序
+  function placeRank(at, lent) {
+    if (lent) return 60000;
+    if (at == null) return 50000;
+    if (typeof at === 'number') return at;
+    const xi = ['plo', 'sd'].indexOf(at);
+    if (xi >= 0) return 10000 + xi;
+    const ci = typeof Casino !== 'undefined' ? Casino.KINDS.indexOf(at) : -1;
+    if (ci >= 0) return 20000 + ci;
+    const hi = HI_ORDER.indexOf(at);
+    if (hi >= 0) return 30000 + hi;
+    return 40000;   // 其他不認得的位置：放在桌子後面、替補前面
+  }
+  // 名單列（正式荷官＋代班荷官的位置）排好順序
+  // 代班荷官沒有星級：桌位排序時插在自己的桌位；星級排序時排在正式荷官後面（照桌位）
+  function rosterRows() {
+    const rows = Dealers.list().map((d, i) => ({ d, i, lent: Dealers.isLent(d), star: Dealers.starOf(d), lv: d.lv || 0 }));
+    rows.forEach(r => { r.rank = placeRank(r.d.at, r.lent); });
+    places().forEach((at, i) => {
+      const has = typeof at === 'number' || xpT(at) ? Dealers.atTable(at) : Dealers.atCasino(at);
+      if (!has) rows.push({ sub: at, i: 1000 + i, rank: placeRank(at, false) });
+    });
+    const isSub = r => r.sub != null;
+    const byPlace = (a, b) => a.rank - b.rank || a.i - b.i;
+    rows.sort((a, b) => {
+      if (sortBy === 'place') {
+        if (a.rank !== b.rank) return a.rank - b.rank;
+        if (isSub(a) !== isSub(b)) return isSub(a) ? 1 : -1;
+        return (b.star || 0) - (a.star || 0) || (b.lv || 0) - (a.lv || 0) || a.i - b.i;   // 同位置（替補好幾位）：星級高、等級高的在前
+      }
+      if (isSub(a) !== isSub(b)) return isSub(a) ? 1 : -1;
+      if (isSub(a)) return byPlace(a, b);
+      const dir = sortBy === 'starAsc' ? -1 : 1;
+      return dir * (b.star - a.star) || dir * (b.lv - a.lv) || byPlace(a, b);
+    });
+    return rows;
+  }
+  function sortBarHtml() {
+    return `<div class="seg ros-sort" role="group" aria-label="排序">${SORTS.map(([v, t]) => `<button class="sg ${sortBy === v ? 'on' : ''}" data-act="mkSort" data-v="${v}" aria-pressed="${sortBy === v}">${t}</button>`).join('')}</div>`;
+  }
   function open(v) { tab = v === 'mine' ? 'mine' : 'hire'; pick = null; UI.openSheetKind('market'); }
   function places() {
     const out = st().tables.map((t, i) => i);
@@ -99,7 +149,7 @@ const P9UI = (() => {
   }
   function key() {
     const s = st(), m = s.market || {};
-    return ['mk', tab, JSON.stringify(pick), JSON.stringify(s.dealers), typeof Help !== 'undefined' ? Help.lentDealerId() + Help.fmtLeft(Help.lendLeftMs()) : '', JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
+    return ['mk', tab, sortBy, JSON.stringify(pick), JSON.stringify(s.dealers), typeof Help !== 'undefined' ? Help.lentDealerId() + Help.fmtLeft(Help.lendLeftMs()) : '', JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
   }
   function build() {
     const s = st();
@@ -137,7 +187,7 @@ const P9UI = (() => {
     if (Dealers.isLent(d)) return fill(CONFIG_SOCIAL.hints.lendAway, { time: Help.fmtLeft(Help.lendLeftMs()) });   // P10b 外借中
     if (d.at == null) return '替補（隨時免費換桌）';
     if (xpT(d.at)) return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(XPoker.baseHandSec(xpT(d.at)))} 秒`;   // P13c 奧馬哈、短牌
-    if (typeof d.at === 'string') return `${Dealers.placeName(d.at)}・每局 ${Casino.roundSec(d.at)} 秒`;   // 娛樂桌（P13b 含三公、妞妞）
+    if (typeof d.at === 'string') return `${Dealers.placeName(d.at)}・每局 ${secTxt(Casino.roundSec(d.at))} 秒`;   // 娛樂桌（P13b 含三公、妞妞）
     const t = st().tables[d.at];
     return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(Game.baseHandSec(t))} 秒`;
   }
@@ -160,9 +210,24 @@ const P9UI = (() => {
     if (!FIRE_WHY[c.why]) return '';
     return `<div class="fire-off"><button class="fire-btn" disabled>開除</button><span class="fire-why">${FIRE_WHY[c.why]}</span></div>`;
   }
+  // 代班荷官的位置（橘色）＋點「派人」後展開的人選
+  const isSubRow = row => row.sub != null;
+  function subRowHtml(at) {
+    let h = `<div class="ros px sub"><div class="ic">${portrait(null, at)}</div>
+        <div class="rn"><div class="rn-nm">${esc(Dealers.placeName(at))}：${esc(CONFIG_P5.rename.tempDealer)}</div>
+          <div class="rn-at">不能升級，每${typeof at === 'number' || xpT(at) ? '手固定 ' + tempSec(at) : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
+        <button class="btn btn-gold px" data-act="mkFor" data-at="${at}">派人</button></div>`;
+    if (pick && pick.at === String(at)) {
+      const cands = Dealers.list().filter(d => !Dealers.isLent(d));   // P10b 外借中的不能派
+      h += `<div class="picker">${cands.length ? cands.map(d => `<button class="btn px pk-opt" data-act="mkPlace" data-id="${d.id}" data-at="${at}">${esc(Dealers.nameOf(d) + '（' + (d.at == null ? '替補' : Dealers.placeName(d.at)) + '）')}</button>`).join('') : '<span class="mk-note">還沒有正式荷官，先去「招募」吧。</span>'}</div>`;
+    }
+    return h;
+  }
   function mineHtml(s) {
-    let h = '<div class="roster">';
-    Dealers.list().forEach(d => {
+    let h = sortBarHtml() + '<div class="roster">';
+    rosterRows().forEach(row => {
+      if (isSubRow(row)) { h += subRowHtml(row.sub); return; }
+      const d = row.d;
       const lent = Dealers.isLent(d);   // P10b 借給好友中：藍框＋「外借中」，不能派桌（可以改名）
       if (lent) {
         h += `<div class="ros px lent${rarCls(d)}"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
@@ -176,19 +241,6 @@ const P9UI = (() => {
           <div class="rn-at">${esc(placeLine(d))}</div>${fireBtn(d)}</div>
         <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button></div>`;
       if (pick && pick.id === d.id) h += pickerHtml(d.id);
-    });
-    // 代班荷官的位置（橘色）
-    places().forEach(at => {
-      const has = typeof at === 'number' || xpT(at) ? Dealers.atTable(at) : Dealers.atCasino(at);
-      if (has) return;
-      h += `<div class="ros px sub"><div class="ic">${portrait(null, at)}</div>
-        <div class="rn"><div class="rn-nm">${esc(Dealers.placeName(at))}：${esc(CONFIG_P5.rename.tempDealer)}</div>
-          <div class="rn-at">不能升級，每${typeof at === 'number' || xpT(at) ? '手固定 ' + tempSec(at) : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
-        <button class="btn btn-gold px" data-act="mkFor" data-at="${at}">派人</button></div>`;
-      if (pick && pick.at === String(at)) {
-        const cands = Dealers.list().filter(d => !Dealers.isLent(d));   // P10b 外借中的不能派
-        h += `<div class="picker">${cands.length ? cands.map(d => `<button class="btn px pk-opt" data-act="mkPlace" data-id="${d.id}" data-at="${at}">${esc(Dealers.nameOf(d) + '（' + (d.at == null ? '替補' : Dealers.placeName(d.at)) + '）')}</button>`).join('') : '<span class="mk-note">還沒有正式荷官，先去「招募」吧。</span>'}</div>`;
-      }
     });
     h += '</div>';
     // 其他店員（可以改名）
@@ -456,6 +508,7 @@ const P9UI = (() => {
         if (d) { Game.save(); UI.toast(Dealers.nameOf(d) + ' 加入了！' + (d.at == null ? '（替補）' : '（' + Dealers.placeName(d.at) + '）')); }
         return 'render';
       }
+      case 'mkSort': setSort(b.dataset.v); pick = null; return 'render';
       case 'mkPick': pick = pick && pick.id === b.dataset.id ? null : { id: b.dataset.id }; return 'render';
       case 'mkFor': pick = pick && pick.at === b.dataset.at ? null : { at: b.dataset.at }; return 'render';
       case 'mkPlace': {
