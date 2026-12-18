@@ -144,6 +144,7 @@ const UI = (() => {
       setText(q('age'), '開業 ' + Fmt.duration(st().clubAgeSec));
       setHTML(q('stats'), clubStatsHtml());
       setHTML(q('acct'), acctHtml());
+      if (typeof MusicUI !== 'undefined') MusicUI.updateClub(sh);   // M3 背景音樂：播放中標示
       if (typeof SocialUI !== 'undefined') SocialUI.updateClubHead(sh);   // P7 店名（textContent）、第一次取名提示
       if (typeof AvatarUI !== 'undefined') { AvatarUI.updateClub(sh); AvatarUI.updateAcct(q('acct')); }   // P11a 頭像、紅點、第 3 張桌提示；帳號區暱稱（textContent）
       // P4：名氣段位、客人圖鑑入口；錦標賽區寫哪一段開放；段位 5 才出現「開分店（即將開放）」
@@ -391,6 +392,7 @@ const UI = (() => {
     if (act === 'needGo') { flashRow($("#sheet"), `[data-row="${b.dataset.row}"]:not(.need)`); return; }
     if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
+    if (typeof MusicUI !== 'undefined' && MusicUI.onAct(act, b)) return;   // M3 背景音樂（選曲、開關）
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (typeof RaidUI !== 'undefined') { const r = RaidUI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P12 防守
@@ -458,6 +460,7 @@ const UI = (() => {
       <div class="ups" data-k="p4rows"></div>
       ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
+      ${typeof MusicUI !== 'undefined' ? MusicUI.clubHtml() : ''}
       <div class="ups">
         <div data-k="p9rows" style="display:contents"></div>
         <div data-k="raidRow" style="display:contents"></div>

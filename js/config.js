@@ -1876,3 +1876,19 @@ const CONFIG_NPC = {
 // 圖鑑門檻調整（企劃 98-8：有名字的客人出現次數變成約 31%，門檻調低補償）
 CONFIG_P4.guests.collectNeed.common = 3;     // 原本 5
 CONFIG_P4.guests.collectNeed.uncommon = 2;   // 原本 3
+// ===== M3 背景音樂（老闆 2026-12-19：遊戲放 4 首、玩家自己選、預設開）=====
+// 音樂設定（開關、選哪首、音量）只存在這台裝置（localStorage「<存檔 key>_music」），不放進遊戲存檔、不上雲端
+const CONFIG_MUSIC = {
+  defaultOn: true,          // 新玩家預設開：第一次點畫面任何地方就開始放（瀏覽器規定要先點一下才有聲音）
+  defaultTrack: 'jazz',     // 預設曲目：爵士酒廊（'cycle' 是「輪流播放」）
+  defaultVolume: 0.6,       // 預設音量（0～1）；設定區的滑桿是 0～100
+  // 曲目在設定區顯示的順序、中文名稱、一句風格說明（id 要對到 js/music.js 的曲子）
+  tracks: [
+    { id: 'jazz', name: '爵士酒廊', desc: '慵懶鋼琴爵士，刷子鼓輕輕掃' },
+    { id: 'bossa', name: '波沙諾瓦', desc: '尼龍吉他輕刷和弦，輕鬆不搶戲' },
+    { id: 'swing', name: '大樂團搖擺', desc: '熱鬧的大樂團，薩克斯風齊奏' },
+    { id: 'lofi', name: 'Lo-fi 放鬆', desc: '溫暖電鋼琴＋鬆鬆的鼓，適合掛機' },
+  ],
+  cycle: { name: '輪流播放', desc: '4 首每首放完一輪就換下一首' },
+  cycleCheckSec: 2,         // 輪流播放時，每 2 秒看一次這首放完了沒
+};
