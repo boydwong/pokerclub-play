@@ -167,10 +167,17 @@ const Dealers = (() => {
   const firedList = () => (st() && Array.isArray(st().firedIds) ? st().firedIds : []);
   function pickFrom(star, exclude, allowFired) {
     const fired = allowFired ? [] : firedList();
+    const poolAt = s => roster().filter(r => r.star === s && !hired(r.id) && !exclude.includes(r.id) && !fired.includes(r.id) && !nickTaken(r.name));
     for (let s = star; s >= 1; s--) {
-      const pool = roster().filter(r => r.star === s && !hired(r.id) && !exclude.includes(r.id) && !fired.includes(r.id) && !nickTaken(r.name));
+      const pool = poolAt(s);
       if (pool.length) return pool[Math.floor(Math.random() * pool.length)].id;
       if (!CONFIG_CHARS.marketFallbackLowerStar) break;
+    }
+    // 企劃 99-3：往低找也沒人 → 再往高一星找（只找已開放的星等），避免舊玩家把 1★ 招滿或開除後一直「沒有應徵者」
+    const up = star + 1;
+    if (CONFIG_CHARS.marketFallbackUpperStar && C().market.starFameLv[up] != null && fameOk(C().market.starFameLv[up])) {
+      const pool = poolAt(up);
+      if (pool.length) return pool[Math.floor(Math.random() * pool.length)].id;
     }
     return null;
   }
@@ -409,7 +416,7 @@ const Dealers = (() => {
     try {
       const codex = {};
       P9_GUESTS().forEach(id => { if (s.codex && s.codex[id]) codex[id] = s.codex[id]; });
-      localStorage.setItem(BK(), JSON.stringify({ v: SAVE_VER, uid: s.ownerUid || null, saveId: s.saveId || null, at: DeviceClock.now(), dealers: s.dealers, market: s.market, staffNick: s.staffNick, manager: !!s.manager, firedIds: s.firedIds || [], codex }));
+      localStorage.setItem(BK(), JSON.stringify({ v: SAVE_VER, uid: s.ownerUid || null, saveId: s.saveId || null, at: DeviceClock.now(), dealers: s.dealers, market: s.market, staffNick: s.staffNick, manager: !!s.manager, firedIds: s.firedIds || [], codex, codexNpc: s.codexNpc || {} }));   // 街坊圖鑑一起備份（企劃 98-9）
     } catch (e) { /* 忽略 */ }
   }
   function readBackup(uid) {
@@ -463,6 +470,8 @@ const Dealers = (() => {
         if (bk.codex && s.codex) P9_GUESTS().forEach(id => { const c = bk.codex[id];
           if (c && typeof c === 'object' && !s.codex[id]) s.codex[id] = { seen: int(c.seen, 0, 0, 1e9), got: c.got === true, isNew: c.isNew === true, tc: (Array.isArray(c.tc) ? c.tc : []).slice(0, CONFIG.table.maxTables).map(v => int(v, 0, 0, 1e9)) };
         });
+        // 街坊圖鑑（舊版不認得）：舊格式那份沒有才補回
+        if (bk.codexNpc && typeof Npc !== 'undefined' && (!s.codexNpc || !Object.keys(s.codexNpc).length)) { const tmp = { codex: null }; Npc.sanitize({ codexNpc: bk.codexNpc }, tmp); s.codexNpc = tmp.codexNpc; }
         s.flags.p9Restored = true;
         return;
       }
@@ -510,7 +519,7 @@ const Dealers = (() => {
     on, roster, R, list, byId, effAt, isLent, isXp, tiOf, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
     speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
-    cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,
+    cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace, pickCandidate,
     managerUnlocked, managerCost, hireManager, managerPick, fireManager, canFire, fireInfo, fire,
     writeBackup, readBackup, clearBackup, SAVE_VER,
     seatVisible, seatStayMult, staffAvailable, checkName, defaultName, rename, sanitize, convertOld, debug, gradeOf, gradeDef,

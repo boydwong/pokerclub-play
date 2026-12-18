@@ -109,6 +109,7 @@ const Game = (() => {
       fameTierLv: 1,          // 名氣段位 1～5（巷口小牌室 → 全國聯賽指定場地）
       events: newEvents(),    // 隨機事件卡
       codex: {},              // 客人圖鑑：{ 客人id: { seen 見過次數, got 已收錄, isNew 還沒在圖鑑裡看過, tc[] 每張桌坐過幾次 } }
+      codexNpc: {},           // 街坊圖鑑（路人，企劃 13 第 98 節）：{ 格id: { seen, got, isNew } }；不能放進 codex（codexGotCount 只數常客）
       bigPotCount: 0,         // 大底池次數
       royalCount: 0,          // 皇家同花順次數
       bestHandRake: 0,        // 單手最高抽水
@@ -199,7 +200,8 @@ const Game = (() => {
     const R = CONFIG_P4.guests.reward, X = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled ? CONFIG_CHARS.codexReward : null;
     if (n == null) n = codexGotCount();
     const at12 = X ? 12 : CONFIG_P4.guests.types.length;
-    return n * R.perCollectRake + (n >= 6 ? R.set6Rake : 0) + (n >= at12 ? R.set12Rake : 0) + (X && n >= 16 ? X.set16Rake : 0) + (X && n >= 20 ? X.set20Rake : 0);
+    return n * R.perCollectRake + (n >= 6 ? R.set6Rake : 0) + (n >= at12 ? R.set12Rake : 0) + (X && n >= 16 ? X.set16Rake : 0) + (X && n >= 20 ? X.set20Rake : 0)
+      + (typeof Npc !== 'undefined' ? Npc.rakeBonus() : 0);   // 街坊（路人）收錄 6／12／18 格：+0.3／+0.6／+1.0%
   }
   const codexRakeMult = () => 1 + codexRakeBonus();
 
@@ -415,7 +417,7 @@ const Game = (() => {
   function sanitizeGuest(g, used) {
     const o = sanitizeGuest0(g, used);
     if (o && o.typeId && typeof CONFIG_P4 !== 'undefined') {   // 大戶由種類決定（P4）
-      const ty = CONFIG_P4.guests.types.find(x => x.id === o.typeId);
+      const ty = typeof Npc !== 'undefined' && Npc.isAnon(o.typeId) ? Npc.anonOf(o.typeId) : CONFIG_P4.guests.types.find(x => x.id === o.typeId);   // 無名大戶照原大戶
       o.kind = ty && ty.whale ? 'whale' : 'normal';
     }
     return o;
@@ -431,7 +433,8 @@ const Game = (() => {
     return {
       id: int(g.id, 0, 0),
       kind: g.kind === 'whale' ? 'whale' : 'normal',
-      typeId: guestTypeIds().includes(g.typeId) ? g.typeId : null,   // 圖鑑種類（P4）；不認得的種類當一般散客
+      typeId: typeIdOk(g.typeId) ? g.typeId : null,   // 圖鑑種類（P4）或路人（'npc:底子'）；不認得的種類當一般散客
+      ...(typeof g.pc === 'string' && /^#[0-9A-Fa-f]{6}$/.test(g.pc) ? { pc: g.pc } : {}),   // 路人情侶的上衣色
       seed: int(g.seed, Math.floor(Math.random() * 1e9), 0),
       seat,
       buyIn: num(g.buyIn, 0, 0),
@@ -540,6 +543,8 @@ const Game = (() => {
 
   // ---- P4 欄位清洗：舊存檔沒有這些欄位 → 補預設值 ----
   function guestTypeIds() { return typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.guests.types.map(x => x.id) : []; }
+  // 存檔裡的客人種類合不合法：圖鑑客人，或 CONFIG_NPC.bases 裡有的路人底子（企劃 98-3）
+  const typeIdOk = id => guestTypeIds().includes(id) || (typeof Npc !== 'undefined' && Npc.okId(id));
   // 依桌數、手數算出「應該到哪一段」
   function qualifiedTier(tables, hands) {
     if (typeof CONFIG_P4 === 'undefined') return 1;
@@ -564,7 +569,7 @@ const Game = (() => {
       s.events.pending = {
         id: p.id,
         table: Number.isInteger(p.table) && p.table >= 0 && p.table < s.tables.length ? p.table : null,
-        guest: ids.includes(p.guest) ? p.guest : null,
+        guest: typeIdOk(p.guest) ? p.guest : null,
         u: typeof p.u === 'number' && Number.isFinite(p.u) && p.u > 0 && p.u <= Price.unitOf(s.tables) * CONFIG_PRICE.badCostMult ? p.u : Price.unitOf(s.tables),   // 穩定價格：舊存檔只有 m（舊的 M）→ 丟掉，用讀檔當下的 U
         shown: num(p.shown, 0, 0),
         offline: p.offline === true,
@@ -578,14 +583,16 @@ const Game = (() => {
       s.codex[id] = { seen: int(c.seen, 0, 0, 1e9), got: c.got === true, isNew: c.isNew === true,
         tc: (Array.isArray(c.tc) ? c.tc : []).slice(0, CONFIG.table.maxTables).map(v => int(v, 0, 0, 1e9)) };
     });
+    if (typeof Npc !== 'undefined') Npc.sanitize(d, s);   // 街坊圖鑑（舊存檔沒有 → 空的）＋圖鑑門檻調低後的補收錄（企劃 98-9）
     s.bigPotCount = int(d.bigPotCount, 0, 0);
     s.royalCount = int(d.royalCount, 0, 0);
     s.bestHandRake = num(d.bestHandRake, 0, 0);
-    s.waitlist = (Array.isArray(d.waitlist) ? d.waitlist : []).filter(w => w && ids.includes(w.typeId)).slice(0, 12).map(w => ({
+    s.waitlist = (Array.isArray(d.waitlist) ? d.waitlist : []).filter(w => w && typeIdOk(w.typeId)).slice(0, 12).map(w => ({
       typeId: w.typeId,
       table: Number.isInteger(w.table) && w.table >= 0 && w.table < s.tables.length ? w.table : null,
       notBefore: num(w.notBefore, 0, 0), until: num(w.until, 0, 0),
       ...(typeof w.by === 'string' && w.by ? { by: w.by.slice(0, 40) } : {}),   // P10b 好友介紹來的（好友店名）
+      ...(typeof w.pc === 'string' && /^#[0-9A-Fa-f]{6}$/.test(w.pc) ? { pc: w.pc } : {}), ...(w.pf === true ? { pf: true } : {}),   // 路人情侶一起等位
     }));
     s.onSec = num(d.onSec, 0, 0);
     s.lastM = num(d.lastM, 0, 0);

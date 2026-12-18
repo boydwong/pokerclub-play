@@ -127,11 +127,34 @@ const Casino = (() => {
   const avgStaySec = k => (cfg(k).stayMinSec + cfg(k).stayMaxSec) / 2;
 
   // 依權重抽客人種類（只抽已開放的；P4 關掉時都是一般散客）
+  // 路人（企劃 13 第 98-2 節）：抽到非大戶、非傳說 → 同樣 69% 改成路人（'npc:底子'；下注習慣同一般客人、不受「只玩某種桌」限制）
   function pickType(k) {
+    let id = pickType0(k);
+    if (typeof Npc === 'undefined') return id;
+    id = Npc.convertId(id);
+    // 全店唯一（老闆 12/18）：這位圖鑑角色已經在店裡 →
+    //   大戶：改抽另一種不在店裡的大戶（照原權重），全都在店裡 → 無名大戶 'anon:id'（Thor 退回 1）
+    //   其他：改成路人；路人關掉時重抽別人，抽不到就照原本
+    if (id && !Npc.noName(id) && Npc.uniqOn()) {
+      const inside = Npc.inClub();
+      if (inside.has(id)) {
+        const ty = P4.typeOf(id);
+        let alt = null;
+        if (ty && ty.whale) alt = pickType0(k, x => x.whale && !inside.has(x.id)) || Npc.anonId(id);
+        else {
+          alt = pickType0(k, x => !x.whale && !inside.has(x.id));   // 先從不在店裡的非大戶角色重抽
+          if (!alt && Npc.on()) alt = Npc.pickSingleId();            // 全都在店裡才轉路人
+        }
+        if (alt) id = alt;
+      }
+    }
+    return id;
+  }
+  function pickType0(k, only) {
     if (!Game.p4On() || typeof P4 === 'undefined') return null;
     const s = st(), top = topTier().id, key = { bj: 'w21', bac: 'wBac', sg: 'wSg', nn: 'wNn' }[k];
     const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1);
-    const list = CONFIG_P4.guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || top >= ty.minTier) && C().guests[ty.id] && C().guests[ty.id][key] > 0);
+    const list = CONFIG_P4.guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || top >= ty.minTier) && C().guests[ty.id] && C().guests[ty.id][key] > 0 && (!only || only(ty)));
     // P9 招財荷官：大戶（科技新貴、陳董、王總、Vivi）來這桌的權重 ×1.3／×1.6／×2
     const lucky = typeof Dealers !== 'undefined' ? Dealers.casinoWhaleMult(k) : 1;
     const big = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.proto9 ? CONFIG_P5.proto9.bigBettors : ['techie', 'tycoon'];
@@ -150,13 +173,14 @@ const Casino = (() => {
     const free = freeSeats(k);
     if (!free.length) return null;               // 坐滿：新客直接離開，不算「因客滿流失」
     let seats = free;
-    if (k === 'bac' && BIG.includes(typeId) && free.some(i => i < 4)) seats = free.filter(i => i < 4);
+    const bid = typeof Npc !== 'undefined' ? Npc.baseId(typeId) : typeId;   // 無名大戶照原種類查表
+    if (k === 'bac' && BIG.includes(bid) && free.some(i => i < 4)) seats = free.filter(i => i < 4);
     const seat = seats[Math.floor(Math.random() * seats.length)];
     const c = S(), t = T(k);
     const g = {
       id: c.nextId++, typeId, seed: Math.floor(Math.random() * 1e9), seat,
       stay: rand(cfg(k).stayMinSec, cfg(k).stayMaxSec),
-      habit: typeId && C().guests[typeId] ? C().guests[typeId].betMult : 1,
+      habit: bid && C().guests[bid] ? C().guests[bid].betMult : (typeof Npc !== 'undefined' && Npc.isId(typeId) ? CONFIG_NPC.casino.betMult : 1),   // 路人：CONFIG_NPC.casino
       pick: k === 'bac' ? (Math.random() < cfg('bac').pickBanker ? 'B' : 'P') : null,
     };
     // P13b 三公、妞妞：押哪一門閒＝座位（0、1＝閒 1；2、3＝閒 2；4、5＝閒 3）；座位隨機所以門也隨機、整場固定
@@ -368,7 +392,7 @@ const Casino = (() => {
         const tid = pickType(k);
         // P10a 貴賓之夜：一般來客 ×0.85（大戶不受影響，和離線一致）
         const nw = typeof Policy !== 'undefined' ? Policy.mult('nonWhale') : 1;
-        const isWhale = tid && CONFIG_P4.guests.types.some(ty => ty.id === tid && ty.whale);
+        const isWhale = !!tid && !!(P4.typeOf(tid) || {}).whale;
         // P13a 休息沙發區：坐滿時新客改坐沙發等位（沒蓋沙發或沙發滿了照舊直接離開）
         if (!(nw < 1 && !isWhale && Math.random() > nw) && !seatGuest(k, tid) && typeof Left !== 'undefined') Left.casinoWait(k, tid);
       }
@@ -481,7 +505,7 @@ const Casino = (() => {
       if (seat < 0 || used.has(seat)) return null;
       used.add(seat);
       return {
-        id: int(g.id, 0, 0), typeId: ids.includes(g.typeId) ? g.typeId : null, seed: int(g.seed, 1, 0), seat,
+        id: int(g.id, 0, 0), typeId: ids.includes(g.typeId) || (typeof Npc !== 'undefined' && Npc.okId(g.typeId)) ? g.typeId : null, seed: int(g.seed, 1, 0), seat,
         stay: num(g.stay, F.stayMinSec, -1, F.stayMaxSec * 10), habit: num(g.habit, 1, 0.1, 20),
         pick: k === 'bac' ? (g.pick === 'P' ? 'P' : 'B') : null,
         ...(k === 'nn' ? { dbl: g.dbl === true && t.side } : {}),

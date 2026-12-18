@@ -942,8 +942,25 @@ Object.assign(CONFIG_CHARS, {
     { id:'d_leo',  name:'Leo',  g:'m', star:1, sp:'kind',   look:'微捲棕髮、高個子、笑出虎牙', per:'混血大男孩，中英文切換自如' },
     { id:'d_an',   name:'安安', g:'f', star:2, sp:'steady', look:'俐落短髮（耳下）、細框眼鏡、站得筆直', per:'冷靜沉著，從來沒看過她慌張' },
     { id:'d_tsai', name:'蔡哥', g:'m', star:3, sp:'kind',   look:'灰白平頭、粗眉毛、笑起來眼角很多細紋', per:'老店出身的資深荷官，認得每一位熟客' },
+    // ---- 第二批荷官 15 位（企劃 13 第 99 節；造型照美術規範 20-5，畫法在 js/pixel.js 的 DEALER_LOOKS）----
+    { id:'d_wei',  name:'阿偉', g:'m', star:1, sp:'fast',    look:'側分短髮、臉頰貼 OK 繃的大男孩', per:'前籃球校隊，發牌跟快攻一樣快' },
+    { id:'d_jin',  name:'金金', g:'f', star:1, sp:'lucky',   look:'棕色長直髮、戴金色髮箍', per:'名字有兩個「金」，客人說坐她那桌會發財' },
+    { id:'d_feng', name:'阿峰', g:'m', star:1, sp:'fortune', look:'染金棕短髮、滿臉雀斑', per:'樂天派，每手都說「下一手會更好」' },
+    { id:'d_tang', name:'糖糖', g:'f', star:1, sp:'kind',    look:'深棕雙馬尾綁紅髮圈、甜甜笑臉', per:'笑起來很甜，第一次來的客人看到她就不緊張' },
+    { id:'d_tu',   name:'阿土', g:'m', star:1, sp:'steady',  look:'香菇頭、濃眉、憨厚的鄉下青年', per:'老實寡言，一張牌都不會發錯' },
+    { id:'d_rou',  name:'小柔', g:'f', star:1, sp:'kind',    look:'側邊辮子、耳邊別一朵粉色小花', per:'說話輕聲細語，輸錢的客人也被她安慰得心情很好' },
+    { id:'d_bin',  name:'阿彬', g:'m', star:2, sp:'fast',    look:'深棕油頭、八字鬍的帥大叔', per:'手指像彈鋼琴，洗牌聲特別好聽' },
+    { id:'d_mia',  name:'Mia',  g:'f', star:2, sp:'lucky',   look:'酒紅大波浪、金色小耳環', per:'前空服員，大戶都說聽她講話很舒服' },
+    { id:'d_quan', name:'阿全', g:'m', star:2, sp:'fortune', look:'黑色短捲髮、領口露出金項鍊', per:'戴著阿嬤給的幸運金項鍊，說它帶過好幾次大牌' },
+    { id:'d_xuan', name:'小萱', g:'f', star:2, sp:'kind',    look:'黑色包頭、瞇瞇眼笑', per:'記性很好，熟客喝什麼、生日哪天她都記得' },
+    { id:'d_wu',   name:'老吳', g:'m', star:2, sp:'steady',  look:'地中海禿頭、灰色兩鬢、眼鏡', per:'當過二十年銀行出納，數籌碼從沒數錯' },
+    { id:'d_bai',  name:'白姐', g:'f', star:3, sp:'steady',  look:'銀白長髮、冷豔半瞇眼、紅唇', per:'大場子退下來的資深荷官，眼神一掃全桌就安靜' },
+    { id:'d_long', name:'阿龍', g:'m', star:3, sp:'fast',    look:'綁小馬尾、劍眉、表情認真', per:'洗牌像變魔術，常有人看他洗牌看到忘記下注' },
+    { id:'d_coco', name:'Coco', g:'f', star:3, sp:'lucky',   look:'金色鮑伯頭、紅唇、美人痣', per:'夜上海風格的明星荷官，指名她要排隊' },
+    { id:'d_ma',   name:'馬叔', g:'m', star:3, sp:'fortune', look:'灰白短髮、整圈落腮鬍', per:'人稱「大牌磁鐵」，他坐鎮的桌三不五時就有人拿到同花順' },
   ],
   marketFallbackLowerStar: true,
+  marketFallbackUpperStar: true,   // 往低一星也沒人時，再往高一星找（只找已開放的星等；企劃 99-3）
   tempDealerGenderByTable: true,
   waiterAlternateGender: true,
   pronoun: { f: '她', m: '他' },
@@ -1757,3 +1774,105 @@ const CONFIG_LEFT = {
   Object.keys(CONFIG_LEFT.casinoGuests).forEach(id => { G[id] = Object.assign({ w21: 0, wBac: 0, betMult: 1 }, G[id] || {}, CONFIG_LEFT.casinoGuests[id]); });
   CONFIG_CASINO.casinoFill[6] = CONFIG_LEFT.casinoFill6;
 })();
+
+// ===== 路人客人（沒有名字的客人）與街坊圖鑑（企劃 docs/企劃/13_路人與第二批荷官.md 第 98 節；老闆 2026-12-18 決定）=====
+// 路人的長相（24 種底子的髮型、上衣、配件）在 js/pixel.js 的 NPC_LOOKS；規則在 js/npc.js
+const CONFIG_NPC = {
+  enabled: true,
+  // 全店唯一（老闆 12/18）：有名字的圖鑑角色整間店同時最多一位；抽到已在店裡的 → 一般客人改路人、
+  // 大戶改抽別種不在店裡的大戶，大戶全都在店裡 → 來一位「無名大戶」（數值照原大戶、沒有名字、路人長相）
+  uniqueNamed: true,
+  eventExtra: ['m_pack', 'f_pack'],   // 事件一次叫好幾位同一個圖鑑角色（例：3 位觀光客）、他已在店裡時，多出來的改成這幾種路人
+  share: 0.69,                 // 抽到非大戶、非傳說的圖鑑客人時，改成路人的機率（實際進門約 65% 是路人）
+  idPrefix: 'npc:',            // 路人的客人種類 id＝'npc:底子id'（例：'npc:m_office'）
+  bases: [   // id、小卡身分名、圖鑑格、權重（只在路人之間比）、時段偏好（時段機制解鎖後才套用，寫法同圖鑑客人）
+    { id:'m_office',  name:'上班族',       cell:'office',  w:7, slotMult:{ '晚間':2, '傍晚':1.5 } },
+    { id:'f_office',  name:'上班族',       cell:'office',  w:6, slotMult:{ '晚間':2, '傍晚':1.5 } },
+    { id:'m_student', name:'大學生',       cell:'student', w:6, slotMult:{ '深夜':1.5 } },
+    { id:'f_student', name:'大學生',       cell:'student', w:6, slotMult:{ '深夜':1.5 } },
+    { id:'m_worker',  name:'工地師傅',     cell:'worker',  w:4, slotMult:{ '傍晚':2, '晚間':1.5 } },
+    { id:'m_rider',   name:'外送小哥',     cell:'rider',   w:4, slotMult:{ '午後':1.5, '深夜':1.5 } },
+    { id:'f_rider',   name:'外送小姐',     cell:'rider',   w:3, slotMult:{ '午後':1.5, '深夜':1.5 } },
+    { id:'m_uncle',   name:'退休阿伯',     cell:'uncle',   w:6, slotMult:{ '早上':2, '午後':2, '深夜':0.3 } },
+    { id:'m_jog',     name:'晨跑大叔',     cell:'jog',     w:3, slotMult:{ '早上':3, '_other':0.5 } },
+    { id:'m_club',    name:'夜店潮男',     cell:'club',    w:3, slotMult:{ '深夜':3, '_other':0.3 } },
+    { id:'f_club',    name:'夜店潮妹',     cell:'club',    w:3, slotMult:{ '深夜':3, '_other':0.3 } },
+    { id:'m_pack',    name:'外國背包客',   cell:'pack',    w:3, slotMult:{ '午後':1.5 } },
+    { id:'f_pack',    name:'外國背包客',   cell:'pack',    w:3, slotMult:{ '午後':1.5 } },
+    { id:'m_mask',    name:'口罩大叔',     cell:'mask',    w:5, slotMult:{} },
+    { id:'couple',    name:'情侶',         cell:'couple',  w:5, slotMult:{ '晚間':2 },
+      pair:['m_couple','f_couple'], pairNames:['放閃男友','放閃女友'], sharePatience:true },   // 一次抽中＝兩人一起進門、上衣同色；圖鑑只算 1 次
+    { id:'m_gamer',   name:'電玩宅',       cell:'gamer',   w:4, slotMult:{ '深夜':2, '凌晨':1.5 } },
+    { id:'m_fisher',  name:'釣魚阿伯',     cell:'fisher',  w:3, slotMult:{ '凌晨':2, '早上':1.5 } },
+    { id:'f_mom',     name:'買菜媽媽',     cell:'mom',     w:5, slotMult:{ '早上':1.5, '午後':2, '深夜':0.3 } },
+    { id:'f_granny',  name:'阿嬤',         cell:'granny',  w:5, slotMult:{ '早上':2, '午後':1.5, '深夜':0.3 } },
+    { id:'f_sport',   name:'運動女孩',     cell:'sport',   w:3, slotMult:{ '早上':2 } },
+    { id:'f_auntie',  name:'跳舞阿姨',     cell:'auntie',  w:5, slotMult:{ '傍晚':2, '晚間':1.5 } },
+    { id:'f_vendor',  name:'小吃攤老闆娘', cell:'vendor',  w:3, slotMult:{ '凌晨':2, '深夜':1.5 } },
+    { id:'f_arty',    name:'文青',         cell:'arty',    w:5, slotMult:{ '午後':1.5, '晚間':1.2 } },
+  ],
+  // 阿桃姨揪團的朋友：100% 路人，只從這幾種抽（照上面權重）
+  auntieLeader: 'auntie',
+  auntieFriends: ['f_granny', 'f_auntie', 'f_mom', 'm_uncle'],
+  casino: { w21:1, wBac:1, wSg:1, wNn:1, betMult:1 },   // 路人在娛樂桌的權重與下注習慣（同一般客人）
+  codex: {
+    tabNames: { regular:'常客', npc:'街坊' },
+    need: 10,                       // 見過 10 次收錄
+    perCollectU: 3,                 // 每收錄 1 格，一次性 +3U（不加抽水）
+    sets: [                          // 收錄幾格給頭銜＋永久抽水（街坊全部加總最多 +1.0%）
+      { n:6,  rake:0.003, title:'左鄰右舍' },
+      { n:12, rake:0.003, title:'街頭巷尾' },
+      { n:18, rake:0.004, title:'人氣里長', coinsU:30 },
+    ],
+    cells: [   // 順序＝圖鑑格順序；hint＝剪影提示；story＝收錄後一句介紹；pic＝代表頭像用哪個底子（seed 固定）
+      { id:'office',  name:'上班族',       pic:['m_office'],  hint:'下班時間最常看到', story:'打完這手就回去回信……再一手。' },
+      { id:'student', name:'大學生',       pic:['f_student'], hint:'深夜特別多',       story:'明天早八？那是明天的我要煩惱的事。' },
+      { id:'worker',  name:'工地師傅',     pic:['m_worker'],  hint:'傍晚收工後會來',   story:'曬了一整天，坐下來吹冷氣最舒服。' },
+      { id:'rider',   name:'外送員',       pic:['m_rider'],   hint:'午後和深夜比較常見', story:'送完最後一單，換我來點一手好牌。' },
+      { id:'uncle',   name:'退休阿伯',     pic:['m_uncle'],   hint:'白天比較常來',     story:'退休以後，這裡就是我的辦公室。' },
+      { id:'jog',     name:'晨跑大叔',     pic:['m_jog'],     hint:'只在一大早出現',   story:'跑完五公里，腦袋最清楚。' },
+      { id:'club',    name:'夜店咖',       pic:['f_club'],    hint:'只在深夜出沒',     story:'續攤不一定要喝酒，來這裡也很嗨。' },
+      { id:'pack',    name:'背包客',       pic:['m_pack'],    hint:'午後比較常見',     story:'旅遊書上沒寫，但這間店超好玩！' },
+      { id:'mask',    name:'口罩大叔',     pic:['m_mask'],    hint:'隨時都可能出現',   story:'沒感冒啦，只是不想讓人看到我的撲克臉。' },
+      { id:'couple',  name:'情侶檔',       pic:['m_couple','f_couple'], hint:'晚上常常成雙成對', story:'輸的人請宵夜，說好了喔！' },
+      { id:'gamer',   name:'電玩宅',       pic:['m_gamer'],   hint:'越晚越多',         story:'機率我都算過了，問題是牌不聽話。' },
+      { id:'fisher',  name:'釣魚阿伯',     pic:['m_fisher'],  hint:'凌晨和清晨出沒',   story:'今天魚不咬，換牌來咬。' },
+      { id:'mom',     name:'買菜媽媽',     pic:['f_mom'],     hint:'午後最常見',       story:'菜買好了，玩到孩子補習下課就走。' },
+      { id:'granny',  name:'阿嬤',         pic:['f_granny'],  hint:'白天比較常來',     story:'阿嬤年輕時也是牌桌高手喔。' },
+      { id:'sport',   name:'運動女孩',     pic:['f_sport'],   hint:'早上比較常見',     story:'運動完來動動腦，剛剛好。' },
+      { id:'auntie',  name:'跳舞阿姨',     pic:['f_auntie'],  hint:'傍晚跳完舞會來',   story:'姊妹們跳完舞，都說要來這裡坐坐。' },
+      { id:'vendor',  name:'小吃攤老闆娘', pic:['f_vendor'],  hint:'收攤後的半夜',     story:'今天生意好，收攤來犒賞自己。' },
+      { id:'arty',    name:'文青',         pic:['f_arty'],    hint:'午後和晚上',       story:'這裡的燈光好有感覺，我要拍起來。' },
+    ],
+    picSeed: 4242,                  // 街坊代表頭像的 seed：每格用「picSeed＋格子序號」，換數字就換一批臉
+  },
+  lines: {   // 點路人小卡的台詞（企劃 98-7；每句 ≤ 9 個字）
+    cellLineChance: 0.4,            // 坐著／剛進門時改抽身分專屬台詞的機率
+    lateChance: 0.5,                // 深夜、凌晨時段改抽「深夜」組的機率
+    lateSlots: ['深夜', '凌晨'],
+    leavingStayRatio: 0.1,          // 停留剩不到 10% 算「要離開」
+    walkIn:  ['下班來放鬆一下', '第一次來，有點緊張', '今天只帶一點點', '哇，店好漂亮', '朋友推薦來的', '今天來試試手氣'],
+    queue:   ['等好久喔…', '朋友說這裡很熱鬧', '還有位子嗎？', '先看看就好', '前面還有幾位？', '聽說這間很紅'],
+    seated:  ['今天手氣應該不錯', '剛剛那手好可惜', '再一手就走…', '這桌好熱鬧', '荷官發牌好快', '這杯茶不錯', '這手我先棄牌', '底池越來越大了'],
+    late:    ['再一手就去睡…', '明天還要上班耶', '越晚越有精神', '宵夜要吃什麼？', '天都快亮了'],
+    leaving: ['今天玩得很開心', '明天再來！', '肚子餓了，先走囉', '下次帶朋友來'],
+    giveup:  ['等太久了，先走', '位子都滿了啦', '下次再來排'],
+    byCell: {
+      office:['主管別再打來', '今天終於準時下班'], student:['明天早八…', '報告還沒寫完'], worker:['今天曬一整天', '收工囉！'],
+      rider:['等等還有一單', '這單送完就休息'], uncle:['退休就是爽', '老伴叫我早點回'], jog:['跑完來暖暖腦', '流完汗來一場'],
+      club:['續攤來這裡', '那邊音樂太吵了'], pack:['台灣好好玩！', '這個遊戲我會'], mask:['最近有點感冒', '咳…沒事沒事'],
+      couple:['寶貝幫我看牌', '輸了請吃宵夜'], gamer:['比打電動刺激', '機率我算過了'], fisher:['今天沒釣到魚', '魚不咬，牌來咬'],
+      mom:['菜買好了，玩一下', '孩子還在補習'], granny:['孫子叫我來看看', '阿嬤也會打牌喔'], sport:['運動完來放鬆', '今天練腿好痠'],
+      auntie:['跳完舞來坐坐', '姊妹們等等就來'], vendor:['收攤了來玩一下', '今天生意不錯'], arty:['這裡燈光好好看', '拍張照當素材'],
+    },
+  },
+  hints: {
+    lowerNeed: '收錄門檻調低了，{n} 位客人直接成為常客！',
+    npcCollect: '街坊收錄：{name}',
+    npcTitle: '街坊頭銜「{title}」：抽水永久 +{rake}%',
+    guestLabel: '客人',             // 沒開圖鑑（P4 關掉）時小卡寫的身分
+  },
+};
+// 圖鑑門檻調整（企劃 98-8：有名字的客人出現次數變成約 31%，門檻調低補償）
+CONFIG_P4.guests.collectNeed.common = 3;     // 原本 5
+CONFIG_P4.guests.collectNeed.uncommon = 2;   // 原本 3

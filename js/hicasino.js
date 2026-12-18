@@ -106,12 +106,21 @@ const HiCasino = (() => {
     const G = C().guests, s = st();
     const all = CONFIG_P4.guests.types.filter(ty => G[ty.id]);
     const ok = all.filter(ty => ty.fameLv <= s.fameTierLv);
-    const L = ok.length ? ok : all;
-    if (!L.length) return null;
-    const sum = L.reduce((a, ty) => a + G[ty.id], 0);
-    let r = Math.random() * sum;
-    for (const ty of L) { r -= G[ty.id]; if (r < 0) return ty.id; }
-    return L[L.length - 1].id;
+    const L0 = ok.length ? ok : all;
+    const draw = L => {
+      if (!L.length) return null;
+      const sum = L.reduce((a, ty) => a + G[ty.id], 0);
+      let r = Math.random() * sum;
+      for (const ty of L) { r -= G[ty.id]; if (r < 0) return ty.id; }
+      return L[L.length - 1].id;
+    };
+    const id = draw(L0);
+    // 全店唯一（老闆 12/18；高額廳沒有路人）：抽到已在店裡的 → 改抽別種不在店裡的大戶（照原權重）；
+    // 全都在店裡 → 無名大戶 'anon:id'（數值照原大戶、沒有名字，Thor 退回 1）
+    if (!id || typeof Npc === 'undefined' || !Npc.uniqOn()) return id;
+    const inside = Npc.inClub();
+    if (!inside.has(id)) return id;
+    return draw(L0.filter(ty => !inside.has(ty.id))) || Npc.anonId(id) || id;
   }
   function seatGuest(k, typeId) {
     const t = T(k);
@@ -276,7 +285,7 @@ const HiCasino = (() => {
       const seat = Number.isInteger(g.seat) ? g.seat : -1;
       if (seat < 0 || seat >= H.seats || used.has(seat)) return null;   // 5 座以外的座位丟掉
       used.add(seat);
-      return { id: int(g.id, 0, 0), typeId: ids.includes(g.typeId) ? g.typeId : null, seed: int(g.seed, 1, 0), seat, stay: num(g.stay, H.stayMinSec, -1, H.stayMaxSec * 10) };
+      return { id: int(g.id, 0, 0), typeId: ids.includes(g.typeId) || (typeof Npc !== 'undefined' && Npc.isAnon(g.typeId) && Npc.okId(g.typeId)) ? g.typeId : null, seed: int(g.seed, 1, 0), seat, stay: num(g.stay, H.stayMinSec, -1, H.stayMaxSec * 10) };
     }).filter(Boolean);
     const rs = k === 'hbj' ? H.hiBj.roundSec : H.hiBac.roundSec;
     t.timer = num(d.timer, 0, 0, rs);

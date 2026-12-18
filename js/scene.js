@@ -230,7 +230,7 @@ const Scene = (() => {
     if (!L) {
       if (g.suit && typeof SuitPx !== 'undefined') L = suitLook(g.suit);   // P13e 花色貴客（紅心先生）
       else if (g.friend && typeof Avatar !== 'undefined' && Avatar.on()) L = Avatar.gOfPub({ av: g.av, id: g.id8, uid: g.uid }, { phase: g.seed % 16 });   // P11b 好友來店：他的化身（沒 av → 遊戲 ID 算預設）
-      else if (g.typeId && Px.GUEST_LOOKS[g.typeId]) L = Px.typedLook(g.typeId, g.seed % 100000);   // P4：圖鑑 12 種客人固定造型
+      else if (g.typeId && Px.hasLook(g.typeId)) L = Px.typedLook(g.typeId, g.seed % 100000, g.pc);   // P4：圖鑑客人固定造型；路人照底子＋seed（情侶同色上衣 pc）
       else {
         L = Px.makeGuest(g.seed % 100000);
         if (g.kind === 'whale') { L.c = '#FFC23D'; L.p = '#1E1A22'; L.a = '#D98A1E'; } // 大戶：金色小人
@@ -615,7 +615,7 @@ const Scene = (() => {
     if (P && P.table != null && P.table < s.tables.length) Px.drawAlert(c, TABLE_CX + 48, slotCy(P.table) - 44, reducedMotion ? null : tick);
     // 門口紅繩：事件叫來、在等位的客人
     const q = (s.waitlist || []).filter(w => s.clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
-    q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
+    q.forEach((w, i) => Px.drawGuest(c, Px.typedLook(w.typeId, 7 + i, w.pc), 9 + i * 16, H - 40 + (i % 2), 'back', reducedMotion ? null : tick >> 1));
     if (s.fameTierLv >= 5) {
       Px.drawGoldSign(c, DOOR_X - 15, OY() + 1);
       if (Game.codexGotCount() >= CONFIG_P4.guests.types.length && CONFIG_P4.guests.types.length >= 20) Px.drawSpadeCard(c, DOOR_X + 17, OY() + 2);   // P9：圖鑑全滿 → 招牌多一張黑桃 A
@@ -647,7 +647,7 @@ const Scene = (() => {
   function casLook(g) {
     let L = casLooks.get(g.id);
     if (!L) {
-      L = g.typeId && Px.GUEST_LOOKS[g.typeId] ? Px.typedLook(g.typeId, g.seed % 100000) : Px.makeGuest(g.seed % 100000);
+      L = g.typeId && Px.hasLook(g.typeId) ? Px.typedLook(g.typeId, g.seed % 100000, g.pc) : Px.makeGuest(g.seed % 100000);
       casLooks.set(g.id, L);
       if (casLooks.size > 120) casLooks.delete(casLooks.keys().next().value);
     }
@@ -729,7 +729,7 @@ const Scene = (() => {
   const hiLooks = new Map();
   function hiLook(g) {
     let L = hiLooks.get(g.id);
-    if (!L) { L = g.suit && typeof SuitPx !== 'undefined' ? suitLook(g.suit) : g.typeId && Px.GUEST_LOOKS[g.typeId] ? Px.typedLook(g.typeId, g.seed % 100000) : Px.makeGuest(g.seed % 100000); hiLooks.set(g.id, L); if (hiLooks.size > 40) hiLooks.delete(hiLooks.keys().next().value); }
+    if (!L) { L = g.suit && typeof SuitPx !== 'undefined' ? suitLook(g.suit) : g.typeId && Px.hasLook(g.typeId) ? Px.typedLook(g.typeId, g.seed % 100000, g.pc) : Px.makeGuest(g.seed % 100000); hiLooks.set(g.id, L); if (hiLooks.size > 40) hiLooks.delete(hiLooks.keys().next().value); }
     return L;
   }
   // P13g 剪綵進行中、還沒翻面（TL.swap 之前）→ 沒開的高額桌一律畫上鎖
@@ -991,7 +991,7 @@ const Scene = (() => {
   const sofaLooks = new Map();
   function sofaLook(w) {
     let L = sofaLooks.get(w);
-    if (!L) { L = w.typeId && Px.GUEST_LOOKS[w.typeId] ? Px.typedLook(w.typeId, w.seed % 100000) : Px.makeGuest(w.seed % 100000); sofaLooks.set(w, L); if (sofaLooks.size > 40) sofaLooks.delete(sofaLooks.keys().next().value); }
+    if (!L) { L = w.typeId && Px.hasLook(w.typeId) ? Px.typedLook(w.typeId, w.seed % 100000, w.pc) : Px.makeGuest(w.seed % 100000); sofaLooks.set(w, L); if (sofaLooks.size > 40) sofaLooks.delete(sofaLooks.keys().next().value); }
     return L;
   }
   // 左欄的版面（左欄自己的座標）：餐飲段 0～AH、娛樂段 BT～BT+CB、撲克段 HY 以下（和主店同一排對齊）

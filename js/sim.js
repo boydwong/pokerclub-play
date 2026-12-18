@@ -19,6 +19,7 @@ const Sim = (() => {
     const tier = Game.tierOf(t);
     let type = null;
     if (p4() && !plain) type = typeId ? P4.typeOf(typeId) : P4.pickType(t);
+    if (type && type.pair && typeof Npc !== 'undefined') type = Npc.single(type);   // 路人情侶整組抽中、但這條路徑只坐一位 → 隨機其中一位
     // P4：大戶由種類決定（科技新貴、陳董）；P4 關閉時照舊 5% 機率
     const whale = plain ? false : type ? !!type.whale : Math.random() < g.whale.chance;
     const mods = type ? type.mods : {};
@@ -61,6 +62,8 @@ const Sim = (() => {
     if (su) { g.suit = su; g.stayLeft = 1e9; g.patienceLeft = 1e9; }
     if (ret) { g.ret = true; if (Number.isFinite(extra.seed)) g.seed = extra.seed; }   // 同一個人：長相照舊
     if (extra && extra.by) { g.by = String(extra.by).slice(0, 40); g.byAt = S().clubAgeSec; }
+    if (extra && typeof extra.pc === 'string') g.pc = extra.pc;   // 路人情侶：兩人上衣同色
+    if (extra && extra.pf) g.pf = true;                            // 路人情侶的第二位：圖鑑只算一對 1 次（js/p4.js 進門時跳過）
     // P11b 好友來店：特殊客人（不存檔；圖鑑、小心願、事件卡都跳過他，見 js/friendvisit.js）
     if (fr) Object.assign(g, { friend: true, uid: fr.uid, id8: fr.id8 || '', ownerName: extra.name || fr.ownerName || '', av: fr.av || null, clubName: fr.clubName || '' });
     target.guests.push(g);
@@ -161,6 +164,7 @@ const Sim = (() => {
         const nw = typeof Policy !== 'undefined' ? Policy.mult('nonWhale') : 1;
         if (nw < 1 && !(ty && ty.whale) && Math.random() > nw) { /* 這位沒來 */ }
         else if (ty && ty.group && typeof Chars !== 'undefined' && Chars.on()) Chars.arriveGroup(t, ty);
+        else if (ty && ty.pair && typeof Npc !== 'undefined') Npc.arrivePair(t, ty);   // 路人情侶：兩人一起進門（企劃 98-4）
         else routeGuest(t, ty ? ty.id : undefined);
       }
 

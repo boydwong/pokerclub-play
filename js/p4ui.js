@@ -391,7 +391,79 @@ const P4UI = (() => {
     const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cv.width, cv.height);
     return cv;
   }
+  // ---- 圖鑑分頁「常客」「街坊」（企劃 13 第 98-6 節）：街坊＝路人 18 格，見過次數存在 S.codexNpc ----
+  let dexTab = 'regular';
+  const npcOn = () => typeof Npc !== 'undefined' && typeof CONFIG_NPC !== 'undefined' && Npc.on();
+  function dexTabsHtml() {
+    if (!npcOn()) return '';
+    const N = CONFIG_NPC.codex.tabNames, cells = CONFIG_NPC.codex.cells.length;
+    return `<div class="seg dex-tabs" role="tablist">
+      <button class="sg${dexTab === 'regular' ? ' on' : ''}" data-act="dexTab" data-v="regular" aria-pressed="${dexTab === 'regular'}">${esc(N.regular)}<small class="num">${Game.codexGotCount()} / ${C().guests.types.length}</small></button>
+      <button class="sg${dexTab === 'npc' ? ' on' : ''}" data-act="dexTab" data-v="npc" aria-pressed="${dexTab === 'npc'}">${esc(N.npc)}<small class="num">${Npc.gotCount()} / ${cells}</small>${Npc.tabNew() ? '<span class="tab-dot">新</span>' : ''}</button></div>`;
+  }
+  const npcCell = cid => { const c = st().codexNpc && st().codexNpc[cid]; return c || { seen: 0, got: false, isNew: false }; };
+  const npcState = cid => { const c = npcCell(cid); return c.got ? 'got' : c.seen > 0 ? 'seen' : 'sil'; };
+  function npcSheetHtml() {
+    const X = CONFIG_NPC.codex, n = Npc.gotCount(), total = X.cells.length, nx = Npc.nextSet(), tt = Npc.title();
+    const goal = nx ? nx.n : total;
+    const cell = cc => {
+      const m = npcState(cc.id), c = npcCell(cc.id);
+      let sub;
+      if (m === 'got') sub = `<div class="story">「${esc(cc.story)}」</div>`;
+      else if (m === 'seen') sub = `<div class="cnt num">見過 ${c.seen} / ${X.need} 次</div><div class="mini"><i style="width:${Math.min(100, c.seen / X.need * 100)}%"></i></div>`;
+      else sub = `<div class="sub">${esc(cc.hint)}</div>`;
+      return `<div class="cell px npcc ${m}" data-act="dexNpc" data-cid="${cc.id}">${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}<span class="dexpic" data-npcpic="${cc.id}" data-mode="${m}"></span>
+        <div class="nm">${m === 'sil' ? '？？？' : esc(cc.name)}</div>${sub}</div>`;
+    };
+    return `<div class="page-head">
+        <div class="ph-row"><button class="back px" data-act="dexBack" aria-label="返回">‹</button><h2>客人圖鑑</h2>${tt ? `<span class="npc-title">「${esc(tt)}」</span>` : ''}<span class="ph-count num">街坊 ${n} / ${total}</span></div>
+        <div class="ph-bar"><div class="meter" style="flex:1"><i style="width:${Math.min(100, n / goal * 100).toFixed(1)}%"></i></div><span>${nx ? `收錄 ${nx.n} 格得頭銜「${esc(nx.title)}」` : `頭銜「${esc(tt || '')}」`}</span></div>
+        <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%（常客＋街坊）・街坊每收錄 1 格 +${X.perCollectU}U 金幣</div>
+        ${dexTabsHtml()}
+      </div><div class="grid">${X.cells.map(cell).join('')}</div>`;
+  }
+  // 街坊代表頭像：每格用固定 seed 畫一位（情侶畫兩人並排、上衣同色）
+  function npcDexCanvas(cid, mode, W, H, K, x, y) {
+    const cc = CONFIG_NPC.codex.cells.find(c => c.id === cid), ci = CONFIG_NPC.codex.cells.indexOf(cc);
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    const c = off.getContext('2d');
+    Px.drawFloor(c, W, H, 0);
+    if (mode !== 'sil') { c.fillStyle = 'rgba(255,200,110,.16)'; c.fillRect(0, 0, W, H); }
+    const ids = (cc && cc.pic) || [];
+    const pc = ids.length > 1 ? Px.NPC_PAL.tops[3] : null;
+    ids.forEach((id, k) => {
+      const fx = ids.length > 1 ? x - 7 + k * 14 : x;
+      c.fillStyle = 'rgba(22,13,8,.5)'; c.fillRect(fx + 1, y + 16, 12, 2);
+      const g = Object.assign(Px.npcLook(id, CONFIG_NPC.codex.picSeed + ci * 37 + k, pc), { _mode: mode === 'sil' ? 'sil' : null, phase: 0 });   // 每格不同 seed（Thor 建議）
+      Px.drawRows(c, Px.styleRows(Px.BASE_FRONT, g, false), fx + 1, y + 1, g);
+    });
+    if (mode === 'sil') { c.fillStyle = 'rgba(10,5,2,.45)'; c.fillRect(0, 0, W, H); Px.drawBubbleQ(c, x + 13, y); }
+    const cv = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+    cv.width = W * K * dpr; cv.height = H * K * dpr; cv.style.width = W * K + 'px'; cv.style.height = H * K + 'px';
+    const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+    return cv;
+  }
+  function openNpcDetail(cid) {
+    const X = CONFIG_NPC.codex, cc = X.cells.find(c => c.id === cid);
+    if (!cc) return;
+    const m = npcState(cid), c = npcCell(cid);
+    const names = [...new Set(CONFIG_NPC.bases.filter(b => b.cell === cid).map(b => b.pairNames ? b.pairNames.join('、') : b.name))].join('、');
+    let body;
+    if (m === 'got') body = `<div class="quote">「${esc(cc.story)}」</div><div class="kv num"><div><span>店裡叫他們</span><span>${esc(names)}</span></div><div><span>常出現</span><span>${esc(cc.hint)}</span></div><div><span>來店紀錄</span><span>見過 ${c.seen} 次</span></div></div>`;
+    else if (m === 'seen') body = `<div class="kv num"><div><span>來店紀錄</span><span>見過 ${c.seen} / ${X.need} 次</span></div><div><span>收錄後</span><span>看得到一句小介紹</span></div></div>`;
+    else body = `<div class="kv"><div><span>提示</span><span>${esc(cc.hint)}</span></div></div>`;
+    const d = $('#p4Detail');
+    d.innerHTML = `<button class="x px" data-act="dexClose" style="position:absolute;right:14px;top:14px;z-index:2" aria-label="關閉">×</button>
+      <span class="dtpic"></span><div class="dt-name">${m === 'sil' ? '？？？' : esc(cc.name)}</div>
+      <div class="chips"><span class="chip" style="color:var(--brass-light)">${m === 'got' ? '收錄' : m === 'seen' ? '見過' : '未見過'}</span><span class="chip">街坊</span></div>${body}
+      <button class="btn btn-ghost px" data-act="dexClose" style="width:100%">關閉</button>`;
+    d.querySelector('.dtpic').replaceWith(Object.assign(npcDexCanvas(cid, m, 40, 26, 5, 13, 4), { className: 'dt-pic' }));
+    d.classList.remove('hidden');
+    $('#p4DetailScrim').classList.remove('hidden');
+    if (c.got && c.isNew) { c.isNew = false; Game.save(); }
+  }
   function codexSheetHtml() {
+    if (npcOn() && dexTab === 'npc') return npcSheetHtml();
     const n = Game.codexGotCount(), total = C().guests.types.length;
     const steps = titleSteps(), nx = steps.find(x => n < x.n), cur = steps.filter(x => n >= x.n).pop();
     const nextTitle = nx ? `收錄 ${nx.n} 位得頭銜「${nx.name}」` : `頭銜「${cur.name}」`;
@@ -426,6 +498,7 @@ const P4UI = (() => {
         <div class="ph-row"><button class="back px" data-act="dexBack" aria-label="返回">‹</button><h2>客人圖鑑</h2><span class="ph-count num">收錄 ${n} / ${total}</span></div>
         <div class="ph-bar"><div class="meter" style="flex:1"><i style="width:${Math.min(100, n / goal * 100).toFixed(1)}%"></i></div><span>${nextTitle}</span></div>
         <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%${cur ? '・頭銜「' + cur.name + '」' : ''}</div>
+        ${dexTabsHtml()}
       </div>${cells != null ? cells : grid(all)}`;
   }
   // P13e 圖鑑「花色貴客」一排（設計稿第 9 區）：見過＝彩色、沒見過＝剪影；四位都見過＝稱號「四花色」
@@ -454,6 +527,7 @@ const P4UI = (() => {
   }
   function paintDex(sh) {
     sh.querySelectorAll('[data-suitpic]').forEach(s => s.replaceWith(suitDexCanvas(s.dataset.suitpic, s.dataset.mode)));
+    sh.querySelectorAll('[data-npcpic]').forEach(s => s.replaceWith(npcDexCanvas(s.dataset.npcpic, s.dataset.mode, 34, 24, 3, 10, 3)));   // 街坊
     sh.querySelectorAll('.cell[data-id]').forEach(cell => {
       const ty = P4.typeOf(cell.dataset.id), m = dexState(ty), c = st().codex[ty.id];
       const slot = cell.querySelector('.dexpic');
@@ -539,7 +613,14 @@ const P4UI = (() => {
   }
   // 面板裡的點擊（回傳 true＝處理掉了）
   function onSheetAct(act, b) {
-    if (act === 'dex') { openDetail(b.dataset.id || b.dataset.sid); return true; }   // P13e 花色貴客那排的黑桃夫人用 data-sid（不被 paintDex 畫成一般格）
+    if (act === 'dex') { openDetail(b.dataset.id || b.dataset.sid); return true; }
+    if (act === 'dexTab') {   // 圖鑑分頁：常客／街坊
+      dexTab = b.dataset.v === 'npc' ? 'npc' : 'regular';
+      if (dexTab === 'npc' && !st().flags.npcTabSeen) { st().flags.npcTabSeen = true; Game.save(); }
+      UI.refreshSheet();
+      return true;
+    }
+    if (act === 'dexNpc') { openNpcDetail(b.dataset.cid); return true; }   // P13e 花色貴客那排的黑桃夫人用 data-sid（不被 paintDex 畫成一般格）
     if (act === 'dexBack') { UI.openSheetKind('club'); return true; }
     if (act === 'codex') { UI.openSheetKind('codex'); return true; }
     if (act === 'fame') { UI.openSheetKind('fame'); return true; }
@@ -566,6 +647,13 @@ const P4UI = (() => {
       Game.save();
       UI.refreshSheet();
     });
+    // 街坊收錄（路人）：+3U；收錄 6／12／18 格時再跳一則頭銜
+    Bus.on('npcCollect', e => {
+      notice(`<canvas class="nh" width="7" height="7"></canvas>${esc(CONFIG_NPC.hints.npcCollect.replace('{name}', e.name))}<span class="num">+${Fmt.num(e.coins)} 金幣</span>`);
+      if (e.set) notice(esc(CONFIG_NPC.hints.npcTitle.replace('{title}', e.set.title).replace('{rake}', (e.set.rake * 100).toFixed(1))) + (e.setCoins ? `<span class="num">+${Fmt.num(e.setCoins)} 金幣</span>` : ''));
+      Game.save();
+      UI.refreshSheet();
+    });
     // P9：有場務經理時寫「蘇經理幫你處理了」（改名後用暱稱）
     Bus.on('autoResolved', () => { notice(esc(P4.managerDid && typeof Dealers !== 'undefined' ? Dealers.staffName('manager') + '幫你處理了。' : C().hints.autoResolved)); if (cardOpen) closeCard(); });
     Bus.on('eventPending', () => updateEnv());
@@ -578,6 +666,8 @@ const P4UI = (() => {
     updateEnv();
     refreshCard(dtMs);
     pumpCele();
+    // 圖鑑門檻調低：讀舊存檔時直接收錄的常客，只跳這一則（企劃 98-9）
+    if (typeof Npc !== 'undefined') { const t = Npc.takeLowerNeedNotice(); if (t) { notice(esc(t)); Game.save(); } }
   }
 
   return {

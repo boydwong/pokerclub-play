@@ -21,6 +21,7 @@ const Debug = (() => {
     if (typeof Left !== 'undefined') Object.assign(window.PC, { Left, CONFIG_LEFT, LeftUI: typeof LeftUI !== 'undefined' ? LeftUI : null, LeftPx: typeof LeftPx !== 'undefined' ? LeftPx : null });   // P13a 左側擴建
     if (typeof SgNn !== 'undefined') Object.assign(window.PC, { SgNn });   // P13b 三公、妞妞規則
     if (typeof XPoker !== 'undefined') Object.assign(window.PC, { XPoker });   // P13c 奧馬哈、短牌
+    if (typeof Npc !== 'undefined') Object.assign(window.PC, { Npc, CONFIG_NPC });   // 路人客人、街坊圖鑑（企劃 13 第 98 節）
     if (typeof HiCasino !== 'undefined') Object.assign(window.PC, { HiCasino, HiUI: typeof HiUI !== 'undefined' ? HiUI : null, HiPx: typeof HiPx !== 'undefined' ? HiPx : null });   // P13d 高額桌
     if (typeof Suits !== 'undefined') Object.assign(window.PC, { Suits, SuitUI: typeof SuitUI !== 'undefined' ? SuitUI : null, SuitPx: typeof SuitPx !== 'undefined' ? SuitPx : null });   // P13e 四花色人物
     if (typeof Hall !== 'undefined') Object.assign(window.PC, { Hall });   // P13g VIP 高額廳剪綵

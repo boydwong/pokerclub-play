@@ -207,7 +207,22 @@ function v2Acc(R,g,F){const S=(r,c,ch)=>setC(R,r,c,ch);const A=k=>has(g,k);
   if(A('cap')){R[0]='...aaaaaa...';R[1]='..aaaaaaaa..';R[2]='.aaaaaaaaaa.';if(F)R[3]='aaaaaaaaaaa.'}
   if(A('fedora')){R[0]='...aaaaaa...';R[1]='..ayyyyyya..';R[2]='aaaaaaaaaaaa'}
   if(A('crown')){R[0]='...q.qq.q...';for(let c=3;c<=8;c++)S(1,c,'q');S(1,5,'r');S(1,6,'r')}
-  if(A('headphones')){for(let c=3;c<=8;c++)S(0,c,'f');S(1,2,'f');S(1,9,'f');S(2,1,'f');S(2,10,'f');S(3,0,'f');S(3,11,'f');[4,5,6].forEach(r=>{S(r,0,'f');S(r,11,'f')});S(5,1,'f');S(5,10,'f')}}
+  if(A('headphones')){for(let c=3;c<=8;c++)S(0,c,'f');S(1,2,'f');S(1,9,'f');S(2,1,'f');S(2,10,'f');S(3,0,'f');S(3,11,'f');[4,5,6].forEach(r=>{S(r,0,'f');S(r,11,'f')});S(5,1,'f');S(5,10,'f')}
+  /* 路人與第二批荷官的 11 個新零件（美術規範 20-3；design/mockup-npc.html NEW_PARTS）。寫在 g.np（或 acc）裡，畫在頭髮之後 */
+  const N=k=>A(k)||(Array.isArray(g.np)&&g.np.includes(k));
+  // ---- 路人用 ----
+  if(N('mask')&&F){for(let c=3;c<=8;c++)S(7,c,'n');for(let c=4;c<=7;c++)S(8,c,'n');S(6,2,'n');S(6,9,'n')}             // 口罩（n＝口罩色）
+  if(N('helmet')){R[0]='...aaaaaa...';R[1]='..axxaaaaa..';R[2]='.aaaaaaaaaa.';R[3]='.aaaaaaaaaa.';if(F){S(7,2,'f');S(8,3,'f')}}   // 機車安全帽（a 帽色、x 反光、f 扣帶）
+  if(N('sweatband')){for(let c=1;c<=10;c++)S(F?4:3,c,'y')}                                                           // 運動頭帶
+  if(N('towel')){if(F){S(8,3,'x');S(8,8,'x');S(9,2,'x');S(9,3,'x');S(9,8,'x');S(9,9,'x');S(10,2,'x');S(11,2,'x')}else{for(let c=3;c<=8;c++)S(8,c,'x')}}   // 脖子掛毛巾
+  // ---- 荷官用 ----
+  if(N('bandaid')&&F){S(7,7,'x');S(7,8,'x')}                                          // 臉頰 OK 繃
+  if(N('headband')){for(let c=2;c<=9;c++)S(2,c,'y');S(3,1,'y');S(3,10,'y')}           // 髮箍（y 色）
+  if(N('freckles')&&F){S(7,3,'z');S(7,8,'z');S(6,2,'z');S(6,9,'z')}                  // 雀斑（z 色）
+  if(N('flower')){S(2,1,'y');S(3,0,'y');S(3,1,'q');S(4,0,'y');S(3,2,'y')}             // 耳邊小花（y 花瓣、q 花心）
+  if(N('mustache')&&F){for(let c=4;c<=7;c++)S(7,c,'m');S(8,3,'m');S(8,8,'m')}         // 八字鬍
+  if(N('beard')&&F){R[7]='.hsmmmmmmsh.';R[8]='...smmmms...';S(6,2,'m');S(6,9,'m')}    // 落腮鬍
+  if(N('mole')&&F)S(7,8,'e')}                                                          // 美人痣
 // 順序＝上衣 → 身形 B → 臉 → 女生小嘴 → 粗眉 → 頭髮 → 配件 → 笑臉（design/mockup-avatar.html）
 function styleRowsV2(base,g,isBack){const R=clone(base);const F=!isBack;
   v2Top(R,g,F);if(g.body==='B')v2BodyB(R);if(F&&g.face)v2Face(R,g.face);
@@ -227,8 +242,17 @@ const DEALER_LOOKS={
  d_wen:{hair:'updo',h:'#3A2216',s:DSK[1],acc:['pearl']},d_hei:{hair:'short',h:'#2A1A12',s:DSK[3],acc:['cufflink']},
  d_hao:{hair:'buzz',h:'#4A2A18',s:DSK[2],acc:['stud']},d_an:{hair:'bob',h:'#2A1A12',s:DSK[0],acc:['glasses']},
  d_chou:{hair:'slick',h:'#E8E8EC',s:DSK[1],acc:[]},d_lily:{hair:'longcurly',h:'#8A3A22',s:DSK[0],acc:['ribbon']},
- d_rui:{hair:'buns2',h:'#4A2A18',s:DSK[0],acc:[]},d_tsai:{hair:'buzz',h:'#C8C8D0',s:DSK[1],brows:1,m:'#5A5A60',acc:['smile','wrinkle']}};
-const FEM_IDS=['d_rain','d_jia','d_fang','d_nini','d_wen','d_an','d_lily','d_rui'];
+ d_rui:{hair:'buns2',h:'#4A2A18',s:DSK[0],acc:[]},d_tsai:{hair:'buzz',h:'#C8C8D0',s:DSK[1],brows:1,m:'#5A5A60',acc:['smile','wrinkle']},
+ // ---- 第二批 15 位（美術規範 20-5；新零件寫在 np）----
+ d_wei:{hair:'sidepart',h:'#2A1A12',s:DSK[1],np:['bandaid']},d_jin:{hair:'long',h:'#6B3A1E',s:DSK[0],y:'#FFC23D',np:['headband']},
+ d_feng:{hair:'short',h:'#C08A40',s:DSK[0],z:'#B0704A',np:['freckles']},d_tang:{hair:'twintails',h:'#4A2A18',s:DSK[0],y:'#D9483A',face:'smile'},
+ d_tu:{hair:'bangs',h:'#141018',s:DSK[2],brows:1},d_rou:{hair:'braid',h:'#3A2216',s:DSK[1],y:'#F08AB0',np:['flower']},
+ d_bin:{hair:'slick',h:'#4A2A18',s:DSK[1],m:'#3A2216',np:['mustache']},d_mia:{hair:'wavy',h:'#8A2A3A',s:DSK[0],acc:['earrings']},
+ d_quan:{hair:'curly',h:'#141018',s:DSK[2],acc:['goldchain']},d_xuan:{hair:'bun',h:'#141018',s:DSK[0],face:'squint'},
+ d_wu:{hair:'bald',h:'#5A5A60',s:DSK[0],acc:['glasses']},d_bai:{hair:'long',h:'#D8D8E0',s:DSK[0],face:'cool',l:'#C0303A'},
+ d_long:{hair:'ponytail',h:'#141018',s:DSK[2],y:'#141018',face:'serious'},d_coco:{hair:'bob',h:'#E8C060',s:DSK[0],l:'#C0303A',np:['mole']},
+ d_ma:{hair:'short',h:'#B8B8C0',s:DSK[1],m:'#8A8A92',np:['beard']}};
+const FEM_IDS=['d_rain','d_jia','d_fang','d_nini','d_wen','d_an','d_lily','d_rui','d_jin','d_tang','d_rou','d_mia','d_xuan','d_bai','d_coco'];
 const dealerLookCache={};
 function dealerLook(id){if(dealerLookCache[id])return dealerLookCache[id];const b=DEALER_LOOKS[id];if(!b)return dealerOf(3);
   const i=Object.keys(DEALER_LOOKS).indexOf(id);
@@ -548,9 +572,66 @@ const GUEST_LOOKS={
  madam:{v2:true,fem:true,h:'#2A1A12',s:'#FFE0C4',c:'#8A2232',j:'#EDE4D6',d:'#C8BCAA',z:'#C8303A',p:'#5A1420',l:'#C0303A',hair:'updo',acc:['stole','pearl','clutch'],face:'smile'},
  spade:{v2:true,fem:true,keepSkin:true,h:'#141018',s:'#F5E0D0',c:'#2A2030',d:'#4A3A58',a:'#141018',y:'#6A3A8A',l:'#C0303A',hair:'long',acc:['widehat','gown','gloves','spadepin'],face:'poker'},
  tycoon:{hair:'slick',h:'#4A4A50',s:'#F0B080',c:'#F5EBD8',j:'#1E1A22',n:'#8A2232',p:'#1E1A22',acc:['suit','goldglasses','teacup']}};
-// 某類客人的長相（seed 決定膚色、小動作、相位）
-function typedLook(typeId,seed){const base=GUEST_LOOKS[typeId];if(!base)return makeGuest(seed);const r=rng(seed*7919+13);
+// 某類客人的長相（seed 決定膚色、小動作、相位）；路人（typeId＝'npc:底子'）改用 npcLook，pc＝情侶共用的上衣色
+const isNpcId=id=>typeof id==='string'&&id.indexOf('npc:')===0;
+// 無名大戶 'anon:原大戶id'：用路人底子（依 seed 挑一種單人底子），不用該大戶的招牌造型（避免看起來像兩個陳董）
+const isAnonId=id=>typeof id==='string'&&id.indexOf('anon:')===0;
+const ANON_BASES=()=>Object.keys(NPC_LOOKS).filter(k=>!/couple/.test(k));
+function typedLook(typeId,seed,pc){if(isNpcId(typeId))return npcLook(typeId.slice(4),seed,pc);
+  if(isAnonId(typeId)){const B=ANON_BASES();return npcLook(B[Math.abs(Math.floor(seed||0))%B.length],seed,pc);}const base=GUEST_LOOKS[typeId];if(!base)return makeGuest(seed);const r=rng(seed*7919+13);
   return Object.assign({},base,{s:base.keepSkin?base.s:pick(r,SKINS),habit:pick(r,['tea','chips','cards','chin']),phase:Math.floor(r()*40)})}
+// 這個客人種類有固定造型嗎（圖鑑客人或路人）
+const hasLook=id=>!!id&&(isNpcId(id)?!!NPC_LOOKS[id.slice(4)]:isAnonId(id)?true:!!GUEST_LOOKS[id]);
+
+/* ===================== 路人客人 24 種底子（美術規範 20-1～20-2；design/mockup-npc.html）=====================
+   規則：上衣只用路人色盤、配件最多 1 個、沒有表情臉、不用圖鑑角色的招牌配件。遊戲規則（權重、身分名）在 CONFIG_NPC */
+const NPC_PAL={
+  tops:['#6A7A8A','#B8A07A','#7A8A4A','#C8909A','#E0D8C8','#4A4A52','#A85A48','#2E3A5A','#C8A048','#A8A8B0','#3E5A4A','#8AA4C0'],
+  pants:['#2E3448','#3A4A6A','#4A3626','#5A5048','#1E1A22','#8A7A60'],
+  hairYoung:['#141018','#2A1A12','#4A2A18','#6B3A1E','#8A5530'],hairOld:['#A0A0A8','#C8C8D0','#5A5A60','#D8D8DC'],hairForeign:['#E8C060','#C89048','#A8402A'],
+  skin:['#FFE0C4','#FFD3A8','#F0B080','#D48C5A','#9C5E38'],skinLight:['#FFE0C4','#FFD3A8','#F5C8A8'],skinSun:['#F0B080','#D48C5A','#9C5E38'],
+  cap:['#5A6A7A','#3E5A4A','#B8A07A','#4A4A52','#E0D8C8','#A85A48'],helmet:['#E0D8C8','#4A4A52','#A85A48','#6A8AB0','#C8A048'],
+  band:['#E0D8C8','#A85A48','#8AA4C0','#4A4A52'],mask:['#F0ECE4','#BFE0F5','#4A4A52'],tote:['#D8C8A0','#7A8A4A','#A85A48'],
+  darkTops:['#4A4A52','#2E3A5A','#A85A48','#3E5A4A'],lightShirt:['#E0D8C8','#8AA4C0','#A8A8B0','#C8909A'],hairTie:['#4A4A52','#A85A48','#2E3A5A']};
+const NP=NPC_PAL;
+// sx 性別、hair 可抽的髮型、hp 髮色池、sk 膚色池、top 上衣款、tops 上衣色池（沒寫＝路人色盤全部）、acc／np 唯一配件、body 身形
+const NPC_LOOKS={
+ m_student:{sx:'m',hair:['short','sidepart'],top:'tee',body:'B'},
+ m_office:{sx:'m',hair:['sidepart','short'],top:'shirt',tops:NP.lightShirt},
+ m_worker:{sx:'m',hair:['buzz'],sk:NP.skinSun,top:'tee',tops:['#7A8A4A','#4A4A52','#A85A48','#6A7A8A'],np:['towel']},
+ m_rider:{sx:'m',hair:['short'],top:'jacket',np:['helmet']},
+ m_uncle:{sx:'m',hair:['bald'],hp:NP.hairOld,top:'polo',tops:['#E0D8C8','#8AA4C0','#A8A8B0','#B8A07A']},
+ m_jog:{sx:'m',hair:['short'],top:'tee',np:['sweatband']},
+ m_club:{sx:'m',hair:['slick','sidepart'],top:'jacket',tops:NP.darkTops,acc:['stud']},
+ m_pack:{sx:'m',hair:['curly','short'],hp:NP.hairForeign,sk:NP.skinLight,top:'tee',acc:['cap']},
+ m_mask:{sx:'m',hair:['short','sidepart'],top:'sweater',np:['mask']},
+ m_couple:{sx:'m',hair:['sidepart','short'],top:'tee'},
+ m_gamer:{sx:'m',hair:['bangs'],top:'tee',acc:['glasses'],body:'B'},
+ m_fisher:{sx:'m',hair:['short','buzz'],hp:NP.hairOld,sk:NP.skinSun,top:'shirt',acc:['cap']},
+ f_student:{sx:'f',hair:['long'],top:'sweater',body:'B'},
+ f_office:{sx:'f',hair:['bob'],top:'shirt',tops:NP.lightShirt},
+ f_mom:{sx:'f',hair:['wavy','long'],top:'tee',acc:['tote']},
+ f_granny:{sx:'f',hair:['curly'],hp:NP.hairOld,top:'sweater',tops:['#A85A48','#3E5A4A','#B8A07A','#C8909A']},
+ f_sport:{sx:'f',hair:['highpony'],top:'tee',np:['sweatband']},
+ f_club:{sx:'f',hair:['long','wavy'],top:'tee',tops:NP.darkTops,acc:['earrings']},
+ f_couple:{sx:'f',hair:['braid','bob'],top:'tee'},
+ f_pack:{sx:'f',hair:['long','braid'],hp:NP.hairForeign,sk:NP.skinLight,top:'jacket',acc:['cap']},
+ f_rider:{sx:'f',hair:['ponytail'],top:'jacket',np:['helmet']},
+ f_auntie:{sx:'f',hair:['short'],hp:['#5A5A60','#4A2A18','#A0A0A8'],top:'polo',acc:['glasses']},
+ f_vendor:{sx:'f',hair:['bun'],top:'tee',np:['mask']},
+ f_arty:{sx:'f',hair:['bangs'],top:'shirt',acc:['glasses'],body:'B'}};
+// 一位路人的長相：seed 決定髮型、髮色、膚色、上衣色、褲色、帽色、小動作、相位；pairColor＝情侶共用的上衣色
+function npcLook(id,seed,pairColor){const b=NPC_LOOKS[id];if(!b)return makeGuest(seed);const r=rng((Number(seed)||0)*7919+13),pk=a=>pick(r,a);
+  const g={v2:true,fem:b.sx==='f',hair:pk(b.hair),h:pk(b.hp||NP.hairYoung),s:pk(b.sk||NP.skin),top:b.top,c:pk(b.tops||NP.tops),p:pk(NP.pants),
+    acc:(b.acc||[]).slice(),np:(b.np||[]).slice(),body:b.body,habit:pk(['tea','chips','cards','chin']),phase:Math.floor(r()*40),npc:id};
+  if(pairColor&&/^#[0-9A-Fa-f]{6}$/.test(pairColor))g.c=pairColor;
+  if(g.acc.includes('tote'))g.z=pk(NP.tote);
+  if(g.acc.includes('cap'))g.a=pk(NP.cap);
+  if(g.np.includes('helmet')){g.a=pk(NP.helmet);g.f='#2A2A30'}
+  if(g.np.includes('sweatband'))g.y=pk(NP.band);
+  if(g.np.includes('mask'))g.n=pk(NP.mask);
+  if(g.hair==='highpony'||g.hair==='ponytail'||g.hair==='braid')g.y=g.y||pk(NP.hairTie);   // 髮圈不用亮色
+  return g}
 
 /* ---- 小圖：驚嘆號、閃光、金幣、愛心、撲克大牌、問號泡泡 ---- */
 const ALERT=['.oooooo.','oyyyyyyo','oyyrryyo','oyyrryyo','oyyrryyo','oyyyyyyo','oyyrryyo','oyyyyyyo','.oooooo.','..oo....','..o.....'];
@@ -598,5 +679,5 @@ function drawFameWall(ctx,x,y){box(ctx,x,y,26,14,'#3C2414');ctx.fillStyle='#FFC2
 
 ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
   return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,shade,styleRowsV2,DEALER_LOOKS,dealerLook,tempDealerLook,drawSpadeAura,drawSpadeCard,
-    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
+    has,cheerRows,GUEST_LOOKS,typedLook,hasLook,isNpcId,NPC_LOOKS,NPC_PAL,npcLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
 })();

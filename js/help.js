@@ -56,7 +56,7 @@ const Help = (() => {
   const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
   const uidOk = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
   const nameClean = v => { if (typeof v !== 'string') return ''; const r = Names.clean(v).replace(/[<>"\\]/g, ''); return Names.fit(r, CONFIG_CHARS.rename.clubMaxUnits); };
-  const typeOk = id => typeof id === 'string' && !!P4.typeOf(id);
+  const typeOk = id => typeof id === 'string' && !!P4.typeOf(id) && !P4.noName(id);   // 好友介紹的一定是圖鑑客人（路人、無名大戶不收）
   const rosterOk = id => typeof Dealers !== 'undefined' && typeof id === 'string' && !!Dealers.R(id);
   function sanitize(d, s) {
     const x = d && d.social && typeof d.social === 'object' ? d.social : {};
@@ -360,6 +360,7 @@ const Help = (() => {
     const s = st();
     // 圖鑑見過 +2（他是來過的；沒位子等不到就走也照樣算）
     P4.seeType(x.typeId, C().intro.sightGain, null, null);
+    if (typeof Npc !== 'undefined' && Npc.here(x.typeId)) return;   // 全店唯一（老闆 12/18）：他本人已經在店裡 → 圖鑑照加、不生第二位
     const t = freeTableFor(x.typeId);
     if (t) Sim.seatAt(t, x.typeId, { by: x.by });
     else s.waitlist.push({ typeId: x.typeId, table: null, notBefore: s.clubAgeSec, until: s.clubAgeSec + CONFIG.guest.patienceSec * C().intro.queuePatienceMult, by: x.by });

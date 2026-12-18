@@ -9,18 +9,45 @@ const P4 = (() => {
   const pickOne = arr => arr[Math.floor(Math.random() * arr.length)];
 
   // ================= 客人種類 =================
-  const typeOf = id => (id && C().guests.types.find(x => x.id === id)) || null;
-  const needOf = ty => C().guests.collectNeed[ty.rarity] || 5;
+  // 路人（'npc:底子'）→ js/npc.js 的臨時種類物件 { walker:true, rarity:'npc', mods:{}, whale:false }；沒載入 npc.js 的舊頁面當一般散客
+  const NPC = () => typeof Npc !== 'undefined';
+  const isNpc = id => NPC() && Npc.isId(id);
+  const isAnon = id => typeof Npc !== 'undefined' && Npc.isAnon(id);   // 無名大戶 'anon:原大戶id'
+  const noName = id => isNpc(id) || isAnon(id);
+  const typeOf = id => (isNpc(id) ? Npc.typeOf(id) : isAnon(id) ? Npc.anonOf(id) : (id && C().guests.types.find(x => x.id === id)) || null);
+  const needOf = ty => (ty && ty.walker ? CONFIG_NPC.codex.need : C().guests.collectNeed[ty.rarity] || 5);
   const typeName = id => { const ty = typeOf(id); return ty ? ty.name : '一位客人'; };
 
   // 依段位、桌子盲注、時段、事件效果，抽一位走進門的客人種類
-  function pickType(t) {
+  // 路人（企劃 13 第 98 節）：抽到的不是大戶、不是傳說 → 69% 改成路人（opts.noWalker：壞牌彩池離線紀錄等不要路人）
+  function pickType(t, opts) {
+    let ty = pickType0(t);
+    if (opts && opts.noWalker) return ty;   // 離線紀錄用（不是真的有人進門）
+    if (NPC()) ty = Npc.convert(ty);
+    // 全店唯一（老闆 12/18）：抽到的圖鑑角色已經在店裡 →
+    //   大戶：改抽另一種不在店裡、這桌可出現的大戶（照原權重）；全都在店裡 → 無名大戶（數值照原大戶，Thor 退回 1）
+    //   其他：改成路人；路人關掉時重抽別人，抽不到就照原本
+    if (ty && !ty.walker && !ty.anon && typeof Npc !== 'undefined' && Npc.uniqOn()) {
+      const inside = Npc.inClub();
+      if (inside.has(ty.id)) {
+        let alt = null;
+        if (ty.whale) alt = pickType0(t, x => x.whale && !inside.has(x.id)) || Npc.anonOf(ty.id);
+        else {
+          alt = pickType0(t, x => !x.whale && !inside.has(x.id));   // 先從不在店裡的非大戶角色重抽
+          if (!alt && NPC()) alt = Npc.pickType();                   // 全都在店裡才轉路人
+        }
+        if (alt) ty = alt;
+      }
+    }
+    return ty;
+  }
+  function pickType0(t, only) {
     const s = st();
     const slot = Game.timeSlotsUnlocked() ? Game.slotAt().name : null;
     // P8：宵夜菜單供應時，夜貓設計師、計程車司機阿明更常來（Food.guestWeight）
     const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1) * (typeof Food !== 'undefined' ? Food.guestWeight(id) : 1)
       * (typeof Suits !== 'undefined' ? Suits.guestWeight(id) : 1);   // P13e 方塊先生在店：撲克桌大戶 ×2
-    const list = C().guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || (t && t.tierId >= ty.minTier)) && ty.weight > 0);
+    const list = C().guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || (t && t.tierId >= ty.minTier)) && ty.weight > 0 && (!only || only(ty)));
     // P9 招財荷官：這桌大戶的權重 ×1.3／×1.6／×2
     const lucky = t && typeof Dealers !== 'undefined' ? Dealers.whaleMultAt(Dealers.tiOf ? Dealers.tiOf(t) : s.tables.indexOf(t)) : 1;
     const w = list.map(ty => {
@@ -100,9 +127,11 @@ const P4 = (() => {
     if (!s.codex[id]) s.codex[id] = { seen: 0, got: false, isNew: false, tc: [] };
     return s.codex[id];
   }
-  const got = id => !!(st().codex[id] && st().codex[id].got);
+  const got = id => (isNpc(id) ? Npc.got(id) : isAnon(id) ? false : !!(st().codex[id] && st().codex[id].got));
   // 見過次數 +n（ti：在第幾張桌；g：場上的那位客人，收錄時頭上冒愛心）
   function seeType(id, n, ti, g) {
+    if (isNpc(id)) { Npc.see(id, n, g); return; }   // 路人：進街坊圖鑑（S.codexNpc），絕對不寫進 S.codex
+    if (isAnon(id)) return;                           // 無名大戶：不算任何圖鑑
     const ty = typeOf(id);
     if (!ty) return;
     const c = codexOf(id);
@@ -124,7 +153,7 @@ const P4 = (() => {
   Bus.on('guestArrive', e => {
     if (!on() || !e.guest || !e.guest.typeId) return;
     const s = st();
-    if (!e.guest.by && !e.guest.ret) seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);   // P10b 好友介紹來的：門口已經加過 +2
+    if (!e.guest.by && !e.guest.ret && !e.guest.pf) seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);   // P10b 好友介紹來的：門口已經加過 +2
     // 直播主小葵走進門：熱度 +2（熱度條出現後才有）
     const ty = typeOf(e.guest.typeId);
     if (!e.quiet && ty && ty.mods.heatOnArrive && Game.heatVisible()) Game.addHeat(ty.mods.heatOnArrive, 'streamer');
@@ -143,7 +172,7 @@ const P4 = (() => {
       let chance = bp.chance + bp.perWhaleAdd * seated.filter(g => g.kind === 'whale').length;
       // 阿哲在桌 ×1.5、陳董在桌 ×2（同種類只算一次，乘在最後）
       const seen = new Set();
-      seated.forEach(g => { const ty = typeOf(g.typeId); if (ty && ty.mods.bigPotChance && !seen.has(ty.id)) { seen.add(ty.id); chance *= ty.mods.bigPotChance; } });
+      seated.forEach(g => { const ty = typeOf(g.typeId); const bid = typeof Npc !== 'undefined' && Npc.baseId ? Npc.baseId(g.typeId) : g.typeId; if (ty && ty.mods.bigPotChance && !seen.has(bid)) { seen.add(bid); chance *= ty.mods.bigPotChance; } });
       // P9：好運荷官 ×1.2／×1.4／×1.6；Ace 和老 K 同桌（宿敵對決）×2（乘在最後）
       if (typeof Dealers !== 'undefined') chance *= Dealers.bigPotMultAt(Dealers.tiOf ? Dealers.tiOf(t) : s.tables.indexOf(t));   // P13c 特殊撲克桌用 'plo'／'sd'
       if (typeof Chars !== 'undefined') chance *= Chars.bigPotMultAt(seated);
@@ -199,7 +228,8 @@ const P4 = (() => {
     // 卡片文字有 {guest}：從那桌在座的客人挑一位
     if (!guest && /\{guest\}/.test(card.text)) {
       const pool = (table != null ? Sim.seatedOf(T[table]) : T.reduce((a, t) => a.concat(Sim.seatedOf(t)), [])).filter(g => g.typeId);
-      if (pool.length) guest = pickOne(pool).typeId;
+      const named = pool.filter(g => !noName(g.typeId));   // 路人（企劃 98-3）：先挑在座的圖鑑客人，沒有才挑路人
+      if (pool.length) guest = pickOne(named.length ? named : pool).typeId;
     }
     return { table, guest };
   }
@@ -301,6 +331,13 @@ const P4 = (() => {
           if (f.guest === '_common') {   // P9 #21：從已開放的普通客人抽
             const id = typeof Chars !== 'undefined' ? Chars.pickCommon() : null;
             if (id) { if (t && Sim.freeSeats(t).length) Sim.seatAt(t, id); else queueGuest(id, ti, f.patienceSec || 1800, 0); }
+            continue;
+          }
+          // 全店唯一（老闆 12/18）：指定的圖鑑角色已經在店裡 → 不生第二位（事件照樣成立）；
+          // 一次叫多位的（例：3 位觀光客）多出來的改成路人一起上門，人數不變
+          if (typeof Npc !== 'undefined' && Npc.here(f.guest)) {
+            const w = (f.n || 1) > 1 && Npc.on() ? Npc.pickSingleId(CONFIG_NPC.eventExtra) : null;   // 多出來的觀光客改成路人背包客
+            if (w) { const target = f.to === 'table' && t ? (Sim.freeSeats(t).length ? t : null) : bestOpenTable(); if (target) Sim.seatAt(target, w); else queueGuest(w, f.to === 'table' ? ti : null, f.patienceSec || C().proto.bestOpenPatienceSec, 0); }
             continue;
           }
           if (f.to === 'highest' && f.guest === 'boss' && t && Sim.freeSeats(t).length) { Sim.seatAt(t, f.guest); continue; }   // #21 王總馬上入座
@@ -429,8 +466,8 @@ const P4 = (() => {
         if (s.clubAgeSec > w.until) { s.waitlist.splice(i, 1); continue; }
         let t = w.table != null ? s.tables[w.table] : null;
         if (t && !Sim.freeSeats(t).length) t = null;
-        if (!t && w.table == null) t = s.tables.filter(x => Sim.freeSeats(x).length && (!typeOf(w.typeId).minTier || x.tierId >= typeOf(w.typeId).minTier)).sort((a, b) => b.tierId - a.tierId)[0] || null;
-        if (t) { s.waitlist.splice(i, 1); Sim.seatAt(t, w.typeId, w.by ? { by: w.by } : undefined); }
+        if (!t && w.table == null) t = s.tables.filter(x => Sim.freeSeats(x).length && (!(typeOf(w.typeId) || {}).minTier || x.tierId >= typeOf(w.typeId).minTier)).sort((a, b) => b.tierId - a.tierId)[0] || null;
+        if (t) { s.waitlist.splice(i, 1); Sim.seatAt(t, w.typeId, w.by ? { by: w.by } : w.pc ? { pc: w.pc, pf: !!w.pf } : undefined); }
       }
     }
     if (!eventsUnlocked()) return;
@@ -479,7 +516,7 @@ const P4 = (() => {
 
   return {
     typeOf, typeName, needOf, pickType, tableStayTick, M, addHeat, addBuff, tierInfo, nextTierProgress, checkFame,
-    codexOf, got, seeType, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, costOf, tableName,
+    codexOf, got, seeType, isNpc, noName, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, costOf, tableName,
     tick, onOffline, debug, KIND_NAME, casinoName,
     get managerDid() { return managerDid; },
     get offlineDue() { return offlineDue; },

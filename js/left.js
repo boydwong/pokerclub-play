@@ -130,7 +130,7 @@ const Left = (() => {
     if (!on() || !Game.S || !sofaOn() || e.why !== 'stay' || !e.guest || e.guest.friend) return;
     if (sofaFree() <= 0 || Math.random() >= returnRate()) return;
     const R = C().sofa.returnRestSec;
-    sofaQ.push({ who: 'ret', typeId: e.guest.typeId || null, seed: e.guest.seed, from: st().tables.indexOf(e.table), rest: rand(R[0], R[1]), wait: C().sofa.returnSeatWaitSec });
+    sofaQ.push({ who: 'ret', typeId: e.guest.typeId || null, seed: e.guest.seed, pc: e.guest.pc || null, from: st().tables.indexOf(e.table), rest: rand(R[0], R[1]), wait: C().sofa.returnSeatWaitSec });
     Bus.emit('sofaChange', {});
   });
   // 回流客要去的桌：別張桌（不是剛剛那張）、有空位，越接近開桌人數越好
@@ -155,7 +155,7 @@ const Left = (() => {
       w.rest -= dt;
       if (w.rest > 0) return true;
       const t = returnTarget(w.from);
-      if (t) { Sim.seatAt(t, w.typeId, { ret: true, seed: w.seed }); L().sofa.kept++; changed = true; return false; }   // 回門口排隊打另一張桌（不算新客、不算圖鑑）
+      if (t) { Sim.seatAt(t, w.typeId, { ret: true, seed: w.seed, ...(w.pc ? { pc: w.pc } : {}) }); L().sofa.kept++; changed = true; return false; }   // 回門口排隊打另一張桌（不算新客、不算圖鑑）
       w.wait -= dt;
       if (w.wait <= 0) { changed = true; return false; }
       return true;

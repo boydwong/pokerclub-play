@@ -578,10 +578,29 @@ const UI = (() => {
   function showGuestInfo(h) {
     if (guestTip) guestTip.remove();
     const tip = document.createElement('div');
-    tip.className = 'tag guest-tip';
-    tip.innerHTML = `${h.g.kind === 'whale' ? '<b class="gold">大戶</b>' : '散客'}・買入 <span class="num">${Fmt.num(h.g.buyIn)}</span>`;
+    // 路人（企劃 13 第 98-5 節，美術規範 20-4 B 方案）：灰色小牌寫身分＋買入，第二行一句台詞（每次打開重抽）
+    // 圖鑑客人：金色名字＋買入，不加台詞；大戶：金底「大戶」小牌＋名字
+    const ty = h.g.typeId && Game.p4On() && typeof P4 !== 'undefined' ? P4.typeOf(h.g.typeId) : null;
+    const buy = `買入 <span class="num">${Fmt.num(h.g.buyIn)}</span>`;
+    let two = false;
+    if (ty && ty.anon && typeof Npc !== 'undefined') {   // 無名大戶：金底「大戶」＋買入＋一句台詞，沒有名字
+      tip.className = 'tag guest-tip npctip'; two = true;
+      tip.innerHTML = `<div class="l1"><span class="who big">大戶</span>${buy}</div><div class="nsay">${esc(Npc.line(h.g))}</div>`;
+    } else if (ty && ty.walker && typeof Npc !== 'undefined') {
+      tip.className = 'tag guest-tip npctip'; two = true;
+      tip.innerHTML = `<div class="l1"><span class="who">${esc(ty.name)}</span>${buy}</div><div class="nsay">${esc(Npc.line(h.g))}</div>`;
+    } else if (h.g.kind === 'whale') {
+      tip.className = 'tag guest-tip npctip';
+      tip.innerHTML = `<div class="l1"><span class="who big">大戶</span>${ty ? `<span class="nmx">${esc(ty.name)}</span>` : ''}${buy}</div>`;
+    } else if (ty) {
+      tip.className = 'tag guest-tip named';
+      tip.innerHTML = `<span class="nmx">${esc(ty.name)}</span>・${buy}`;
+    } else {
+      tip.className = 'tag guest-tip';
+      tip.innerHTML = `散客・${buy}`;
+    }
     tip.style.left = ((h.x + 6) * Scene.scale) + 'px';
-    tip.style.top = ((h.y - 14) * Scene.scale) + 'px';
+    tip.style.top = ((h.y - 14) * Scene.scale - (two ? 17 : 0)) + 'px';
     $('#mapLayer').appendChild(tip);
     guestTip = tip;
     setTimeout(() => { if (guestTip === tip) { tip.remove(); guestTip = null; } }, CONFIG.proto.guestInfoSec * 1000);

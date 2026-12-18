@@ -11,9 +11,12 @@ const Chars = (() => {
 
   // ================= 揪團、帶閨蜜 =================
   // 朋友：從「已開放的普通客人」依權重抽（不會抽到大戶、少見、稀有、傳說）
-  function pickCommon() {
+  // 全店唯一（老闆 12/18）：已經在店裡的、這一組已經抽到的（skip）都不抽；抽不到回 null（少帶一位朋友）
+  function pickCommon(skip) {
     const s = st();
-    const list = CONFIG_P4.guests.types.filter(ty => ty.rarity === 'common' && ty.fameLv <= s.fameTierLv && !ty.group && ty.weight > 0);
+    const inside = typeof Npc !== 'undefined' ? Npc.inClub() : new Set();
+    const list = CONFIG_P4.guests.types.filter(ty => ty.rarity === 'common' && ty.fameLv <= s.fameTierLv && !ty.group && ty.weight > 0
+      && !inside.has(ty.id) && !(skip && skip.includes(ty.id)));
     const sum = list.reduce((a, ty) => a + ty.weight, 0);
     let r = Math.random() * sum;
     for (const ty of list) { r -= ty.weight; if (r < 0) return ty.id; }
@@ -28,7 +31,9 @@ const Chars = (() => {
   function arriveGroup(t, ty) {
     const s = st(), n = friendsOf(ty);
     if (!n) return Sim.routeGuest(t, ty.id);
-    const friends = []; for (let i = 0; i < n; i++) { const id = pickCommon(); if (id) friends.push(id); }
+    // 路人（企劃 98-2）：阿桃姨揪的朋友改成 100% 路人（阿嬤、跳舞阿姨、買菜媽媽、退休阿伯）；Vivi 的閨蜜照舊抽圖鑑普通客
+    const walkers = typeof Npc !== 'undefined' && Npc.on() && ty.id === CONFIG_NPC.auntieLeader;
+    const friends = []; for (let i = 0; i < n; i++) { const id = walkers ? Npc.pickSingleId(CONFIG_NPC.auntieFriends) : pickCommon(friends); if (id) friends.push(id); }
     const size = 1 + friends.length;
     const minTier = ty.minTier || 1;
     // 先找空位 ≥ 全組人數的桌，優先選差最少人就能開桌的
@@ -85,7 +90,7 @@ const Chars = (() => {
       }
     }
     // 親切荷官：還沒收錄的客人來這桌，圖鑑多算幾次（P4 先算了 1 次）
-    if (g.typeId && !e.quiet && typeof Dealers !== 'undefined') {
+    if (g.typeId && !e.quiet && !g.pf && typeof Dealers !== 'undefined') {
       const ex = Dealers.extraSightAt(ti);
       if (ex && !P4.got(g.typeId) && ty && ty.rarity !== 'legend') P4.seeType(g.typeId, ex, ti, g);
     }

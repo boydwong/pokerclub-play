@@ -1763,3 +1763,18 @@ canvas.ttl[data-ricon=shield]{height:18px}
 .gate-help th,.gate-help td{border:1px solid var(--wood-500);padding:3px 6px;text-align:left}
 .gate-help th{color:var(--brass-light);background:var(--panel-2)}
 .gate-help tr.cur td{color:#FFE08A;font-weight:900}
+/* ===== 路人客人小卡、圖鑑「常客／街坊」分頁（美術規範 20-4；企劃 13 第 98-5、98-6 節）===== */
+.tag.npctip{flex-direction:column;align-items:flex-start;gap:5px;padding:6px 9px 7px}
+.tag.npctip .l1{display:flex;gap:6px;align-items:center}
+.tag.npctip .who{margin-right:0;background:#2A2622;color:#D8D0C4;box-shadow:inset 0 0 0 1px #5A5048;font-size:10.5px;padding:2px 5px;font-weight:900}
+.tag.npctip .who.big{background:var(--gold);color:var(--outline);box-shadow:none}
+.tag.npctip .nsay{font-size:11px;color:#E8DCC8;font-weight:700}
+.tag.npctip .nsay::before{content:"「";color:var(--muted)}.tag.npctip .nsay::after{content:"」";color:var(--muted)}
+.tag .nmx{color:var(--gold);font-weight:900}
+.dex-tabs{margin-top:9px}
+.dex-tabs .sg{min-height:40px;font-size:15px;position:relative;flex-direction:row;gap:6px}
+.dex-tabs .sg small{margin-top:0}
+.dex-tabs .tab-dot{position:absolute;top:-5px;right:8px;background:var(--bad);color:#fff;font-size:10px;font-weight:900;padding:1px 4px;box-shadow:0 0 0 2px var(--outline)}
+.cell.npcc .sub{white-space:normal;line-height:1.3}
+.cell.npcc.got .story{font-size:10px;color:var(--cream-2);margin-top:3px;font-weight:700;line-height:1.3;white-space:normal}
+.npc-title{font-size:11px;color:var(--gold);font-weight:900;margin-left:6px}
