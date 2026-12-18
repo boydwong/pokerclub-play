@@ -58,13 +58,21 @@ const P8UI = (() => {
     const idx = HandEval.bestFive(all);
     return all.map((_, i) => idx.includes(i));
   }
+  // P13c 奧馬哈：一定是 2 張手牌＋3 張公牌（回傳格式同 hiOf：手牌在前、公牌在後）
+  function hiOfOmaha(hole, board) {
+    const bo = HandEval.bestOmaha(hole.map(HandEval.parse), board.map(HandEval.parse));
+    return hole.map((_, i) => bo.hole.includes(i)).concat(board.map((_, i) => bo.board.includes(i)));
+  }
+  // 哪張桌開出的（撲克桌「3 號桌」；奧馬哈「奧馬哈桌（6 張）」）
+  const tableText = r => r.x ? CONFIG_LEFT.omaha.name + '（' + r.x.slice(3) + ' 張）' : r.table + ' 號桌';
   function showHit(rec, opt) {
     opt = opt || {};
     if (busy()) { queue.push([rec, opt]); return; }
     if (typeof UI !== 'undefined') { UI.hideHint(); }
     hitAmount = rec.amount;
-    const lh = hiOf(rec.loser, rec.board), wh = hiOf(rec.winner, rec.board);
-    const boardHi = rec.board.map((_, i) => lh[2 + i] || wh[2 + i]);
+    const om = !!rec.x, hf = om ? hiOfOmaha : hiOf, nh = rec.loser.length;
+    const lh = hf(rec.loser, rec.board), wh = hf(rec.winner, rec.board);
+    const boardHi = rec.board.map((_, i) => lh[nh + i] || wh[nh + i]);
     overlay = document.createElement('div');
     overlay.className = 'bbj-over';
     overlay.innerHTML = `
@@ -73,10 +81,10 @@ const P8UI = (() => {
       <div class="bbj-kick">BAD BEAT JACKPOT</div>
       <div class="bbj-title pop">壞牌彩池開出！</div>
       <canvas class="bbj-big"></canvas>
-      ${rec.offline || opt.replay ? `<div class="bbj-off">${rec.offline ? '你不在的時候開出的（' + rec.table + ' 號桌）' : '重播・' + rec.table + ' 號桌'}</div>` : ''}
+      ${rec.offline || opt.replay ? `<div class="bbj-off">${rec.offline ? '你不在的時候開出的（' + tableText(rec) + '）' : '重播・' + tableText(rec)}</div>` : ''}
       <div class="hands px">
         <div class="hrow"><span class="lb">公牌</span><canvas data-c="board"></canvas></div>
-        <div class="hrow two">
+        <div class="hrow two${om ? ' om' : ''}">
           <div class="hand"><canvas data-c="lose"></canvas><div><span class="who lose">輸家</span><div class="hn">${esc(rec.loserHand)}</div></div></div>
           <div class="vs">輸給</div>
           <div class="hand"><canvas data-c="win"></canvas><div><span class="who win">贏家</span><div class="hn">${esc(rec.winnerHand)}</div></div></div>
@@ -194,8 +202,10 @@ const P8UI = (() => {
     QUADS: ['拿到 <b>四條以上</b>，被更大的牌打敗', '以上＝更大的四條、同花順'],
     QUAD8: ['拿到 <b>四條 8 以上</b>，被更大的牌打敗', '以上＝四條 9～A、同花順'],
   };
+  // P13c：開了奧馬哈桌才多一行（短牌桌不參加）
+  const omLine = () => typeof XPoker !== 'undefined' && XPoker.isOpen('plo') ? `<div class="om-rule"><i></i><span>${esc(CONFIG_LEFT.text.bbjOmahaLine)}<b class="om-now">現在：${esc(XPoker.bbjName())}</b></span></div>` : '';
   const mmdd = ms => { const d = new Date(ms || 0); return String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'); };
-  function bbjKey() { const b = st().bbj; return ['bbj', b.dropBB, b.rule, b.hist.length, b.hist[0] ? b.hist[0].at : 0, Jackpot.ruleChangeOk()].join('|'); }
+  function bbjKey() { const b = st().bbj; return ['bbj', b.dropBB, b.rule, b.hist.length, b.hist[0] ? b.hist[0].at : 0, Jackpot.ruleChangeOk(), typeof XPoker !== 'undefined' ? XPoker.bbjName() : ''].join('|'); }
   function bbjBuild() {
     const b = st().bbj, C = CONFIG_P5.bbj;
     const seg = C.dropOptionsBB.map(v => `<button class="sg px${b.dropBB === v ? ' on' : ''}" data-act="bbjDrop" data-v="${v}">${v === 0 ? '不辦' : v}<small>${v === 0 ? '&nbsp;' : v === C.defaultDropBB ? '預設' : '個大盲'}</small></button>`).join('');
@@ -205,7 +215,7 @@ const P8UI = (() => {
       : '<span class="fx">不辦：不提撥、不會開出、看板不吸客（彩池留著）</span>';
     const rt = ruleText[b.rule] || ruleText.AAATT;
     const ruleSeg = Jackpot.ruleChangeOk() ? `<div class="seg" style="margin-top:6px">${Object.keys(C.rules).map(k => `<button class="sg px${b.rule === k ? ' on' : ''}" data-act="bbjRule" data-v="${k}" style="font-size:13px">${esc(C.rules[k].name)}</button>`).join('')}</div>` : '';
-    const hist = b.hist.length ? b.hist.map((r, i) => `<button class="hr" data-act="bbjReplay" data-i="${i}"><span class="hd">${mmdd(r.date)}</span><span class="hh">${r.table} 號桌・${esc(r.loserHand)} 輸給${esc(r.winnerHand)}</span><b>${Fmt.num(r.amount)}</b><span class="rp">▶</span></button>`).join('')
+    const hist = b.hist.length ? b.hist.map((r, i) => `<button class="hr" data-act="bbjReplay" data-i="${i}"><span class="hd">${mmdd(r.date)}</span><span class="hh">${tableText(r)}・${esc(r.loserHand)} 輸給${esc(r.winnerHand)}</span><b>${Fmt.num(r.amount)}</b><span class="rp">▶</span></button>`).join('')
       : '<div class="empty">還沒開出過。每一手都有機會！</div>';
     return `<div class="grab"></div>
       <div class="sheet-head"><div><h2>壞牌彩池</h2><div class="sub">金額越大越吸客；開出時分給客人</div></div><button class="x px" data-act="close" aria-label="關閉">×</button></div>
@@ -215,7 +225,7 @@ const P8UI = (() => {
       <div class="seg seg4">${seg}</div>
       <div class="fxs" style="margin-top:7px">${fx}</div>
       <div class="sec">怎樣算開出</div>
-      <div class="rules"><div><i></i><span>${rt[0]}</span></div><div><i></i>輸家的兩張手牌都要用到</div><div><i></i><span style="color:var(--muted)">${rt[1]}</span></div></div>
+      <div class="rules"><div><i></i><span>${rt[0]}</span></div><div><i></i>輸家的兩張手牌都要用到</div><div><i></i><span style="color:var(--muted)">${rt[1]}</span></div>${omLine()}</div>
       ${ruleSeg}
       ${splitBar().replace('sp-legend num"', 'sp-legend num" style="margin-bottom:0"')}
       <div class="sec">紀錄（點一筆看重播）</div>

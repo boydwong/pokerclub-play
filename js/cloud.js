@@ -125,7 +125,7 @@ const Cloud = (() => {
           if (!pm || !pt || !(pm.tierLv >= CONFIG_RAID.unlockFameLv) || !(pt.tierLv >= CONFIG_RAID.unlockFameLv)) return '兩邊都要名氣段位 3';
           if (typeof pt.cash !== 'number' || !Raid.prizeOk(d.prize, pt.cash, d.kind)) return '獎金超過對方現金的比例';
           // P12 修正（老闆）：只能用對方開了的娛樂桌踢（規則：look 最後的 c 旗標）
-          const cf = typeof pt.look === 'string' ? /;c([0-3])$/.exec(pt.look) : null;
+          const cf = typeof pt.look === 'string' ? /;c([0-9]|1[0-5])$/.exec(pt.look) : null;   // P13b：c 0～15（4＝三公、8＝妞妞）
           if (!Raid.styleOpen(cf ? Number(cf[1]) : 0, d.style)) return '對方沒開這種娛樂桌';
           if (!Raid.feeOk(d.prize, d.fee, d.kind, d.t === 'rv')) return '出場費不對';
           const sb = db.rshield[to];
@@ -483,7 +483,7 @@ const Cloud = (() => {
 
   // ---- P7 公開資料格式（和 firestore.rules 的 validPublic 一樣；模擬後端拿來擋，真後端由規則擋）----
   const ID_RE = /^[1-9][0-9]{7}$/;
-  const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c[0-3]$/;
+  const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c([0-9]|1[0-5])$/;   // P13b：c 旗標 0～15（1 21 點、2 百家樂、4 三公、8 妞妞）
   const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
   const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
   const PUB_OPT = ['ex', 'dn', 'fn', 'rq', 'cash', 'df', 'gl', 'ad'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數；P12 踢館 cash 現金、df 防守 %、gl 保全等級、ad 王牌荷官

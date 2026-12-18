@@ -37,7 +37,9 @@ const Game = (() => {
   // t：只算全店的效果＋這張桌的效果；不給 t：只算全店的
   function modMult(key, t) {
     const ti = t ? S.tables.indexOf(t) : -2;
-    const m = activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
+    let m = activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
+    // P13e 花色人物的來客倍率（已夾在 ×0.7～×1.25）：只算撲克桌（有給 t），娛樂桌、高額桌不受影響
+    if (key === 'arrivalMult' && t && typeof Suits !== 'undefined') m *= Suits.arrivalMult();
     // P10a 每日方針：和事件卡效果相乘，同一種效果夾在 ×0.5～×2（沒選方針時照舊，不夾）
     const pm = typeof Policy !== 'undefined' ? Policy.modFor(key, t) : 1;
     if (pm === 1) return m;
@@ -118,6 +120,13 @@ const Game = (() => {
       // ---- P8 壞牌彩池、餐飲（內容見 js/jackpot.js、js/food.js）----
       bbj: typeof Jackpot !== 'undefined' ? Jackpot.newState() : null,
       food: typeof Food !== 'undefined' ? Food.newState() : null,
+      // ---- P13a 左側擴建（js/left.js）----
+      left: typeof Left !== 'undefined' ? Left.newState() : null,
+      // ---- P13c 特殊撲克桌：奧馬哈、短牌（js/xpoker.js；不在 tables 裡：不算桌數、不算大盲加總）----
+      xt: typeof XPoker !== 'undefined' ? XPoker.newState() : null,
+      // ---- P13d 高額百家樂、高額 21 點（js/hicasino.js；不在 casino 的四張普通桌裡）----
+      hs: typeof HiCasino !== 'undefined' ? HiCasino.newState() : null,
+      suits: typeof Suits !== 'undefined' ? Suits.newState() : null,   // P13e 四花色人物（js/suits.js）
       // ---- P7 俱樂部名稱、遊戲 ID（js/social.js）----
       ownerTag: String(Math.floor(Math.random() * 10000)).padStart(4, '0'),   // 老闆暱稱「老闆 3721」的 4 位數字（開新局時抽一次，之後固定）
       clubName: null,         // 自己取的店名；null＝用預設「老闆 3721 的俱樂部」
@@ -249,9 +258,9 @@ const Game = (() => {
     for (let i = 0; i < n; i++) sum += tableLevelCost(t, t.tableLevel + i);
     return sum;
   }
-  // 現在的錢最多能升幾級
+  // 現在的錢最多能升幾級（P13g：不超過這級盲注的上限）
   function tableLevelMaxAffordable(t, coins) {
-    const max = CONFIG.upgrades.tableLevel.max;
+    const max = levelCap(t);
     let n = 0, sum = 0;
     while (t.tableLevel + n < max) {
       const c = tableLevelCost(t, t.tableLevel + n);
@@ -271,6 +280,23 @@ const Game = (() => {
   }
   const newTableCost = () => CONFIG.table.newTableCost[S.tables.length] * costMult();
   const canAddTable = () => S.tables.length < CONFIG.table.maxTables;
+
+  // ---- P13g 每級盲注的升級上限＝升盲門檻（企劃 97-3、97-8；數字在 CONFIG.upgrades.tierGate）----
+  const gateOn = () => { const g = CONFIG.upgrades.tierGate; return !!(g && g.mode === 'full'); };
+  const capAt = (arr, t, max) => { const v = arr && arr[(t.tierId || 1) - 1]; return Math.min(max, Number.isFinite(v) ? v : max); };
+  // 牌桌等級、座椅舒適在這級盲注最多升到幾級（沒開門檻＝原本的最高級）
+  const levelCap = t => gateOn() ? capAt(CONFIG.upgrades.tierGate.lvCap, t, CONFIG.upgrades.tableLevel.max) : CONFIG.upgrades.tableLevel.max;
+  const seatCap = t => gateOn() ? capAt(CONFIG.upgrades.tierGate.seatCap, t, CONFIG.upgrades.service.max) : CONFIG.upgrades.service.max;
+  // 升盲還差什麼：[{k:'level'|'seat', want, now, ok}]；座椅還沒出現（97-5b）或這級座椅上限是 0 → 不列座椅
+  // 舊存檔超過上限（now > want）也算 ok（97-6）
+  function gateNeed(t) {
+    if (!gateOn()) return [];
+    const out = [{ k: 'level', want: levelCap(t), now: t.tableLevel }];
+    const sc = seatCap(t);
+    if (sc > 0 && serviceVisible()) out.push({ k: 'seat', want: sc, now: t.serviceLv });
+    out.forEach(x => { x.ok = x.now >= x.want; });
+    return out;
+  }
 
   // ---- 解鎖狀態 ----
   const dealerVisible = () => !!S.flags.dealerUnlocked;
@@ -293,7 +319,7 @@ const Game = (() => {
 
   // ---- 購買動作（成功回傳 true）----
   function buyTableLevels(t, n) {
-    const max = CONFIG.upgrades.tableLevel.max;
+    const max = levelCap(t);   // P13g：這級盲注的上限（已經超過的 → n ≤ 0，不能買）
     n = Math.min(n, max - t.tableLevel);
     if (n <= 0) return false;
     const cost = tableLevelCostN(t, n);
@@ -312,7 +338,7 @@ const Game = (() => {
     return d ? Dealers.buyLevel(d) : false;
   }
   function buyService(t) {
-    if (t.serviceLv >= CONFIG.upgrades.service.max) return false;
+    if (t.serviceLv >= seatCap(t)) return false;   // P13g：這級盲注的座椅上限
     if (!spend(serviceCost(t))) return false;
     t.serviceLv++;
     Bus.emit('upgrade', { table: t, kind: 'service' });
@@ -320,15 +346,19 @@ const Game = (() => {
   }
   function tierUpState(t) {
     const nx = nextTierOf(t);
-    if (!nx) return { ok: false, reason: 'max' };
-    if (S.lifetimeEarned < nx.unlockLifetime) return { ok: false, reason: 'locked', next: nx };
-    return { ok: true, next: nx, cost: nx.upgradeCost * costMult() };
+    if (!nx) return { ok: false, reason: 'max', need: [] };
+    // P13g：牌桌等級、座椅舒適要先升滿這級（升滿 → 才能升盲；企劃 97-3）。門檻沒到優先顯示「還差」
+    const need = gateNeed(t);
+    if (need.some(x => !x.ok)) return { ok: false, reason: 'need', next: nx, need };
+    if (S.lifetimeEarned < nx.unlockLifetime) return { ok: false, reason: 'locked', next: nx, need };
+    return { ok: true, next: nx, cost: nx.upgradeCost * costMult(), need };
   }
   function buyTierUp(t) {
     const st = tierUpState(t);
     if (!st.ok) return false;
     if (!spend(st.cost)) return false;
     t.tierId++;
+    if (gateOn()) S.flags.gateTierUp = true;   // P13g 第一次升盲成功的提示
     if (S.tables.length >= CONFIG.heat.startDecayAtTables) addHeat(CONFIG.heat.tierUpBonus, 'tierUp');
     Bus.emit('tierUp', { table: t });
     return true;
@@ -347,7 +377,8 @@ const Game = (() => {
   function toSave() {
     const copy = JSON.parse(JSON.stringify(S, (k, v) => (k.startsWith('_') ? undefined : v)));
     // 正在走路或離開中的客人，存檔時當作已經坐好（下次打開直接在位子上）
-    copy.tables.forEach(t => {
+    const xts = copy.xt ? Object.values(copy.xt).filter(Boolean) : [];   // P13c 特殊撲克桌的客人同樣處理
+    copy.tables.concat(xts).forEach(t => {
       t.guests = t.guests.filter(g => g.phase !== 'giveup' && !g.friend).map(g => {   // P11b 好友來店的化身不存檔
         const o = Object.assign({}, g);
         o.phase = 'seated'; delete o.d;
@@ -392,6 +423,7 @@ const Game = (() => {
   function sanitizeGuest0(g, used) {
     if (!g || typeof g !== 'object') return null;
     if (g.friend) return null;                      // P11b 好友化身不存檔（存檔裡有 → 丟掉，空出座位；不影響金額）
+    if (g.suit) return null;                        // P13e 花色人物（紅心先生）不存檔：讀檔就算已離開
     const seat = int(g.seat, -1, -1, CONFIG.table.seats - 1);
     if (seat < 0 || used.has(seat)) return null;  // 座位不合法或重複就丟掉
     used.add(seat);
@@ -475,7 +507,7 @@ const Game = (() => {
         Object.keys(m.guestWeight).forEach(k => { if (guestTypeIds().includes(k)) o.guestWeight[k] = num(m.guestWeight[k], 1, 0.01, 100); });
       }
       if (typeof m.kind === 'string') o.kind = m.kind.slice(0, 20);
-      if (m.casino === 'bj' || m.casino === 'bac') o.casino = m.casino;   // P9 事件 #19：作用在哪張娛樂桌
+      if ((typeof Casino !== 'undefined' ? Casino.isKind(m.casino) : ['bj','bac','sg','nn'].includes(m.casino))) o.casino = m.casino;   // P9 事件 #19：作用在哪張娛樂桌
       return o;
     });
     sanitizeP4(d, s);
@@ -485,6 +517,10 @@ const Game = (() => {
     if (typeof Avatar !== 'undefined') Avatar.sanitize(d, s);   // P11a 化身、暱稱：舊存檔沒有 → 預設值；av 壞掉 → null（用預設化身）
     if (typeof Jackpot !== 'undefined') Jackpot.sanitize(d, s); // P8 壞牌彩池：舊存檔沒有 → 預設值
     if (typeof Food !== 'undefined') Food.sanitize(d, s);       // P8 餐飲：舊存檔沒有 → 預設值
+    if (typeof Left !== 'undefined') Left.sanitize(d, s);       // P13a 左側擴建：舊存檔沒有 → 還沒蓋（不白送）；要在娛樂桌之後（估 21 點開張時間）
+    if (typeof HiCasino !== 'undefined') HiCasino.sanitize(d, s);   // P13d 高額桌：舊存檔沒有 → 都還沒開；一期沒蓋的存檔不會有（只看 d、s，不碰 Game.S）
+    if (typeof Suits !== 'undefined') Suits.sanitize(d, s);   // P13e 四花色人物：舊存檔沒有 → 預設值；present 一律清空（黑桃夫人在 → +30U 照給）
+    if (typeof XPoker !== 'undefined') XPoker.sanitize(d, s);   // P13c 奧馬哈、短牌：舊存檔沒有 → 都還沒開；要在左側擴建之後（看二期）、荷官之前（荷官可以派到特殊桌）
     if (typeof Wishes !== 'undefined') Wishes.sanitize(d, s);   // P10a 小心願：舊存檔沒有 → 預設值
     if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
@@ -495,7 +531,7 @@ const Game = (() => {
     const lg = d.legend && typeof d.legend === 'object' ? d.legend : {};
     s.legend = { lastDay: typeof lg.lastDay === 'string' ? lg.lastDay.slice(0, 12) : null, rollDay: Number.isInteger(lg.rollDay) ? lg.rollDay : null };
     // 客人 id 不能跟已有的重複
-    const maxId = s.tables.reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
+    const maxId = s.tables.concat(s.xt ? Object.values(s.xt).filter(Boolean) : []).reduce((m, t) => t.guests.reduce((a, g) => Math.max(a, g.id), m), 0);
     s.nextGuestId = Math.max(int(d.nextGuestId, 1, 1), maxId + 1);
     s.isNew = false;
     s.tutorialSpawnAt = null;
@@ -533,7 +569,7 @@ const Game = (() => {
         shown: num(p.shown, 0, 0),
         offline: p.offline === true,
       };
-      if (p.casino === 'bj' || p.casino === 'bac') s.events.pending.casino = p.casino;   // P9 #19
+      if ((typeof Casino !== 'undefined' ? Casino.isKind(p.casino) : ['bj','bac','sg','nn'].includes(p.casino))) s.events.pending.casino = p.casino;   // P9 #19
     }
     s.codex = {};
     if (d.codex && typeof d.codex === 'object') ids.forEach(id => {
@@ -584,10 +620,10 @@ const Game = (() => {
 
   return {
     get S() { return S; }, set S(v) { S = v; },
-    newState, newTable, tierOf, nextTierOf, handSec, baseHandSec, levelMult, nextMilestone, stayBonus, patienceBonus,
+    newState, newTable, sanitizeGuest, tierOf, nextTierOf, handSec, baseHandSec, levelMult, nextMilestone, stayBonus, patienceBonus,
     rakeFor, fameLevel, fameMult, gameMinutes, timeSlotsUnlocked, slotAt, slotMult, heatMult, openingMult,
     heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods, p4On, codexGotCount, codexRakeBonus, qualifiedTier, newEvents,
-    tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, dealerCost, serviceCost, newTableCost, canAddTable,
+    tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, levelCap, seatCap, gateNeed, gateOn, dealerCost, serviceCost, newTableCost, canAddTable,
     dealerVisible, serviceVisible, tierUpVisible, heatVisible, eventsTeaser,
     earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
     save, load, clearSave, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,

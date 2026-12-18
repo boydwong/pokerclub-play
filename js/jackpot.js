@@ -85,6 +85,62 @@ const Jackpot = (() => {
       lGuest: L, wGuest: W, cards: hit, at: st().clubAgeSec, offline: false });
   }
 
+  // ================= P13c 奧馬哈桌（企劃 88-2）：門檻跟著張數換；在座至少 4 人才會開；短牌桌不參加 =================
+  const OM = () => CONFIG_LEFT.bbjOmaha;
+  const omRuleKey = v => (CONFIG_LEFT.omaha.variants[v] || CONFIG_LEFT.omaha.variants[4]).bbjRule;
+  const omRule = v => OM()[omRuleKey(v)];
+  const omKind = v => 'plo' + v;
+  let forcedO = false;   // 除錯／測試：奧馬哈下一手開出範例牌局
+  function omHit(t, seated, v, hit) {
+    const L = seated[hit.li], W = seated[hit.wi];
+    return doHit({ t: null, ti: t.kind, xk: omKind(v), xr: omRuleKey(v), tableName: CONFIG_LEFT.omaha.name, n: seated.length,
+      lType: L.typeId, wType: W.typeId, lWhale: L.kind === 'whale', wWhale: W.kind === 'whale', lGuest: L, wGuest: W, cards: hit, at: st().clubAgeSec, offline: false, xt: t });
+  }
+  function onHandOmaha(t, seated, v) {
+    if (!running() || !seated.length) return null;
+    const b = B();
+    const drop = Game.tierOf(t).bb * b.dropBB;
+    b.pool += drop;
+    b.dealt++;
+    Bus.emit('bbjDrop', { ti: t.kind, amount: drop });
+    const n = Math.min(HandEval.maxPlayers(v), seated.length);
+    if (n < OM().minSeated) { forcedO = false; return null; }   // 3 人不會開（企劃 88-2）
+    let hit = null;
+    if (forcedO) {
+      forcedO = false;
+      const sc = CONFIG_LEFT.omahaShowcases[v];
+      let wi = seated.findIndex((g, i) => i > 0 && (g.typeId || null) !== (seated[0].typeId || null));
+      if (wi < 0) wi = 1;
+      hit = { li: 0, wi, loser: sc.loser, winner: sc.winner, board: sc.board, loserHand: sc.loserHand, winnerHand: sc.winnerHand };
+    } else {
+      const d = HandEval.deal(n, null, v);
+      const r = HandEval.badBeatOmaha(d.hands, d.board, omRule(v).minQuadRank, { minSeated: OM().minSeated });
+      if (r) {
+        const tx = a => a.map(HandEval.toText);
+        hit = { li: r.loser, wi: r.winner, loser: tx(d.hands[r.loser]), winner: tx(d.hands[r.winner]), board: tx(d.board),
+          loserHand: HandEval.handName(r.loserScore), winnerHand: HandEval.handName(r.winnerScore) };
+      }
+    }
+    return hit ? omHit(t, seated, v, hit) : null;
+  }
+  // 離線：照「每分鐘手數 ÷ 對照表手數」擲骰；開出時用範例牌局（CONFIG_LEFT.omahaShowcases）
+  function offlineMinuteOmaha(t, n, hands, age, v) {
+    if (!running() || !(hands > 0)) return;
+    const b = B();
+    b.pool += Game.tierOf(t).bb * b.dropBB * hands;
+    if (n < OM().minSeated) return;
+    const tbl = omRule(v).handsPerHit, ks = Object.keys(tbl).map(Number);
+    const k = Math.max(Math.min(...ks), Math.min(Math.max(...ks), Math.round(n)));
+    if (Math.random() >= hands / tbl[k]) return;
+    const sc = CONFIG_LEFT.omahaShowcases[v];
+    const pick = () => (Game.p4On() && typeof P4 !== 'undefined') ? (P4.pickType(t) || {}).id || null : null;
+    const lType = pick();
+    let wType = pick();
+    if (wType && wType === lType) wType = pick();
+    const date = offEndAge != null ? DeviceClock.now() - Math.max(0, offEndAge - age) * 1000 : DeviceClock.now();
+    offHits.push(doHit({ t: null, ti: t.kind, xk: omKind(v), xr: omRuleKey(v), tableName: CONFIG_LEFT.omaha.name, n: k, lType, wType, cards: sc, at: age, offline: true, date, xt: t }));
+  }
+
   const nameOf = (typeId, whale) => (typeId && Game.p4On() && typeof P4 !== 'undefined') ? P4.typeName(typeId) : (whale ? '大戶' : '散客');
 
   // 分配金額：輸家／贏家／同桌／底金；同桌沒有其他人（只有 2 人）時，同桌那份留回彩池：
@@ -116,16 +172,17 @@ const Jackpot = (() => {
     const rec = {
       at: o.at, date: o.date || DeviceClock.now(), table: o.t ? o.t.id : (o.tableId || 1), amount, others,
       each: others ? shares.table / others : 0, shares,
-      loser: c.loser.slice(0, 2), winner: c.winner.slice(0, 2), board: c.board.slice(0, 5),
+      loser: c.loser.slice(0, o.xk ? 6 : 2), winner: c.winner.slice(0, o.xk ? 6 : 2), board: c.board.slice(0, 5),
       loserHand: c.loserHand, winnerHand: c.winnerHand,
       lType: o.lType || null, wType: o.wType || null, lName: nameOf(o.lType, o.lWhale), wName: nameOf(o.wType, o.wWhale),
-      offline: !!o.offline, rule: b.rule,
+      offline: !!o.offline, rule: o.xr || b.rule,
     };
+    if (o.xk) { rec.x = o.xk; rec.table = 0; }   // P13c 奧馬哈桌：x＝'plo4'／'plo5'／'plo6'（table 0＝不是撲克桌編號）
     b.hist.unshift(rec);
     if (b.hist.length > P().histMax) b.hist.length = P().histMax;
     b.hits++;
     b.best = Math.max(b.best, amount);
-    Bus.emit('bbjHit', { rec, table: o.t, ti: o.ti, offline: !!o.offline });
+    Bus.emit('bbjHit', { rec, table: o.t || o.xt || null, ti: o.ti, offline: !!o.offline });
     return rec;
   }
 
@@ -178,10 +235,12 @@ const Jackpot = (() => {
   const num = (v, def, lo, hi) => (typeof v === 'number' && Number.isFinite(v)) ? Math.min(hi == null ? Infinity : hi, Math.max(lo == null ? -Infinity : lo, v)) : def;
   const CARD = /^[2-9TJQKA][shdc]$/;
   const cards = (a, n) => Array.isArray(a) && a.length === n && a.every(x => typeof x === 'string' && CARD.test(x)) ? a.slice() : null;
+  const XK = ['plo4', 'plo5', 'plo6'];   // P13c 奧馬哈紀錄的種類
   const str = (v, n) => typeof v === 'string' ? v.slice(0, n) : '';
   function sanitizeRec(r) {
     if (!r || typeof r !== 'object') return null;
-    const L = cards(r.loser, 2), W = cards(r.winner, 2), Bd = cards(r.board, 5);
+    const xk = XK.includes(r.x) ? r.x : null, h = xk ? Number(xk.slice(3)) : 2;
+    const L = cards(r.loser, h), W = cards(r.winner, h), Bd = cards(r.board, 5);
     if (!L || !W || !Bd) return null;
     const amount = num(r.amount, 0, 0);
     const sp = C().split;
@@ -194,7 +253,8 @@ const Jackpot = (() => {
       loser: L, winner: W, board: Bd, loserHand: str(r.loserHand, 20), winnerHand: str(r.winnerHand, 20),
       lType: ids.includes(r.lType) ? r.lType : null, wType: ids.includes(r.wType) ? r.wType : null,
       lName: str(r.lName, 20) || '散客', wName: str(r.wName, 20) || '散客', offline: r.offline === true,
-      rule: C().rules[r.rule] ? r.rule : C().defaultRule,
+      rule: xk ? omRuleKey(h) : C().rules[r.rule] ? r.rule : C().defaultRule,
+      ...(xk ? { x: xk, table: 0 } : {}),
     };
   }
   function sanitize(d, s) {
@@ -217,13 +277,14 @@ const Jackpot = (() => {
   }
 
   const debug = {
+    forceOmaha() { forcedO = true; },
     forceNext(i) { forced = Math.max(0, Math.min(C().showcases.length - 1, i || 0)); },
     get forced() { return forced; },
   };
 
   return {
     newState, unlocked, running, ruleOf, ruleChangeOk, topBB, attractMult, stayMult, avgAttractOf,
-    onHand, doHit, offlineStart, offlineMinute, offlineSummary, setDrop, setRule, sanitize, sanitizeRec, nameOf, debug,
+    onHand, onHandOmaha, offlineMinuteOmaha, omRule, omRuleKey, doHit, offlineStart, offlineMinute, offlineSummary, setDrop, setRule, sanitize, sanitizeRec, nameOf, debug,
     get S() { return B(); }, on,
   };
 })();

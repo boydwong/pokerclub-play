@@ -49,7 +49,7 @@
     // 遊戲事件 → 畫面效果
     Bus.on('hand', e => { if (!e.bigPot) Scene.rakeFloat(e.index, e.rake); });   // 大底池另外有大字動畫（js/p4ui.js）
     Bus.on('full', () => Scene.fullFloat());
-    Bus.on('milestone', e => Scene.bigText(Game.S.tables.indexOf(e.table), '底池翻倍！'));
+    Bus.on('milestone', e => { const i = Game.S.tables.indexOf(e.table); if (i >= 0) Scene.bigText(i, '底池翻倍！'); else if (e.table && e.table.kind && Scene.xpFloat) Scene.xpFloat(e.table.kind, '底池翻倍！', 'big'); });   // P13c 奧馬哈、短牌在左欄
     Bus.on('buyTable', () => { Scene.render(); });
 
     Scene.init({
@@ -70,8 +70,21 @@
       onBoardTap: () => { if (!P8UI.busy) UI.openSheetKind('bbj'); },
       onAnnexTap: () => UI.openSheetKind('food'),
       // P6 娛樂桌：點開著的桌子 → 娛樂桌面板；點「開 21 點桌／開百家樂桌」→ 付開桌費
-      onCasinoTap: k => { if (Casino.isOpen(k)) UI.openCasino(k); },
+      onCasinoTap: k => {
+        if (typeof Hall !== 'undefined' && Hall.busy) return;   // P13g 剪綵進行中不能點
+        // P13g：段位 6 之前點高額桌那排（VIP 高額廳預告牌）→ 打開名氣面板（設計稿第 7 節第 5 點）
+        if (typeof HiCasino !== 'undefined' && HiCasino.isKey(k) && !HiCasino.isOpen(k) && Game.p4On() && Game.S.fameTierLv < HiCasino.needFame()) { UI.openSheetKind('fame'); return; }
+        if (typeof HiCasino !== 'undefined' && HiCasino.isKey(k) ? HiCasino.isOpen(k) : Casino.isOpen(k)) UI.openCasino(k);
+      },   // P13d 高額桌也開同一種面板
+      // P13a 左側擴建：點左欄的咖啡櫃／沙發；左欄的按鈕（開工、蓋咖啡櫃／沙發）
+      onLeftTap: k => { if (typeof LeftUI !== 'undefined') LeftUI.onLeftTap(k); },
+      onMapAct: (act, b) => { if (typeof LeftUI !== 'undefined') LeftUI.onMapAct(act, b); },
       onCasinoOpen: k => {
+        if (typeof HiCasino !== 'undefined' && HiCasino.isKey(k)) {   // P13d 開高額桌
+          if (HiCasino.openTable(k)) { Game.save(); UI.toast(HiCasino.cfgOf(k).name + '開張！'); Scene.render(); UI.checkHints(); }
+          else UI.toast('金幣不夠');
+          return;
+        }
         if (Casino.openTable(k)) {
           Game.save();
           UI.toast(Casino.cfg(k).name + '開張！');
@@ -81,8 +94,11 @@
       },
     });
     Bus.on('casinoRound', e => Scene.casinoFloat(e.kind, e));
+    Bus.on('hiAllin', e => Scene.hiFx(e.k, { type: 'allin' }));   // P13d 高額桌：梭哈、大贏、大輸
+    Bus.on('hiRound', e => Scene.hiFx(e.k, e));
     UI.init();
     if (typeof P9UI !== 'undefined') P9UI.init();
+    if (typeof SuitUI !== 'undefined') SuitUI.init();   // P13e 四花色人物的畫面
     Debug.init({
       simulateOffline: sec => Sync.catchUp(sec),
       restore: raw => {

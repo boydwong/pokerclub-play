@@ -112,7 +112,44 @@ const RaidPx = (() => {
     for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (d[j][i] === 'o') R(g, x + 2 + i, y + 2 + j, 1, 1, col);
     R(g, x + 5, y + 8, 3, 3, col); R(g, x + 6, y + 7, 1, 1, col);
   }
+  DIG[6] = ['.oo', 'o..', 'ooo', 'o.o', 'ooo'];   // P13b：妞妞過場會用到 6
   function chips(g, x, y, n) { const cs = ['#E04A3A', '#3D7BE0', '#FFC23D']; for (let i = 0; i < n; i++) { R(g, x, y - i * 2, 8, 3, O); R(g, x + 1, y - i * 2, 6, 2, cs[i % 3]); } }
+  // ---- P13b 三公、妞妞的過場（設計稿 f2、f3）：莊家牌在上、我方在下；妞妞翻開後湊牛的 3 張在左、算點的 2 張在右（中間空 6 格），3 張下面一條金線 ----
+  const CUT_FELT = { sg: '#6E4A1A', nn: '#5E2450' };
+  function cutHand(g, cards, cx, y, split, face) {
+    const step = 12, gap = split ? 6 : 0, n = cards.length, W = n * step - 2 + gap;
+    const x = cx - (W >> 1);
+    const pos = cards.map((c, i) => x + i * step + (split && i >= split ? gap : 0));
+    cards.forEach((c, i) => card(g, pos[i], y, c[0], c[1], face));
+    if (face && split) R(g, pos[0] - 1, y + 16, split * step, 2, '#FFC23D');
+    return [pos[0], pos[n - 1] + 10];
+  }
+  function drawCutSgNn(g, t, o) {
+    const W = 180, H = 150;
+    R(g, 0, 0, W, H, '#22140C'); for (let y = 0; y < 60; y += 10) R(g, 0, y, W, 1, '#2E1B10');
+    g.globalCompositeOperation = 'lighter'; g.fillStyle = 'rgba(255,200,110,.16)'; g.beginPath(); g.ellipse(90, 70, 80, 40, 0, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over';
+    dealerBust(g, o.ad || null, 66, 12, 3);
+    R(g, 0, 52, W, 4, O); R(g, 0, 56, W, 3, '#A86A36'); R(g, 0, 57, W, 1, '#D08A48'); R(g, 0, 59, W, H - 59, CUT_FELT[o.style]);
+    const fr = (x, y, w, h) => { R(g, x, y, w, 1, '#FFC23D'); R(g, x, y + h, w, 1, '#FFC23D'); R(g, x, y, 1, h, '#FFC23D'); R(g, x + w - 1, y, 1, h + 1, '#FFC23D'); };
+    fr(40, 62, 100, 22); fr(56, 100, 92, 24);
+    const bx = 4, by = 108, pal = (SPR[o.kind] || SPR.street).pal, hc = o.kind === 'street' ? pal.c : pal.h;
+    R(g, bx + 10, by, 18, 3, O); R(g, bx + 7, by + 3, 24, 18, O); R(g, bx + 10, by + 3, 18, 3, hc); R(g, bx + 8, by + 5, 22, 15, hc);
+    if (o.kind !== 'street') { R(g, bx + 5, by + 9, 3, 6, O); R(g, bx + 6, by + 10, 2, 4, pal.s); R(g, bx + 30, by + 9, 3, 6, O); R(g, bx + 30, by + 10, 2, 4, pal.s); R(g, bx + 11, by + 17, 16, 3, pal.s); }
+    if (o.kind === 'god') { R(g, bx + 12, by + 5, 6, 2, pal.l); R(g, bx + 8, by + 12, 2, 6, pal.v); R(g, bx + 28, by + 12, 2, 6, pal.v); }
+    if (o.kind === 'street') R(g, bx + 11, by + 6, 16, 1, pal.d);
+    R(g, bx, by + 20, 38, 22, O); R(g, bx + 1, by + 21, 36, 21, pal.c); R(g, bx + 1, by + 21, 36, 2, pal.d || pal.c); R(g, bx + 18, by + 21, 2, 21, pal.d || pal.c);
+    const h = o.hands, n = h.a.length;
+    const dealt = Math.max(0, Math.min(n * 2, Math.floor((t - 1.1) / 0.15) + 1)), face = t >= 1.75;
+    const A = h.a.slice(0, Math.ceil(dealt / 2)), B = h.b.slice(0, Math.floor(dealt / 2));
+    const pa = A.length ? cutHand(g, A, 102, 105, face && A.length === n ? h.ga : 0, face) : null;
+    const pb = B.length ? cutHand(g, B, 90, 66, face && B.length === n ? h.gb : 0, face) : null;
+    if (t >= 2.4) {
+      const blink = Math.floor((t - 2.4) / 0.12) % 2 === 0, P = o.win ? pa : pb, y = o.win ? 105 : 66;
+      if (blink && P) { g.strokeStyle = '#FFD77A'; g.lineWidth = 2; g.strokeRect(P[0] - 3, y - 3, P[1] - P[0] + 6, 20); }
+      const k = Math.min(1, (t - 2.4) / 0.4), tx = o.win ? 60 : 90, ty = o.win ? 132 : 40;
+      chips(g, Math.round(150 + (tx - 150) * k), Math.round(98 + (ty - 98) * k), 2);
+    } else chips(g, 150, 98, 3);
+  }
   // \u904E\u5834\uFF1A\u821E\u53F0 180\u00D7150\uFF1Bt\uFF1D\u79D2\uFF080\uFF5E3\uFF09\uFF1Bo\uFF1D{ kind, style, win, ad\uFF08\u5C0D\u65B9\u738B\u724C\u8377\u5B98 id\uFF1Bnull\uFF1D\u4EE3\u73ED\u8377\u5B98\uFF09, guardLv, hands\uFF08Raid.hands \u5DF2\u7167\u52DD\u8CA0\u6311\u597D\u7684\u724C\uFF09}
   function drawRaidCut(g, t, o) {
     const W = 180, H = 150; g.clearRect(0, 0, W, H);
@@ -126,6 +163,7 @@ const RaidPx = (() => {
       return;
     }
     // \u2461 \u724C\u684C\u7279\u5BEB
+    if ((o.style === 'sg' || o.style === 'nn') && o.hands && o.hands.a) { drawCutSgNn(g, t, o); return; }   // P13b
     const bj = o.style === 'bj';
     R(g, 0, 0, W, H, '#22140C'); for (let y = 0; y < 60; y += 10) R(g, 0, y, W, 1, '#2E1B10');
     g.globalCompositeOperation = 'lighter'; g.fillStyle = 'rgba(255,200,110,.16)'; g.beginPath(); g.ellipse(90, 70, 80, 40, 0, 0, 7); g.fill(); g.globalCompositeOperation = 'source-over';

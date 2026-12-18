@@ -89,7 +89,7 @@ const UI = (() => {
   const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market' || kind === 'defense' || kind === 'defAce') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
-    if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
+    if (sheetKind === 'table' || sheetKind === 'casino' || sheetKind === 'xp') Scene.unfocus();   // P13c 奧馬哈、短牌面板
     sheetKind = null; sheetTable = -1;
     $('#scrim').classList.add('hidden');
     const sh = $('#sheet');
@@ -104,7 +104,11 @@ const UI = (() => {
   // 按鈕狀態：能買（金色）／錢不夠（灰色＋還差多少）／不能買（灰色＋原因）
   function btnState(btn, o) {
     let cls, html;
-    if (o.disabledText) {
+    if (o.cap) {
+      // P13g 已到這級上限（設計稿第 5 節）：灰、可點（點了捲到升盲那格／跳說明）
+      cls = 'btn btn-cap btn-col num px';
+      html = `<span>已到這級上限</span><small>${o.cap}</small>`;
+    } else if (o.disabledText) {
       cls = 'btn btn-off btn-col num px';
       html = `<span>${o.disabledText}</span>${o.sub ? `<small>${o.sub}</small>` : ''}`;
     } else if (st().coins + 1e-6 >= o.cost) {
@@ -158,6 +162,11 @@ const UI = (() => {
       const key = P8UI.sheetKey(sheetKind);
       if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = P8UI.build(sheetKind); paintIcons(sh); P8UI.afterRender(sheetKind, sh); sh.scrollTop = top; }
       P8UI.update(sheetKind, sh);
+    } else if (typeof LeftUI !== 'undefined' && LeftUI.KINDS.includes(sheetKind)) {
+      // P13a 咖啡甜點櫃、休息沙發區、空位購買面板（內容在 js/leftui.js）
+      const key = LeftUI.sheetKey(sheetKind);
+      if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = LeftUI.build(sheetKind); paintIcons(sh); LeftUI.afterRender(sheetKind, sh); sh.scrollTop = top; }
+      LeftUI.update(sheetKind, sh);
     } else if (typeof RaidUI !== 'undefined' && RaidUI.KINDS.includes(sheetKind)) {
       RaidUI.render(sh, sheetKind, force);   // P12 防守面板、王牌荷官清單（js/raidui.js）
     } else if (sheetKind === 'market') {
@@ -181,7 +190,7 @@ const UI = (() => {
     rows.push(`
       <div class="up px" data-row="level">
         <div class="ic px"><canvas data-icon="table" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-        <div class="up-mid"><div class="nm">牌桌等級<em data-k="lvLv"></em></div><div class="ef" data-k="lvEf"></div>
+        <div class="up-mid"><div class="nm">牌桌等級<em data-k="lvLv"></em><span class="capnote" data-k="lvCap"></span></div><div class="ef" data-k="lvEf"></div>
           <div class="modes" data-k="modes">
             <button class="mode" data-act="mode" data-v="1">×1</button><button class="mode" data-act="mode" data-v="10">×10</button><button class="mode" data-act="mode" data-v="max">最多</button>
           </div></div>
@@ -203,14 +212,15 @@ const UI = (() => {
     if (Game.serviceVisible()) rows.push(`
       <div class="up px" data-row="service">
         <div class="ic px"><canvas data-icon="tea" width="16" height="16"></canvas></div>
-        <div class="up-mid"><div class="nm">${P9 ? CONFIG_P5.rename.service : '桌邊服務'}<em data-k="svLv"></em></div><div class="ef" data-k="svEf"></div></div>
+        <div class="up-mid"><div class="nm">${P9 ? CONFIG_P5.rename.service : '桌邊服務'}<em data-k="svLv"></em><span class="capnote" data-k="svCap"></span></div><div class="ef" data-k="svEf"></div></div>
         <button class="btn" data-act="service" data-k="svBtn"></button>
       </div>`);
     const blind = Game.tierUpVisible() ? `
       <div class="blind px" data-row="blind">
         <canvas class="pxicon" data-icon="chips" width="16" height="16" style="width:32px;height:32px"></canvas>
-        <div><div class="lv" data-k="bdLv"></div><div class="bv num" data-k="bdV"></div><div class="bn" data-k="bdN"></div></div>
+        <div><div class="lv" data-k="bdLv"></div><div class="bv num" data-k="bdV"></div><div class="bn" data-k="bdN"></div><div class="bn2" data-k="bdN2"></div></div>
         <button class="btn" data-act="tier" data-k="bdBtn" style="min-width:112px"></button>
+        <div class="need-row hidden" data-k="bdNeed"></div>
       </div>` : '';
     return `
       <div class="grab"></div>
@@ -227,7 +237,106 @@ const UI = (() => {
       ${p9On() ? P9UI.tableCardHtml() : ''}
       ${blind}
       <div class="ups">${rows.join('')}</div>
-      <div class="note-line" data-k="note"></div>`;
+      <div class="note-line" data-k="note"></div>
+      ${gateHelpHtml(t)}`;
+  }
+
+  // ================= P13g 升盲門檻（企劃 97-7；設計稿第 4、5 節）：主店撲克桌、左欄奧馬哈／短牌共用 =================
+  const seatName = () => (p9On() ? CONFIG_P5.rename.service : '桌邊服務');
+  const capNote = (cap, max) => (cap < max ? `（這級最多 Lv${cap}）` : '');
+  // 白話門檻表（面板最下面，點開才看；說明頁沒有「升級」那頁，放這裡）
+  function gateHelpHtml(t) {
+    const G = CONFIG.upgrades.tierGate;
+    if (!Game.gateOn()) return '';
+    const rows = CONFIG.tiers.map((tr, i) => `<tr${tr.id === t.tierId ? ' class="cur"' : ''}><td>${tr.name}</td><td>Lv${G.lvCap[i]}</td><td>${G.seatCap[i] ? 'Lv' + G.seatCap[i] : '—'}</td></tr>`).join('');
+    return `<details class="gate-help"><summary>每一級盲注的升級上限 ▸</summary>
+      <p>每一級盲注：先把牌桌等級和${seatName()}升滿，才能升盲注；升了盲注，上限才會提高。以前升過的都不受影響。${seatName()}還沒出現時只看牌桌等級。</p>
+      <table><tr><th>盲注</th><th>牌桌等級</th><th>${seatName()}</th></tr>${rows}</table></details>`;
+  }
+  // 牌桌等級那列：回傳 { n, cost }（已到上限／滿級時 n=0）；act＝能買時按鈕的 data-act
+  function levelRow(sh, q, t, mode, act, extra) {
+    const L = CONFIG.upgrades.tableLevel, cap = Game.levelCap(t), lvBtn = q('lvBtn');
+    const row = lvBtn && lvBtn.closest('.up');
+    setText(q('lvLv'), 'Lv.' + t.tableLevel);
+    setText(q('lvCap'), capNote(cap, L.max));
+    const capped = t.tableLevel < L.max && t.tableLevel >= cap;
+    if (row) { row.classList.toggle('capped', capped); row.querySelectorAll('.mode').forEach(b => { if (b.dataset.v !== '1') b.classList.toggle('dim', capped); }); }
+    if (t.tableLevel >= L.max) {
+      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)}` + (extra || ''));
+      btnState(lvBtn, { disabledText: '已滿級' }); lvBtn.dataset.act = act; return;
+    }
+    if (capped) {
+      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)}` + (extra || ''));
+      btnState(lvBtn, { cap: `Lv${cap}・先升盲注 ▲` }); lvBtn.dataset.act = 'capGo'; return;
+    }
+    let n, cost;
+    if (mode === 'max') { const m = Game.tableLevelMaxAffordable(t, st().coins); n = Math.max(1, m.n); cost = m.n ? m.cost : Game.tableLevelCostN(t, 1); }
+    else { n = Math.max(1, Math.min(mode, cap - t.tableLevel)); cost = Game.tableLevelCostN(t, n); }
+    const nm = Game.nextMilestone(t.tableLevel);
+    setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)} → <b>×${Game.levelMult(t.tableLevel + n).toFixed(1)}</b>` +
+      (nm && nm <= cap ? `<br><span class="ms">下一個里程碑：Lv${nm}（底池翻倍）</span>` : '') + (extra || ''));
+    btnState(lvBtn, { cost, label: n > 1 ? '+' + n + ' 級' : '', col: n > 1 });
+    lvBtn.dataset.n = n; lvBtn.dataset.act = act;
+  }
+  // 座椅舒適那列（pct＝等級 → 停留加幾 %；what＝效果前面那幾個字）
+  function seatRow(q, t, act, what, pct) {
+    const V = CONFIG.upgrades.service, b = q('svBtn');
+    if (!b) return;
+    const cap = Game.seatCap(t), row = b.closest('.up');
+    setText(q('svLv'), 'Lv.' + t.serviceLv);
+    setText(q('svCap'), cap === 0 ? '（這級還不能升）' : capNote(cap, V.max));
+    const capped = t.serviceLv < V.max && t.serviceLv >= cap;
+    if (row) row.classList.toggle('capped', capped);
+    if (t.serviceLv >= V.max) { setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}%`); btnState(b, { disabledText: '已滿級' }); b.dataset.act = act; }
+    else if (capped) { setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}%`); btnState(b, { cap: cap ? `Lv${cap}・先升盲注 ▲` : '先升盲注 ▲' }); b.dataset.act = 'capGo'; }
+    else { setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}% → <b>+${pct(t.serviceLv + 1)}%</b>`); btnState(b, { cost: Game.serviceCost(t) }); b.dataset.act = act; }
+  }
+  // 升盲注那格：被門檻擋住 → 灰鈕＋「還差」標籤；門檻到了 → 下一行「升了以後…」
+  // rows＝{ level, service }（點「還差」要捲到的 data-row）；bdN＝下一級的說明（各面板自己寫）
+  function blindRow(q, t, rows, bdN) {
+    const btn = q('bdBtn');
+    if (!btn) return;
+    const tier = Game.tierOf(t), box = btn.closest('.blind'), needEl = q('bdNeed');
+    setText(q('bdLv'), `盲注等級 Lv.${t.tierId}・${tier.name}`);
+    const ts = Game.tierUpState(t);
+    const gated = ts.reason === 'need';
+    if (box) box.classList.toggle('gated', gated);
+    if (needEl) needEl.classList.toggle('hidden', !gated);
+    if (ts.reason === 'max') {
+      setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}`);
+      setText(q('bdN'), ''); setText(q('bdN2'), '');
+      btnState(btn, { disabledText: '最高盲注' });
+      return;
+    }
+    const nx = ts.next;
+    setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)} <span class="arrow">→</span> ${Fmt.num(nx.sb)}/${Fmt.num(nx.bb)}`);
+    setText(q('bdN'), bdN(nx, tier));
+    if (gated) {
+      btnState(btn, { disabledText: '升盲注', sub: '先補門檻' });
+      setText(q('bdN2'), '');
+      // 內容沒變就不換 HTML（每 0.2 秒刷新，換了會打斷閃爍、點擊）
+      const lbl = { level: ['table', '牌桌等級', rows.level], seat: ['tea', seatName(), rows.service] };
+      const html = '<span class="nk">還差：</span>' + ts.need.map(x => { const [ic, nm, row] = lbl[x.k];
+        return x.ok ? `<span class="need ok"><canvas data-icon="${ic}" width="${ic === 'table' ? 14 : 16}" height="${ic === 'table' ? 14 : 16}"></canvas>✓ ${nm} Lv${x.want}</span>`
+          : `<button class="need" data-act="needGo" data-row="${row}"><canvas data-icon="${ic}" width="${ic === 'table' ? 14 : 16}" height="${ic === 'table' ? 14 : 16}"></canvas>${nm} Lv${x.want} <i>（現在 ${x.now}）</i><span class="go">›</span></button>`; }).join('');
+      setHTML(needEl, html);
+      return;
+    }
+    // 門檻到了：下一行寫升了以後的上限（設計稿第 4 節 B）
+    const G = CONFIG.upgrades.tierGate, i = nx.id - 1;
+    const after = Game.gateOn() ? `升了以後：牌桌等級上限 Lv${G.lvCap[i]}` + (Game.serviceVisible() && G.seatCap[i] ? `、${seatName()}上限 Lv${G.seatCap[i]}` : '') : '';
+    setText(q('bdN2'), after);
+    if (ts.reason === 'locked') btnState(btn, { disabledText: '尚未解鎖', sub: '累計收入 ' + Fmt.num(nx.unlockLifetime) });
+    else btnState(btn, { cost: ts.cost, label: '升盲注', col: true });
+  }
+  // 點「還差」標籤／「已到這級上限」：捲到那一列（置中），0.3 秒後閃 3 下
+  function flashRow(sh, sel) {
+    const row = sh.querySelector(sel);
+    if (!row) return false;
+    try { row.scrollIntoView({ block: 'center', behavior: Scene.reducedMotion ? 'auto' : 'smooth' }); } catch (e) { row.scrollIntoView(); }
+    setTimeout(() => { row.classList.remove('need-flash'); void row.offsetWidth; row.classList.add('need-flash'); }, 300);
+    row.addEventListener('animationend', () => row.classList.remove('need-flash'), { once: true });
+    return true;
   }
 
   function updateTableSheet(t) {
@@ -249,28 +358,9 @@ const UI = (() => {
     setText(q('rph'), playing ? Fmt.num(Game.rakeFor(t, seated.length, whales) * 60 / hs) : '0');
     setText(q('hph'), p9On() ? (Math.round(hs * 10) / 10).toFixed(1) : playing ? String(Math.round(60 / hs)) : '0');
 
-    // 牌桌等級
-    const L = CONFIG.upgrades.tableLevel;
-    setText(q('lvLv'), 'Lv.' + t.tableLevel);
-    const lvBtn = q('lvBtn');
+    // 牌桌等級（P13g：不超過這級盲注的上限）
     sh.querySelectorAll('.mode').forEach(b => b.classList.toggle('on', String(buyMode) === b.dataset.v));
-    if (t.tableLevel >= L.max) {
-      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)}`);
-      btnState(lvBtn, { disabledText: '已滿級' });
-    } else {
-      let n, cost;
-      if (buyMode === 'max') {
-        const m = Game.tableLevelMaxAffordable(t, st().coins);
-        n = Math.max(1, m.n); cost = m.n ? m.cost : Game.tableLevelCostN(t, 1);
-      } else {
-        n = Math.min(buyMode, L.max - t.tableLevel); cost = Game.tableLevelCostN(t, n);
-      }
-      const nm = Game.nextMilestone(t.tableLevel);
-      setHTML(q('lvEf'), `底池 ×${Game.levelMult(t.tableLevel).toFixed(1)} → <b>×${Game.levelMult(t.tableLevel + n).toFixed(1)}</b>` +
-        (nm ? `<br><span class="ms">下一個里程碑：Lv${nm}（底池翻倍）</span>` : ''));
-      btnState(lvBtn, { cost, label: n > 1 ? '+' + n + ' 級' : '', col: n > 1 });
-      lvBtn.dataset.n = n;
-    }
+    levelRow(sh, q, t, buyMode, 'level');
 
     // 荷官
     const D = CONFIG.upgrades.dealer;
@@ -285,32 +375,10 @@ const UI = (() => {
     }
     // 桌邊服務
     const V = CONFIG.upgrades.service;
-    if (q('svBtn')) {
-      setText(q('svLv'), 'Lv.' + t.serviceLv);
-      const pct = lv => Math.round((p9On() ? CONFIG_P5.seat.stayBonusPerLv : V.stayBonus) * lv * 100);
-      const what = p9On() ? '客人多坐一會：停留' : '停留、耐心';   // P9 座椅舒適：只加停留（企劃 23-5）
-      if (t.serviceLv >= V.max) { setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}%`); btnState(q('svBtn'), { disabledText: '已滿級' }); }
-      else {
-        setHTML(q('svEf'), `${what} +${pct(t.serviceLv)}% → <b>+${pct(t.serviceLv + 1)}%</b>`);
-        btnState(q('svBtn'), { cost: Game.serviceCost(t) });
-      }
-    }
-    // 盲注
-    if (q('bdBtn')) {
-      setText(q('bdLv'), `盲注等級 Lv.${t.tierId}・${tier.name}`);
-      const ts = Game.tierUpState(t);
-      if (ts.reason === 'max') {
-        setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}`);
-        setText(q('bdN'), '');
-        btnState(q('bdBtn'), { disabledText: '最高盲注' });
-      } else {
-        const nx = ts.next;
-        setHTML(q('bdV'), `${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)} <span class="arrow">→</span> ${Fmt.num(nx.sb)}/${Fmt.num(nx.bb)}`);
-        setText(q('bdN'), nx.name + (nx.minPlayers > tier.minPlayers ? `・要 ${nx.minPlayers} 人才開桌` : ''));
-        if (ts.reason === 'locked') btnState(q('bdBtn'), { disabledText: '尚未解鎖', sub: '累計收入 ' + Fmt.num(nx.unlockLifetime) });
-        else btnState(q('bdBtn'), { cost: ts.cost, label: '升盲注', col: true });
-      }
-    }
+    const pct = lv => Math.round((p9On() ? CONFIG_P5.seat.stayBonusPerLv : V.stayBonus) * lv * 100);
+    seatRow(q, t, 'service', p9On() ? '客人多坐一會：停留' : '停留、耐心', pct);   // P9 座椅舒適：只加停留（企劃 23-5）
+    // 盲注（P13g 門檻）
+    blindRow(q, t, { level: 'level', service: 'service' }, (nx, tier) => nx.name + (nx.minPlayers > tier.minPlayers ? `・要 ${nx.minPlayers} 人才開桌` : ''));
     setText(q('note'), playing ? '' : `湊滿 ${tier.minPlayers} 位客人才會開桌。客人等太久會離開。`);
   }
 
@@ -319,6 +387,9 @@ const UI = (() => {
     if (!b) return;
     const act = b.dataset.act;
     if (act === 'close') { closeSheet(); return; }
+    // P13g：點「還差」標籤 → 捲到那一列並閃；點「已到這級上限」→ 捲到升盲那格並閃（娛樂桌、高額桌沒有升盲 → 跳說明）
+    if (act === 'needGo') { flashRow($("#sheet"), `[data-row="${b.dataset.row}"]:not(.need)`); return; }
+    if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
@@ -326,6 +397,7 @@ const UI = (() => {
     if (act === 'casino') { openSheetKind('casino', b.dataset.casino); return; }
     if (p9On()) { const r = P9UI.onAct(act, b, sheetKind === 'casino' ? sheetTable : null); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P9 人力市場、改名、經理
     if (typeof P8UI !== 'undefined') { const r = P8UI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P8 彩池、餐飲
+    if (typeof LeftUI !== 'undefined') { const r = LeftUI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P13a 咖啡櫃、沙發
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
@@ -340,7 +412,7 @@ const UI = (() => {
     if (act === 'level') ok = Game.buyTableLevels(t, Number(b.dataset.n || 1));
     if (act === 'dealer') ok = Game.buyDealer(t);
     if (act === 'service') ok = Game.buyService(t);
-    if (act === 'tier') ok = Game.buyTierUp(t);
+    if (act === 'tier') { if (Game.tierUpState(t).reason === 'need') st().flags.gateTapped = true; ok = Game.buyTierUp(t); }
     if (ok) { Game.save(); renderSheet(); checkHints(); }
   }
 
@@ -435,6 +507,24 @@ const UI = (() => {
     } else {
       const n = CONFIG_CASINO.unlock.baccaratFallbackTables, cur = Math.min(s.tables.length, n);
       html += lockRow('百家樂桌', '全桌看同一手牌，大戶最愛', `擁有 ${n} 張撲克桌開放`, `<div class="cond-sub num">現在 ${cur}/${n}</div>`);
+    }
+    // P13b 三公、妞妞（左欄娛樂段）：開了才列；可以開的寫「已開放・可開桌」
+    [['sg', '三公桌', '一莊三閒，三張都是公最大'], ['nn', '妞妞桌', '五張牌湊牛，大戶最愛翻倍']].forEach(([k, nm, ef]) => {
+      if (Casino.isOpen(k)) html += openRow(k, nm, ef, '營業中');
+      else if (Casino.canOpen(k)) html += openRow(k, nm, '已開放，往左滑到左欄娛樂段開桌', '已開放・可開桌');
+    });
+    // P13g（企劃 96-5 第 5 步）：VIP 高額廳兩張高額桌（一期蓋好後才列）；段位 6 前寫開放條件
+    if (typeof HiCasino !== 'undefined' && HiCasino.on() && typeof Left !== 'undefined' && Left.phase() >= 1) {
+      const nf = HiCasino.needFame();
+      if (Game.p4On() && s.fameTierLv < nf && !HiCasino.list().length) {
+        const cur = Math.min(s.fameTierLv, nf);
+        html += lockRow('VIP 高額廳', '高額 21 點・高額百家樂（只有大戶）', `名氣段位 ${nf} 開張`, `<div class="cond-sub num">現在 Lv.${cur}/${nf} ${pips(cur, nf)}</div>`);
+      } else ['hbj', 'hbac'].forEach(k => {
+        const nm = HiCasino.cfgOf(k).name;
+        if (HiCasino.isOpen(k)) html += openRow(k, nm, '只有大戶，下注大、輸贏也大', '營業中');
+        else if (HiCasino.canOpen(k)) html += openRow(k, nm, '已開放，在主店娛樂區下排開桌', '已開放・可開桌');
+        else html += lockRow(nm, '只有大戶，下注大、輸贏也大', `一般${k === 'hbj' ? ' 21 點' : '百家樂'}桌下注上限 Lv${HiCasino.needLv(k)}`, `<div class="cond-sub num">現在 ${HiCasino.normalLv(k) ? 'Lv' + HiCasino.normalLv(k) : '還沒開'}</div>`);
+      });
     }
     return html;
   }
@@ -675,6 +765,9 @@ const UI = (() => {
     { id: 'service', when: () => Game.serviceVisible(), text: () => p9On() ? CONFIG_P5.hints.seat : CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
     // P4：熱度提示只說前半句，後半句（活動即將開放）移到段位 3（企劃第 18 節）
     { id: 'heat', when: () => Game.heatVisible(), text: () => Game.p4On() ? CONFIG_P4.hints.heatOnly : CONFIG.hints.heat, target: () => ({ el: Game.p4On() ? '#p4Heat' : '#heatWrap' }) },
+    // P13g 升盲門檻：第一次被擋（指著「還差」那排）、第一次升盲成功（指著升盲那格）
+    { id: 'gateBlocked', html: true, when: () => Game.gateOn() && !!sheetKind && !!$('#sheet .blind.gated .need-row:not(.hidden)') && st().seenHints.includes('tierUp') && gateBlockedReady(), text: () => fill(CONFIG.hints.gateBlocked, { andSeat: Game.serviceVisible() ? `和<span class="need-ic">${seatName()}</span>` : '' }), target: () => ({ el: '#sheet .need-row:not(.hidden)' }) },
+    { id: 'gateTierUp', when: () => Game.gateOn() && !!st().flags.gateTierUp && !!sheetKind && !!$('#sheet .blind'), text: () => fill(CONFIG.hints.gateTierUp, { andSeat: Game.serviceVisible() ? '和' + seatName() : '' }), target: () => ({ el: '#sheet .blind' }) },
     { id: 'tierUp', when: () => Game.tierUpVisible(), text: () => { const t = CONFIG.tiers[1]; return fill(CONFIG.hints.tierUp, { name: t.name, sb: t.sb, bb: t.bb }); }, target: () => ({ el: '[data-row="blind"]', map: Scene.tablePoint(0) }) },
     { id: 'fivePlayer', when: () => st().tables.some(t => Game.tierOf(t).minPlayers >= 5), text: () => CONFIG.hints.fivePlayer, target: () => ({ map: Scene.tablePoint(firstTableWhere(t => Game.tierOf(t).minPlayers >= 5)) }) },
     { id: 'timeSlots', when: () => Game.timeSlotsUnlocked(), text: () => CONFIG.hints.timeSlots, target: () => ({ el: '#clockBox' }) },
@@ -690,8 +783,8 @@ const UI = (() => {
     // ---- P6 娛樂桌（企劃 32-4）----
     { id: 'casinoOpen', when: () => casinoOn() && Casino.areaOpen() && casinoReady(), text: () => CONFIG_CASINO.hints.open, target: () => ({ bottom: true }) },
     { id: 'casinoBac', when: () => casinoOn() && Casino.isOpen('bac'), text: () => CONFIG_CASINO.hints.baccarat, target: () => ({ map: Scene.casinoPoint('bac') }) },
-    { id: 'casinoSide', when: () => casinoOn() && Casino.KINDS.some(k => Casino.isOpen(k) && Casino.sideAvailable(k) && !Casino.T(k).side),
-      text: () => CONFIG_CASINO.hints.sideBet, target: () => ({ el: '[data-row="cside"]', map: Scene.casinoPoint(Casino.KINDS.find(k => Casino.isOpen(k) && Casino.sideAvailable(k)) || 'bj') }) },
+    { id: 'casinoSide', when: () => casinoOn() && ['bj', 'bac'].some(k => Casino.isOpen(k) && Casino.sideAvailable(k) && !Casino.T(k).side),   // 對子邊注提示只講 21 點、百家樂（三公、妞妞面板自己寫）
+      text: () => CONFIG_CASINO.hints.sideBet, target: () => ({ el: '[data-row="cside"]', map: Scene.casinoPoint(['bj', 'bac'].find(k => Casino.isOpen(k) && Casino.sideAvailable(k)) || 'bj') }) },
     { id: 'casinoBigWin', when: () => casinoOn() && !!st().flags.casinoBigWin, text: () => CONFIG_CASINO.hints.bigWin, target: () => ({ el: '#sheet .pl', bottom: true }) },
     // 第一次 10 分鐘結算是負的：面板開著時放在資訊列下方（不蓋住選中的桌子）
     { id: 'casinoFirstLoss', when: () => casinoOn() && !!(st().casino && st().casino.lossDue), text: () => CONFIG_CASINO.hints.firstLoss, target: () => (sheetKind ? { el: '#sheet .pl', top: true } : { bottom: true }) },
@@ -710,8 +803,21 @@ const UI = (() => {
     // ---- P12b 踢館：段位 3 第一次（企劃第 64 節）----
     { id: 'raidUnlock', when: () => typeof RaidGame !== 'undefined' && RaidGame.on() && st().fameTierLv >= CONFIG_RAID.unlockFameLv, text: () => CONFIG_RAID.text.unlock,
       target: () => ({ el: sheetKind === 'club' ? '#sheet [data-row="raid"]' : '.tab[data-tab="club"]' }) },
+    // ---- P13a 左側擴建：開工、完工提示（js/left.js 排隊放出，舊存檔一則一則來，間隔 60 秒）----
+    // P13b：一期完成後再依序跳三公、妞妞開放（leftSg、leftNn）
+    // ---- P13d 高額桌：開放（各一次）、第一次大輸（企劃 93-9）----
+    // P13g：原本兩則「高額 21 點／高額百家樂開放」合併成 VIP 高額廳開張那一則（剪綵演完後；企劃 96-5 第 4 步），指著能開的那張
+    { id: 'hallOpen', html: true, when: () => hiOn() && !!st().hs && !!st().hs.hallHint && !(typeof Hall !== 'undefined' && Hall.busy) && Scene.hiRow() && !sheetKind,
+      text: () => '<span class="vipb">VIP</span>' + esc(CONFIG_LEFT.highStakes.text.hallHint),
+      target: () => ({ map: Scene.casinoPoint(HiCasino.canOpen('hbj') || !HiCasino.canOpen('hbac') ? 'hbj' : 'hbac') }) },
+    { id: 'hiLoss', when: () => hiOn() && !!st().flags.hiBigLoss, text: () => CONFIG_LEFT.highStakes.text.firstLoss, target: () => (sheetKind ? { el: '#sheet .pl', top: true } : { bottom: true }) },
+    // ---- P13e 花色貴客：第一次出現（企劃 95-7）、方塊先生今天額度用完 ----
+    { id: 'suitIntro', suit: true, when: () => typeof Suits !== 'undefined' && Suits.on() && !!Suits.state && Suits.state.introHint, text: () => CONFIG_LEFT.suits.text.intro, target: () => ({ bottom: true }) },
+    { id: 'diaCap', when: () => typeof Suits !== 'undefined' && Suits.on() && !!Suits.state && Suits.state.capHintDue, text: () => '♦ ' + CONFIG_LEFT.suits.text.diamondCap, target: () => ({ bottom: true }) },
+    ...['leftP1', 'leftP1Done', 'leftSg', 'leftNn', 'leftP2', 'leftP2Done', 'leftPlo', 'leftSd', 'leftPlo5', 'leftPlo6'].map(id => ({ id, when: () => typeof LeftUI !== 'undefined' && LeftUI.hintWhen(id), text: () => LeftUI.hintText(id), target: () => ({ bottom: true }) })),
   ];
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
+  const hiOn = () => typeof HiCasino !== 'undefined' && HiCasino.on() && !!st();
   // P9：「荷官{name}越熟練…點{pron}升級」用 1 號桌（或第一張有正式荷官的桌）的荷官
   function dealerHintText() {
     const d = Dealers.list().find(x => typeof x.at === 'number') || Dealers.list()[0];
@@ -720,12 +826,18 @@ const UI = (() => {
   const p8jp = () => typeof Jackpot !== 'undefined' && Jackpot.on();
   const p8food = () => typeof Food !== 'undefined' && Food.on();
   const casinoReady = () => !casinoOn() || !Casino.areaOpen() || Scene.casinoAnimDone();   // 開張動畫播完才出提示
+  // P13g：「第一次被擋」提示晚一點跳：點過灰色升盲鈕，或門檻差一點補齊（累計夠、錢有下一級升盲費一半）
+  function gateBlockedReady() {
+    if (st().flags.gateTapped) return true;
+    return st().tables.some(t => { const ts = Game.tierUpState(t); return ts.reason === 'need' && st().lifetimeEarned >= ts.next.unlockLifetime && st().coins >= ts.next.upgradeCost * 0.5; });
+  }
   const eligible = x => !st().seenHints.includes(x.id) && (!x.p4 || Game.p4On()) && x.when();
   let hintNow = null, hintWaitUntil = 0;
   function checkHints() {
     if (hintNow || modalOpen() || performance.now() < hintWaitUntil || !$('#bindCard').classList.contains('hidden')) return;
     if (typeof P4UI !== 'undefined' && P4UI.busy) return;   // 升段慶祝、事件卡、圖鑑詳細卡開著時不出提示
     if (typeof P8UI !== 'undefined' && P8UI.busy) return;   // P8 彩池開出、分配畫面開著時不出提示
+    if (typeof Hall !== 'undefined' && Hall.busy) return;   // P13g 剪綵進行中不出提示
     const s = st();
     const h = HINTS.find(eligible);
     if (!h) return;
@@ -734,12 +846,22 @@ const UI = (() => {
       const sel = h.target().el;
       if (!sel || !$('#sheet').querySelector(sel)) return;
     }
+    // P13a：鏡頭停在左欄時，指向主店地圖的提示先不出，等玩家回到主店再出。
+    // （以前會自動把鏡頭滑回主店，玩家正要點左欄的按鈕時畫面被拉走、點到地圖上別的東西 → 拿掉，鏡頭只由玩家自己動）
+    if (!/^left/.test(h.id) && Scene.atLeft && Scene.atLeft()) { const t0 = h.target(); if (t0.map || t0.scrollEmpty) return; }
     hintNow = h;
     const el = $('#hint');
-    el.querySelector('.hint-text').textContent = h.text();
+    if (h.html) el.querySelector('.hint-text').innerHTML = h.text();   // P13g：VIP 小牌、「還差」小框（文字都來自設定檔）
+    else el.querySelector('.hint-text').textContent = h.text();
+    // P13e 花色貴客的提示：多一排四個花色小牌（美術規範 18）
+    el.classList.toggle('suit-hint', !!h.suit);
+    let sg = el.querySelector('.sgs');
+    if (h.suit && !sg) { sg = document.createElement('div'); sg.className = 'sgs'; sg.innerHTML = '<i class="spade">♠</i><i class="heart">♥</i><i class="diamond">♦</i><i class="club">♣</i>'; el.insertBefore(sg, el.firstChild); }
+    if (!h.suit && sg) sg.remove();
     el.classList.remove('hidden');
     const tg = h.target();
     if (tg.scrollEmpty) Scene.scrollToEmptySlot();
+    // （P13a：提示不再自動滑鏡頭）
     placeHint();
   }
   function placeHint() {
@@ -868,7 +990,9 @@ const UI = (() => {
       else { if (sheetKind) closeSheet(); openSheet(n); }
     }));
     if (typeof P4UI !== 'undefined') P4UI.init();
+    if (typeof Hall !== 'undefined') Hall.init();   // P13g
     if (typeof P8UI !== 'undefined') P8UI.init();
+    if (typeof LeftUI !== 'undefined') LeftUI.init();   // P13a
     if (typeof P10UI !== 'undefined') P10UI.init();
     if (typeof HelpUI !== 'undefined') HelpUI.init();   // P10b 好友互助
     if (typeof AvatarUI !== 'undefined') AvatarUI.init(); // P11a 玩家化身
@@ -878,7 +1002,7 @@ const UI = (() => {
   function openSheetKind(kind, ti) {
     if (!sheetKind) { openSheet(kind, ti); return; }
     if (kind === 'market') seeHint('market');
-    if (sheetKind === 'table' || sheetKind === 'casino') Scene.unfocus();
+    if (sheetKind === 'table' || sheetKind === 'casino' || sheetKind === 'xp') Scene.unfocus();   // P13c 奧馬哈、短牌面板
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
     const sh = $('#sheet');
@@ -895,7 +1019,9 @@ const UI = (() => {
   function frame(dtMs) {
     updateHud();
     if (typeof P4UI !== 'undefined') P4UI.frame(dtMs);
+    if (typeof Hall !== 'undefined') Hall.frame();   // P13g VIP 高額廳剪綵（慶祝都收完才開始）
     if (typeof P8UI !== 'undefined') P8UI.frame(dtMs);
+    if (typeof LeftUI !== 'undefined') LeftUI.frame(dtMs);   // P13a 下午茶時段：左邊緣小標
     if (typeof P10UI !== 'undefined') P10UI.frame(dtMs);   // P10a 小心願、每日方針
     if (typeof HelpUI !== 'undefined') HelpUI.frame(dtMs); // P10b 好友互助：收件匣小卡、好友小卡
     if (typeof AvatarUI !== 'undefined') AvatarUI.frame(dtMs); // P11a 解鎖檢查、編輯器預覽動畫
@@ -914,7 +1040,7 @@ const UI = (() => {
   }
 
   return {
-    init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
+    init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, levelRow, seatRow, blindRow, gateHelpHtml, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
     openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen,
     get hintId() { return hintNow ? hintNow.id : null; },

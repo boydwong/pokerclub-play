@@ -40,7 +40,7 @@ const CONFIG = {
   tiers: [
     { id: 1, name: '入門桌',     sb: 10,     bb: 20,     minPlayers: 4, arrivalPerMin: 1.3,  upgradeCost: 0,           unlockLifetime: 0,           levelBase: 50 },
     { id: 2, name: '休閒桌',     sb: 50,     bb: 100,    minPlayers: 4, arrivalPerMin: 1.2,  upgradeCost: 30000,       unlockLifetime: 20000,       levelBase: 600 },
-    { id: 3, name: '進階桌',     sb: 250,    bb: 500,    minPlayers: 4, arrivalPerMin: 1.1,  upgradeCost: 800000,      unlockLifetime: 500000,      levelBase: 7000 },
+    { id: 3, name: '進階桌',     sb: 250,    bb: 500,    minPlayers: 4, arrivalPerMin: 1.1,  upgradeCost: 400000,      unlockLifetime: 250000,      levelBase: 7000 },
     { id: 4, name: '高額桌',     sb: 1000,   bb: 2000,   minPlayers: 5, arrivalPerMin: 1.0,  upgradeCost: 12000000,    unlockLifetime: 8000000,     levelBase: 80000 },
     { id: 5, name: '大額桌',     sb: 5000,   bb: 10000,  minPlayers: 5, arrivalPerMin: 0.95, upgradeCost: 200000000,   unlockLifetime: 120000000,   levelBase: 900000 },
     { id: 6, name: 'VIP 桌',     sb: 25000,  bb: 50000,  minPlayers: 5, arrivalPerMin: 0.9,  upgradeCost: 3000000000,  unlockLifetime: 2000000000,  levelBase: 10000000 },
@@ -68,6 +68,16 @@ const CONFIG = {
       patienceBonus: 0.08,    // 每級等位耐心 +8%
       costMult: 4,            // 費用 = levelBase × 4 × 2^(目前等級)
       costGrowth: 2.0,
+    },
+    // P13g 桌子升級合理化（企劃 97-3、97-8，老闆選 B）：每一級盲注，牌桌等級、座椅舒適各有「這級上限」，
+    // 兩樣都升到上限（升滿）才能升下一級盲注。索引＝目前盲注等級 − 1（入門 → 頂級 VIP）。
+    // mode 'full'＝上限就是升盲門檻；設成 null（或拿掉這段）＝回到沒有上限、沒有門檻的舊規則
+    // 座椅還沒出現（Game.serviceVisible() 為 false）時升盲不看座椅（97-5b 防卡死）
+    // 舊存檔已經超過上限的：保留，算已升滿（97-6）；價錢公式不改
+    tierGate: {
+      lvCap:   [10, 15, 20, 25, 30, 40, 50],
+      seatCap: [0, 1, 2, 3, 4, 6, 10],
+      mode: 'full',
     },
   },
 
@@ -138,6 +148,9 @@ const CONFIG = {
     service:    '桌邊服務讓客人坐得更久，等人時也更有耐心。',
     heat:       '開幕熱潮過了，人氣會慢慢下降。之後可以辦活動把客人找回來！',
     tierUp:     '新盲注開放！把桌子升成{name} {sb}/{bb}，每手抽水大幅提高。',
+    // P13g 升盲門檻（企劃 97-7、設計稿第 6 節）：第一次被擋、第一次升盲成功（{andSeat}＝「和座椅舒適」，座椅還沒出現時是空的）
+    gateBlocked:  '升盲注前，先把這張桌的<span class="need-ic">牌桌等級</span>{andSeat}升到門檻。每一級盲注也有自己的升級上限，升了盲注才能再往上升。',
+    gateTierUp:   '盲注升級了！這張桌的牌桌等級{andSeat}上限也提高了。',
     fivePlayer: '高額桌要 5 位才開打，客人也比較少，記得升級桌邊服務。',
     timeSlots:  '俱樂部有營業時段了：深夜人最多，傍晚最冷清。',
     eventsLocked: '活動系統即將開放',
@@ -205,7 +218,10 @@ const CONFIG_P4 = {
     { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
     { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['eventsTeaser'] },       // 活動（即將開放）
     { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
-    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign'] }, // 百家樂桌、開分店（即將開放）
+    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign', 'vipHallTeaser'] }, // 百家樂桌、開分店（即將開放）、VIP 高額廳（即將開放）
+    // P13g（企劃 96-3）：段位 6 主打「VIP 高額廳開張」（高額 21 點、高額百家樂可以開；花色貴客跟著登場）
+    // 之後要開段位 7、8、9：在這裡往下加一列即可（徽章、慶祝、名氣面板都照號碼查表；雲端規則允許到 10）
+    { lv: 6, name: '國際 VIP 俱樂部',  needTables: 7, needHands: 250000, unlocks: ['vipHall'] },
   ],
   fameTierUp: {
     heatBonus: 10,               // 升段人氣 +10
@@ -428,7 +444,8 @@ CONFIG_P4.proto = {
   buffIconsMax: 3,            // 地圖左上最多顯示幾個「全店」暫時效果
   debugHands: [150, 1000, 25000], // 除錯面板「加手數」按鈕
   // 升段慶祝的那句白話（第 1 段不會用到）
-  tierLines: ['', '附近的牌友開始聽說你的店了', '名氣傳開了，附近的人都在聊你的店', '業界都知道你的店了，大場面要來了', '全國的牌友都想來你的店朝聖'],
+  tierLines: ['', '附近的牌友開始聽說你的店了', '名氣傳開了，附近的人都在聊你的店', '業界都知道你的店了，大場面要來了', '全國的牌友都想來你的店朝聖',
+    '國外的大戶都聽說了你的店，專門為他們準備的 VIP 高額廳今天開張！'],   // P13g 段位 6（企劃 96-5）
 };
 
 // 事件卡的類別小標（卡片左上）
@@ -475,6 +492,7 @@ const CONFIG_CASINO = {
 
   // ===== 共用 =====
   maxCoinsFloor: 0,              // 店輸錢時，金幣最多扣到 0
+  storeBB: { factor: 0.01, includeSpecial: true },  // 店規模大盲 = Σ(撲克桌大盲 × 牌桌等級倍率) × 0.01（企劃 93-13；含奧馬哈／短牌特殊桌）＝娛樂桌每注的基準
   lifetimeUsesEV: true,          // 累計總收入、M 只加期望值（不加實際輸贏）
   countFameHands: false,         // 娛樂桌局數不算名氣手數
   bigWin: {                      // 「客人大贏」：一局店輸 ≥ 6 倍平均每注
@@ -488,6 +506,7 @@ const CONFIG_CASINO = {
     milestones: [10, 25],        // 各再 ×1.5
     milestoneMult: 1.5,
     costGrowth: 1.18,            // 費用 = 最高盲注 levelBase × costFactor × 1.18^(等級-1)
+    capPerTier: 5,               // P13g（企劃 97-4）：下注上限最多到「店內最高盲注等級 × 5」（最多 30）；大額桌 → Lv25、VIP 桌 → Lv30。舊存檔超過的保留
   },
 
   // ===== 21 點 =====
@@ -497,10 +516,10 @@ const CONFIG_CASINO = {
     roundSec: 15,                // 每局 15 秒（P5 前固定）
     arrivalPerMin: 0.9,          // 基礎來客（× 熱度 × 口碑 × 時段）
     stayMinSec: 240, stayMaxSec: 480,   // 停留 4～8 分鐘
-    betBB: 5.5,                  // 標準每注 = 最高大盲 × 5.5（× 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5）
+    betBB: 11,                   // 標準每注 = 店規模大盲 × 11（× 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5；企劃 93-13，原 最高大盲 × 5.5）
     openCostLevelBase: 30,       // 開桌費 = 最高盲注 levelBase × 30
     costFactor: 0.15,            // 下注上限升級係數
-    swing: 0.15,                 // 波動倍率：店實際拿到 = E + 0.15 × (R − E)
+    swing: 0.8,                  // 波動倍率：店實際拿到 = E + 0.8 × (R − E)（企劃 93-13「偶爾會輸爛」，原 0.15）
     // 每位客人每局的結果（v = 店的輸贏，以這位客人的下注為 1）；莊家優勢 0.75%
     outcomes: [
       { p: 0.045, v: -1.5, label: '黑傑克！', key: 'bj' },
@@ -526,10 +545,10 @@ const CONFIG_CASINO = {
     roundSec: 20,                // 每局 20 秒（有瞇牌的戲）
     arrivalPerMin: 0.8,
     stayMinSec: 300, stayMaxSec: 660,   // 停留 5～11 分鐘
-    betBB: 2.2,                  // 標準每注 = 最高大盲 × 2.2（陳董 ×8、科技新貴 ×3 會拉高平均）
+    betBB: 3.9,                  // 標準每注 = 店規模大盲 × 3.9（陳董 ×8、科技新貴 ×3 會拉高平均；企劃 93-13，原 最高大盲 × 2.2）
     openCostLevelBase: 40,
     costFactor: 0.2,
-    swing: 0.25,
+    swing: 0.8,                  // 波動倍率（企劃 93-13，原 0.25）
     result: { banker: 0.4586, player: 0.4462, tie: 0.0952 },  // 全桌共用一個結果
     pickBanker: 0.55,            // 客人坐下時選莊的機率（整場固定），其餘選閒
     bankerWinPays: 0.95,         // 押莊贏抽 5% 佣金
@@ -871,7 +890,7 @@ Object.assign(CONFIG_CHARS, {
       group:{ chance1:1.0, chance2:0, sharePatience:true },   // 一定帶 1 位閨蜜，一起等、一起走
       drinkChanceMult:2, noFoodTableStay:1.1 },               // P5 後她那桌點飲料 ×2；P5 前改成那桌停留 ×1.1
     { id:'spade',  name:'黑桃夫人',       rarity:'legend',   fameLv:5, weight:0,   female:true,
-      slotMult:{}, mods:{ potBonus:1.00, bigPotChance:3 } },
+      slotMult:{}, mods:{} },   // P13e：底池 +100%、大底池 ×3 取消（改坐高額桌、那桌下注 ×2，見 CONFIG_LEFT.suits.spade）
   ],
   collectNeedLegend: 1,
   legend: {
@@ -1249,7 +1268,7 @@ const CONFIG_RAID = {
     god:    { name: '賭神',     take: 0.10,  feeRate: 0.45, winRate: 0.60 },
   },
   order: ['street', 'pro', 'god'],
-  styles: ['bac', 'bj'],        // 百家樂／21 點：只影響畫面
+  styles: ['bac', 'bj', 'sg', 'nn'],   // 百家樂／21 點／三公／妞妞（P13b 加後兩種，企劃 89-1）：只影響畫面；派遣視窗 2×2 照這個順序
   minWinRate: 0.10,             // 實際勝率最低
 
   // ===== 防守上限（老闆 10-3b）=====
@@ -1344,10 +1363,10 @@ CONFIG_RAID.proto = {
 };
 // P12b 文案（企劃第 64 節；{club} 店名、{who} 賭客名、{game} 百家樂／21 點）
 CONFIG_RAID.text = {
-  games: { bac: '百家樂', bj: '21 點' },
+  games: { bac: '百家樂', bj: '21 點', sg: '三公', nn: '妞妞' },
   why: {
     tier: '名氣段位 3 開放踢館', bind: '綁定 Google 才能踢館', old: '對方還沒更新遊戲', newbie: '對方還是新店，段位 3 才能踢',
-    noCasino: '對方還沒開放娛樂桌，不能踢館',   // P12 修正（老闆）：對方百家樂桌、21 點桌都沒開
+    noCasino: '對方還沒開放娛樂桌，不能踢館',   // P12 修正（老闆）：對方百家樂、21 點（P13b 起再加三公、妞妞）桌都沒開
     shield: '對方保護中（還剩 {left}）', full: '對方今天被踢太多次了，明天再來', hit: '今天踢過這間店了', used: '今天 5 次用完了（05:00 重置）',
     vault: '對方的錢都在保險箱裡，踢了也贏不到', coins: '錢不夠付出場費', busy: '出發中…',
   },
@@ -1371,7 +1390,7 @@ CONFIG_RAID.text = {
   pubCash: '對方的現金剛剛變少了，獎金要重算。請重新打開復仇視窗再試，這次沒有扣錢。',
   pubTier: '對方的名氣段位現在不到 3，暫時不能踢這間店，這次沒有扣錢。',
   pubGone: '讀不到對方的店（可能已經關店），這次沒有扣錢。',
-  styleLocked: { bac: '對方還沒開放百家樂桌', bj: '對方還沒開放 21 點桌' },   // 派遣視窗玩法按鈕下的小字
+  styleLocked: { bac: '對方沒開', bj: '對方沒開', sg: '對方沒開', nn: '對方沒開' },   // 派遣視窗玩法按鈕下的小字（P13b 設計稿 f1：2×2 四顆鈕，沒開的寫「對方沒開」）
   failUsed: '今天 5 次用完了，這次沒有出發，出場費沒有扣。',
   failHit: '今天已經踢過這間店了，這次沒有出發，出場費沒有扣。',   // P12c：本機紀錄被清掉、從今天的派遣票認出來
   hit: '{club} 派了{who}來踢館，打{game}贏走了 {took}。',
@@ -1405,3 +1424,336 @@ const CONFIG_PRICE = {
   lockMarketPrice: true,        // 應徵者產生時把價格存起來，換一批才重算
   badCostMult: 10,              // 讀檔時存的價格 > 應有價格 × 10（或不是正數）→ 當壞資料重算
 };
+
+// 撲克俱樂部｜左側擴建：三公、妞妞、奧馬哈（4／5／6 張）、短牌、咖啡甜點櫃、休息沙發區（企劃 Strange，2026-12-16，docs/企劃/9_左側擴建.md 第 78～94 節）
+// 一次性費用 xxxU ＝ U 的倍數（CONFIG_PRICE：所有德州撲克桌大盲加總 × 30，前兩桌打折、最低 100；奧馬哈、短牌不算進去）
+// 升級沿用各自同類的公式（levelBase）
+// P13a 做的部分：兩期擴建工程、左右滑、咖啡甜點櫃、休息沙發區；P13b：三公、妞妞（規則 js/sgnn.js、桌在 js/casino.js）；奧馬哈、短牌（P13c）先顯示「即將開放」
+const CONFIG_LEFT = {
+  enabled: true,
+
+  // ===== 擴建工程 =====
+  // 整間店往左多一欄，穿過餐飲區、娛樂區、撲克區；分兩期
+  wing: {
+    phase1: {                      // 餐飲段＋娛樂段
+      costU: 30,
+      needCasinoOpenSec: 72000,    // 21 點桌開張滿 20 小時（現實秒，含離線）
+      needBjBetLv: 20,             // 且 21 點下注上限 Lv20
+    },
+    phase2: {                      // 撲克段
+      costU: 40,
+      needPokerTables: 7,          // 且一期完成
+    },
+    buildSec: 10,                  // 施工秒數（拆圍板動畫）
+    unlockToastGapSec: 60,         // 舊存檔同時解鎖好幾樣時，提示間隔
+    casinoBandH: 152,              // 娛樂區加高（原 96；Wanda 定稿 152，美術規範 17-1）；一期蓋好後整條一起加高
+    view: 'swipe',                 // 左右滑兩個停靠點（主店／左欄），不縮小
+    width: 168,                    // 左欄寬（邏輯像素，美術規範 17-1）
+    showWhen: 'bjOpen',            // 什麼時候左邊開始出現施工圍板：21 點桌開張後（一期條件要算 21 點開張時間）
+  },
+
+  // ===== 左右滑（美術規範 17-2）=====
+  swipe: {
+    snapMs: 220,                   // 放手後滑到停點的時間
+    switchPx: 48,                  // 放手時橫向拖超過幾個螢幕像素就換停點（以手機實際像素為準，不管畫面縮放）
+    flingPxPerMs: 0.5,             // 或甩得夠快（每毫秒 0.5 螢幕像素以上，方向一致）也換停點
+    flingMaxIdleMs: 100,           // 放手前手指停住超過這麼多毫秒沒動，就不算「甩」（甩動速度當 0，只看拖了多遠）
+    peekBackSec: 2.5,             // 擴建完成：鏡頭往左滑一次、停幾秒再滑回主店
+    pingFlashSec: 3,               // 左欄有事：左邊緣小標閃 3 秒
+    pingHoldSec: 10,               // 閃完再停 10 秒才消失
+    pingMax: 2,                    // 同時最多疊 2 個
+  },
+
+  // ===== 解鎖 =====
+  unlock: {
+    sofa:     { phase: 1 },
+    coffee:   { phase: 1 },
+    sangong:  { phase: 1 },
+    niuniu:   { phase: 1, anyTableTier: 7 },  // 任一撲克桌升到頂級 VIP
+    omaha:    { phase: 2 },
+    shortdeck:{ phase: 2, pokerTables: 8 },
+  },
+
+  // ===== 休息沙發區 =====
+  sofa: {
+    name: '休息沙發區', costU: 3, seats: 4,
+    casinoWaitSec: 120,            // 娛樂桌客滿時在沙發等位的耐心
+    returnBase: 0.10, returnPerLv: 0.01, returnMax: 0.30,   // 撲克客人回流機率（Lv1 10%，每升 1 級 +1%，最多 30%）
+    returnRestSec: [60, 120],      // 回流客在沙發坐多久
+    returnSeatWaitSec: 60,         // 休息完找不到別張桌的空位：再等多久就離開
+    waitPatience: 0.10,            // 撲克等開桌耐心 +10%
+    patienceCapWithBar: 0.70,      // 吧台＋沙發合計上限
+    maxLv: 20, costFactor: 0.8, costGrowth: 1.15,
+    offlineStayMult: 0.5,          // 離線：撲克平均停留 ×(1 + 0.5 × 回流率)
+    offlineCasinoFillMult: 1.05,   // 離線：娛樂桌在座人數 ×1.05（不超過座位數）
+  },
+
+  // ===== 咖啡甜點櫃 =====
+  coffee: {
+    name: '咖啡甜點櫃', staff: '阿杏', costU: 8,
+    costFactor: 1.2,               // 升級照 CONFIG_P5.food.level，費用 = levelBase × 1.2 × 1.15^(Lv-1)
+    menu: [
+      { id: 'americano', name: '美式咖啡',   priceBB: 0.8, atLv: 1 },
+      { id: 'tiramisu',  name: '提拉米蘇',   priceBB: 1.0, atLv: 10 },
+      { id: 'mangoice',  name: '芒果冰',     priceBB: 1.3, atLv: 25 },
+    ],
+    casinoOrdersPerMin: 0.10,      // 娛樂桌客人（四張都算）
+    pokerOrdersPerMin: 0.03,       // 撲克客人（打牌中才點；算進餐飲上限 foodCapOfRake）
+    teaSlots: ['午後', '傍晚'], teaMult: 2,
+    capOfCasinoEV: 0.25,           // 娛樂桌客人點的部分：每張娛樂桌最多 = 該桌期望收入 × 0.25
+    needBar: true,                 // 咖啡櫃、沙發在餐飲段：要先有餐飲擴建區（蓋好飲料吧台）才能蓋
+  },
+
+  // ===== 三公（一莊三閒）=====
+  sangong: {
+    name: '三公桌', seats: 6, roundSec: 18, costU: 15,
+    arrivalPerMin: 0.7, stayMinSec: 240, stayMaxSec: 480,
+    betBB: 4.4, costFactor: 0.15, swing: 0.8,   // 每注 = 店規模大盲 × 4.4、波動 0.8（企劃 93-13，原 最高大盲 × 1.2、0.20）
+    hands: 4,                      // 莊＋閒 1～3，每手 3 張
+    winPays: 0.95,                 // 閒贏抽 5%
+    // 單門閒對莊（bun 200 萬局）：閒贏 0.4809、莊贏 0.4814、和 0.0378；優勢 0.0246
+    result: { win: 0.4809, lose: 0.4814, push: 0.0378 },
+    faceP: 0.0099,                 // 閒家拿到三公
+    edge: 0.0246,
+    sideBet: { name: '三公邊注', costLevelBase: 8, chance: 0.30, size: 0.2, hitP: 0.0099, pays: 90, label: '三公！' },
+    edgeWithSide: 0.0304,
+    avgBetHabit: 1.18,
+  },
+
+  // ===== 妞妞（一莊三閒，平倍／翻倍）=====
+  niuniu: {
+    name: '妞妞桌', seats: 6, roundSec: 22, costU: 25,
+    arrivalPerMin: 0.6, stayMinSec: 300, stayMaxSec: 600,
+    betBB: 2.4, costFactor: 0.2, swing: 0.8, swingDouble: 1.0,   // 每注 = 店規模大盲 × 2.4、波動 0.8／翻倍 1.0（企劃 93-13，原 最高大盲 × 0.75、0.20／0.25）
+    hands: 4,                      // 莊＋閒 1～3，每手 5 張
+    winPays: 0.95,
+    // 翻倍倍數（照贏的那一手）：無牛～牛6 ×1、牛7～牛8 ×2、牛9～牛牛 ×3、五花／五小 ×5
+    doubleMult: { none: 1, n1: 1, n2: 1, n3: 1, n4: 1, n5: 1, n6: 1, n7: 2, n8: 2, n9: 3, nn: 3, fiveFace: 5, fiveSmall: 5 },
+    suitOrder: ['s', 'h', 'd', 'c'],   // 同牌型比最大單張，再比花色：黑桃＞紅心＞方塊＞梅花
+    edgeFlat: 0.0260, edgeDouble: 0.0443,
+    doubleUnlock: { name: '開放翻倍', costLevelBase: 12, atBetLv: 15, pickDouble: 0.35 },
+    edgeWithDouble: 0.0324,
+    avgBetHabit: 2.40,
+  },
+
+  // 娛樂桌客群（加在 CONFIG_CASINO.guests / CONFIG_CHARS.casinoGuests 的同一個 id 上）
+  casinoGuests: {
+    clerk:{ wSg:12, wNn:6 }, student:{ wSg:10, wNn:0 }, driver:{ wSg:14, wNn:6 }, owl:{ wSg:4, wNn:8 },
+    mom:{ wSg:10, wNn:0 }, streamer:{ wSg:4, wNn:3 }, tourist:{ wSg:10, wNn:10 }, techie:{ wSg:3, wNn:10 },
+    tycoon:{ wSg:0, wNn:4 }, auntie:{ wSg:10, wNn:0 }, ol:{ wSg:6, wNn:3 }, nurse:{ wSg:6, wNn:4 },
+    boss:{ wSg:2, wNn:6 }, heir:{ wSg:3, wNn:8 }, madam:{ wSg:1, wNn:4 },
+    teacher:{ wSg:0, wNn:0 }, prof:{ wSg:0, wNn:0 }, pro:{ wSg:0, wNn:0 }, shark:{ wSg:0, wNn:0 }, spade:{ wSg:0, wNn:0 },
+  },
+  casinoFill6: [0, 1.00, 1.98, 2.84, 3.53, 4.04, 4.41, 4.68, 4.88, 5.04, 5.15, 5.25, 5.33, 5.39, 5.44],   // 6 席 Erlang（離線）
+  casinoShareAlert: 0.25,          // 上線時全部娛樂桌（含高額）佔收入超過 25% → 高額 perSeatBB 400 → 320（企劃 93-13-7；只是給試玩、測試看的數字）
+  casinoShareAlertNormal: 0.12,    // 上線時四張普通娛樂桌合計超過 12% → 四張 betBB 都 ×0.85
+
+  // ===== 高額百家樂、高額 21 點（企劃第 93 節；93-13 改每注、準備金）=====
+  highStakes: {
+    swing: 1.0,                    // 照真實輸贏，不縮小
+    offline: 'closed',             // 離線打烊（不賺不賠）
+    maxBetOfCash: 0.05,            // 每局全桌總下注 ≤ 現金 × 5%（93-13：原 2%）
+    minBetFrac: 0.5,               // Stark 自訂：現金 × 5% 連「一位客人標準每注 × 0.5」都不到 → 準備金不足，大戶不上桌
+    seats: 5, arrivalPerMin: 0.4, stayMinSec: 360, stayMaxSec: 720,
+    perSeatBB: 400,                // 每位每注 = 店規模大盲 × 400 × 下注上限倍率 × 豪賭倍率（93-13：原「最高大盲 × 60」）
+    raise: [ { p: 0.85, m: 1 }, { p: 0.13, m: 3 }, { p: 0.02, m: 10, label: '梭哈！' } ],   // 每局全桌一起抽一次
+    bigSwingVsAvgRound: 3,         // 單局輸贏 ≥ 平均一局總下注 × 3 → 大輸／大贏
+    bigLossHeat: 2, bigLossCooldownSec: 180,
+    betLevel: { max: 10, step: 0.10, costFactor: 3, costGrowth: 1.3 },   // 費用 = 最高盲注 levelBase × 3 × 1.3^(等級−1)
+    betCapByTopTier: { 6: 6, 7: 10 },   // P13g（企劃 97-4）：店內最高盲注 VIP 桌（6 以下也算 6）→ 下注上限最多 Lv6；有頂級 VIP 桌 → Lv10
+    needFameLv: 6,                 // P13g（企劃 96-4）：名氣段位 6「國際 VIP 俱樂部」VIP 高額廳開張後才能開（另外仍要一期＋一般桌 Lv30）
+    guests: { tycoon: 3, boss: 3, heir: 3, techie: 3, madam: 2 },   // 只有大戶
+    hiBj:  { name: '高額 21 點桌', short: '高額 21 點', costU: 20, roundSec: 18, needBjBetLv: 30, edge: 0.0075 },   // 結果表同 CONFIG_CASINO.blackjack.outcomes
+    hiBac: { name: '高額百家樂桌', short: '高額百家樂', costU: 30, roundSec: 25, needBacBetLv: 30, pickBanker: 0.55, tableFollows: true,
+             bankerWinPays: 0.95, tieBet: false, sideBet: false },
+    raidBitSameAsNormal: true,     // 踢館旗標照一般桌，不新增
+    text: {
+      bjOpen: '大戶想玩更大的！高額 21 點桌開放：下注大、客人勝率接近一半，店長期小賺，但一局輸贏很大。',
+      bacOpen: '高額百家樂桌開放！全桌跟著大戶押同一門，一起贏一起輸，起伏最大。',
+      firstLoss: '大戶贏走一大筆！高額桌就是這樣，有大輸也有大贏，長期還是店小賺。贏錢的大戶會幫你宣傳，熱度 +2。',
+      offline: '大戶只在老闆在店裡時上桌，離線時高額桌打烊。',
+      noReserve: '準備金不足，大戶不上桌。',
+      longRun: '客人勝率約一半，長期店小賺；<b>輸贏會很大</b>。',
+      upNote: '收入和起伏一起變大（最高 Lv10＝×1.9）',
+      // P13g VIP 高額廳開張（企劃 96-5、96-6；設計稿 P13g 第 2、3、6 節）
+      hallHint: '大戶終於有地方玩大的了！高額桌下注大、輸贏也大，長期店小賺。開一張看看——開張後常會有「花色貴客」上門。',
+      hallBanner: 'VIP 高額廳 開張！', hallBannerSub: '高額 21 點・高額百家樂 可以開了',
+      hallSoon: 'VIP 高額廳', capTop: '有頂級 VIP 後到 Lv{n}', capTopToast: '把任一張撲克桌升到頂級 VIP 桌，高額桌下注上限就能升到 Lv{n}',
+    },
+  },
+
+  // ===== 四花色人物（第 95 節，P13e；2026-12-17 Bobo 審核通過）=====
+  // 規則在 js/suits.js；畫面 js/suitpx.js、js/suitui.js（美術規範第 18 節）
+  suits: {
+    unlock: 'anyHighTable',          // 任一張高額桌開張
+    introGuest: 'heart', introDelaySec: 180,   // 開張後 3 分鐘固定來紅心先生
+    onlineOnly: true,                // 離線、背景快轉不出現、倒數暫停；下線時當場離開
+    gapFrom: 'arrive',               // 從上一位「進門」開始算（Captain 12/17）
+    gapMinSec: 600, gapMaxSec: 900,  // 10～15 分鐘來下一位（在線時間）
+    weights: { spade: 15, heart: 40, diamond: 27, club: 18 },
+    spadeNightMult: 3,               // 遊戲時間深夜（23:00～03:00）抽到黑桃 ×3
+    nightFromHour: 23, nightToHour: 3,
+    pair: { needBothHighTables: true, chance: 0.25, never: [] },   // 任何兩位都能一起來
+    stack: 'max',                    // 同種效果取最大，不相乘
+    cap: { arrivalMin: 0.7, arrivalMax: 1.25 },
+    retrySec: 60,                    // Stark 自訂：該來人時一位都抽不到（例如撲克桌全滿、高額桌都不行），1 分鐘後再試
+    spade: {                          // 一天最多 1 次、離開 +30U 沿用 CONFIG_CHARS.legend；取消 23:00 深夜擲骰與段位／收錄門檻
+      staySec: 360, seat: 'highTable', prefer: 'hbac',
+      tableBetMult: 2,               // 她那桌每位每注 ×2（真實輸贏）
+      // 準備金上限照 highStakes.maxBetOfCash（5%），不另外提高；原本撲克桌底池 +100%、大底池 ×3 取消
+    },
+    heart: {
+      staySec: 360, seat: 'pokerNeedsPlayers',
+      friends: 3,                    // 進門帶 3 位普通客人（揪團坐法）
+      arrivalMult: 1.25, foodOrderMult: 1.5,
+    },
+    diamond: {
+      staySec: 360, seat: 'highTable',
+      whaleArrivalMult: 2,           // 撲克桌大戶來客 ×2（guestWeight 對 whale 類型；不受梅花 ×0.7 影響）
+      whaleIds: ['tycoon', 'boss', 'heir', 'techie', 'madam'],   // 陳董、王總、Kevin、科技新貴、Vivi
+      tableBetMult: 3, allinChance: 0.06, maxBetOfCash: 0.08,
+      stopLossOfCash: 0.25, stopWinOfCash: 0.25,   // 以這一趟進門時現金計（Bobo 選 25%）
+      dayLossCapOfCash: 0.40,        // 今天輸給他合計 ≥ 今天第一次進門時現金 40% → 今天不再抽他；單趟停損縮成剩餘額度
+    },
+    club: {
+      staySec: 360, seat: 'door',
+      arrivalMult: 0.7,
+      stealEverySec: 60, stealMax: 6,              // 每分鐘帶走 1 位（先等位、再散客；不帶大戶、傳說、花色人物）
+      heatEverySec: 60, heatStep: -2, heatMax: -12,
+      buyOffU: 4,                    // 付 4 分鐘收入（Price.of(4)）送她走
+      withDiamond: { arrivalMult: 0.85, stealMax: 3, heatMax: -6, buyOffU: 2 },   // 和方塊先生同時在時效果減半
+    },
+    text: {
+      intro: 'VIP 高額廳開張後，常常會有「花色貴客」上門！♠♥♦♣ 四位各有脾氣：有的帶來好運，有的會讓你心跳，有的來搶生意。頭上有花色徽章的就是他們。',
+      spadeIn: '一位神秘女士走進店裡……黑桃夫人坐上了高額桌！（那桌下注 ×2，輸贏都加倍）',
+      spadeOut: '黑桃夫人留下一張黑桃 A',
+      heartIn: '紅心先生帶著一群朋友來了！（來客 ×1.25、餐飲 ×1.5）',
+      heartOut: '紅心先生揮揮手：下次再帶朋友來！',
+      diamondIn: '方塊先生坐上了高額桌！今晚賭很大（下注 ×3）',
+      diamondWin: '方塊先生：「贏夠了！」帶著一大把籌碼走了。',
+      diamondLose: '方塊先生：「今天手氣背，改天再來！」',
+      diamondOut: '方塊先生離開了。這一趟：店 {pl}',
+      diamondCap: '方塊先生今天贏夠了，明天才會再來。',
+      clubIn: '梅花夫人在門口搖著扇子……她是來挖角你的客人的！（來客 ×0.7、熱度慢慢下降）',
+      clubInHalf: '梅花夫人在門口搖著扇子……她是來挖角你的客人的！',
+      clubSteal: '被梅花夫人帶走了',
+      clubAsk: '「這裡的客人，我看上幾位了。」',
+      clubPaid: '梅花夫人收下車馬費：「那今天就不打擾了。」',
+      clubOut: '梅花夫人帶著 {n} 位客人走了。',
+      pair: '今晚兩位花色貴客同時上門！',
+      pairHalf: '梅花夫人忙著看方塊先生下注，挖角沒那麼用心了。（效果減半）',
+      away: '你不在的時候，花色貴客都先走了。',
+      dexSil: '聽說 VIP 高額廳開張後，會有一位神秘女士出現在最大的那桌……',
+      dexTitle: '花色貴客', titleName: '四花色',
+    },
+  },
+
+  // ===== 特殊撲克桌 =====
+  omaha: {
+    name: '奧馬哈桌', costU: 300,
+    startTier: 'storeTop',                      // 開桌時＝店內最高盲注那一級
+    countAsTable: false, countInSumBB: false, countFameHands: true,
+    startVariant: 4,                            // 開桌時是 4 張
+    switchCooldownSec: 180,                     // 買過的張數可免費切換，冷卻 3 分鐘；這手打完、人數 ≤ 新座位才生效
+    // 每人 h 張手牌；一副 52 張：h × 座位 + 5 ≤ 52 → PLO4 最多 11、PLO5 最多 9、PLO6 最多 7 人
+    variants: {
+      4: { name: '4 張', seats: 9, minPlayers: null /* 照盲注等級 */, potPerPlayerBB: 3.6, handSecMult: 1.25,
+           arrivalMult: 0.8, stayMult: 1.3, guestWeightMult: { pro: 2, shark: 2, prof: 2 },
+           bbjRule: 'OMAHA_Q4', buyU: 0 },
+      5: { name: '5 張', seats: 8, minPlayers: 4, potPerPlayerBB: 4.2, handSecMult: 1.33,   // 16 秒
+           arrivalMult: 0.7, stayMult: 1.4, guestWeightMult: { pro: 1.5, shark: 1.5, heir: 1.5, techie: 1.5 },
+           bbjRule: 'OMAHA_Q8', buyU: 100, atTableLv: 15 },
+      6: { name: '6 張', seats: 6, minPlayers: 3, potPerPlayerBB: 5.5, handSecMult: 1.42,   // 17 秒
+           arrivalMult: 0.6, stayMult: 1.5, guestWeightMult: { heir: 2, techie: 2, tycoon: 2, boss: 2, teacher: 0.3 },
+           bbjRule: 'OMAHA_QJ', buyU: 200, atTableLv: 25 },
+    },
+  },
+  shortdeck: {
+    name: '短牌桌', costU: 500, seats: 6, minPlayers: 3,
+    deckMinRank: 4,                             // 只用 6～A（rank 4～12），36 張
+    anteBB: 1, buttonAnteBB: 1,                 // 只有前注；按鈕位多放 1 個大盲
+    potPerPlayerBB: 3.5, handSecMult: 0.83,     // 12 → 10 秒
+    arrivalMult: 0.7, stayMult: 1.0,
+    startTier: 'storeTop',
+    countAsTable: false, countInSumBB: false, countFameHands: true,
+    guestWeightMult: { techie: 3, tycoon: 3, boss: 3, heir: 3, madam: 3, student: 0.3, mom: 0.3 },
+    rank: { flushBeatsFull: true, straightBeatsTrips: true, lowStraight: 'A6789' },
+    bbj: { join: false },
+  },
+  // 奧馬哈壞牌門檻跟著張數換（照真實線上撲克室：4 張四條 4、5 張四條 8、6 張四條 J 以上）
+  // 四條必須是口袋對子做成的；在座至少 4 人；同花順以上一律算
+  // handsPerHit＝離線時幾手開一次（12/17 改成實測值，跟線上真的發牌一致；Hulk 2,000 萬手＋Stark 400 萬手，tools/bbj_omaha_freq.js 可重跑）
+  bbjOmaha: {
+    minSeated: 4, quadsNeedPocketPair: true,
+    OMAHA_Q4: { name: '四條 4 以上（奧馬哈 4 張）', minQuadRank: 2 /* 4 */,  handsPerHit: { 4: 37951, 5: 19512, 6: 14545, 7: 9877, 8: 7678, 9: 5997 } },
+    OMAHA_Q8: { name: '四條 8 以上（奧馬哈 5 張）', minQuadRank: 6 /* 8 */,  handsPerHit: { 4: 15625, 5: 10444, 6: 7297, 7: 5089, 8: 3839 } },
+    OMAHA_QJ: { name: '四條 J 以上（奧馬哈 6 張）', minQuadRank: 9 /* J */,  handsPerHit: { 4: 11730, 5: 7605, 6: 4949 } },
+  },
+  omahaPlayableShare: { 4: 0.52, 5: 0.76, 6: 0.93 },   // 比到攤牌的比例（第 88-1 節 playable）
+  // 離線用的範例牌局（離線沒有逐手發牌，開出時從這裡挑一組；tests/p13c_test.js 驗證每組都真的符合門檻）
+  omahaShowcases: {
+    4: { board: ['5d', '5c', 'Ts', 'Js', 'Qs'], loser: ['5s', '5h', 'Ac', '2d'], winner: ['As', 'Ks', '3h', '4c'], loserHand: '四條 5', winnerHand: '皇家同花順' },
+    5: { board: ['8d', '8c', 'Jh', 'Qh', '9h'], loser: ['8s', '8h', 'Kd', '4c', '5s'], winner: ['Kh', 'Th', '2d', '6c', '7s'], loserHand: '四條 8', winnerHand: '同花順' },
+    6: { board: ['Jd', 'Jc', 'Qc', 'Kc', '2h'], loser: ['Js', 'Jh', '5d', '6s', '8h', '3d'], winner: ['Ac', 'Tc', '4s', '7d', '9h', '3s'], loserHand: '四條 J', winnerHand: '皇家同花順' },
+  },
+
+  // ===== P13c 特殊撲克桌共用（js/xpoker.js）=====
+  xp: {
+    // 座位（Px.SEATS 的編號：遠側 0～3、兩端 4、5、近側 6～8）：9 人全開；8 人拿掉近側中間；6 人＝遠側兩邊＋兩端＋近側兩邊（美術規範 17-4）
+    seatSets: { 9: [0, 1, 2, 3, 4, 5, 6, 7, 8], 8: [0, 1, 2, 3, 4, 5, 6, 8], 6: [0, 3, 4, 5, 6, 8] },
+    walkInSec: 1.5,               // 客人走進左欄坐好要幾秒（左欄沒有走道動畫，先淡入）
+    // 離線填座表（需求 D 0～16 → 平均在打牌人數；照第 4-5 節的做法：停留 3～9 分、耐心 3 分，bun 模擬 2 萬分鐘）
+    // 9 席照用 CONFIG.offline.fillTable（PLO4 開桌人數照盲注等級）
+    fill: {
+      '8_4': [0, 0.06, 0.51, 1.62, 2.99, 4.26, 5.00, 5.63, 6.03, 6.35, 6.59, 6.78, 6.92, 7.03, 7.10, 7.21, 7.27],
+      '6_3': [0, 0.21, 1.18, 2.36, 3.27, 3.95, 4.34, 4.62, 4.84, 5.00, 5.14, 5.24, 5.32, 5.39, 5.44, 5.49, 5.52],
+    },
+    plaque: { plo: '#8FC8FF', sd: '#D8C0FF' },   // 桌旁黃銅立牌的字色（美術規範 17-7）
+    feltSd: { name: '短牌', felt: '#5A3A8A', hi: '#6E4AA4', line: '#9A7AD0', dim: '#3A2A5A', dimLine: '#4A3A6A', hole: 0, tag: '#B89AE8' },
+  },
+
+  lockedTeaser: '更多特殊桌・之後的版本',   // 左欄撲克段第 3 格上鎖牌（保留）；最下面不放雪茄酒吧／VIP 預告（老闆選 A）
+  // 三公、妞妞桌色（老闆選 A：古銅、梅紫；美術規範 17-4）
+  felt: { sg: { felt: '#6E4A1A', hi: '#8A5E24', line: '#FFC23D', tag: '#D9A441' }, nn: { felt: '#5E2450', hi: '#7A3068', line: '#FFC23D', tag: '#D07AC0' } },
+  comingSoon: '即將開放',                    // 奧馬哈、短牌的位置先寫這個（P13c 才開；三公、妞妞 P13b 已開）
+
+  // ===== 畫面文字（企劃第 90 節）=====
+  text: {
+    p1Ready: '隔壁的空店面要出租！整間店往左擴建一欄，餐飲區、娛樂區、撲克區都多一排位置。',
+    p1Sub: '隔壁的空店面。蓋好後餐飲區、娛樂區、撲克區都多一排位置。',
+    p1Done: '左側擴建一期完成！餐飲區可以蓋休息沙發區、咖啡甜點櫃，娛樂區可以開三公桌。往右滑就看得到。',   // P13b：改回企劃第 90 節原文
+    p2Ready: '撲克區那一段也可以擴建了！蓋好就能開奧馬哈桌。',   // P13c：改回企劃第 90 節原文
+    p2Done: '左側擴建二期完成！撲克區多了一排位置，可以開奧馬哈桌了。',
+    // ---- P13c 奧馬哈、短牌（企劃第 90 節）----
+    ploOpen: '奧馬哈桌：每人四張手牌，一定要用剛好兩張。底池大、手數慢，老 K 最愛。',
+    plo56: '客人想玩更刺激的！奧馬哈桌可以改成 {n} 張手牌：人少也開得起來，大牌更常見。',   // {n}＝5 或 6（企劃原文「5 張（6 張）」）
+    ploNote: '<b>4 張</b>：客人多時坐滿 9 人最賺｜<b>5 張</b>：8 人桌，中間｜<b>6 張</b>：3 人就能開，壞牌彩池最常開',
+    sdOpen: '短牌桌：拿掉 2 到 5，同花比葫蘆大。六人桌、只下前注，節奏最快。',
+    sdLock: '擁有第 8 張撲克桌開放',
+    bbjOmahaLine: '奧馬哈桌：4 張四條 4 以上、5 張四條 8 以上、6 張四條 J 以上被打敗就開（四條要用手上的對子，至少 4 人）。',
+    ploFacts: [['座位', '9 人（之後可改 5 張 8 人、6 張 6 人）'], ['每手', '15 秒・底池比德州大'], ['不算桌數', '開新桌價格、保險箱都不變']],
+    sdFacts: [['座位', '6 人・3 人就開'], ['每手', '10 秒・只下前注'], ['不參加', '壞牌彩池（不提撥）']],
+    coffeeBuilt: '阿杏的咖啡上桌了！娛樂桌的客人也會點，下午茶時段點得特別多。',
+    sofaBuilt: '娛樂桌坐滿時客人會在沙發等位；撲克客人打累了也會休息一下再回來。',
+    needBar: '先蓋飲料吧台（餐飲擴建區）',
+    // ---- P13b 三公、妞妞（企劃第 90 節；面板小字照設計稿 e5～e7）----
+    sgOpen: '三公桌：每人三張牌，J、Q、K 叫公，三張都是公最大。店當莊家，客人贏了抽 5% 佣金。',
+    nnOpen: '妞妞桌：五張牌湊牛，牛牛最大一般牌。大戶最愛翻倍，起伏也最大。',
+    sgFirst: '三公！三張公牌，這門閒家大贏。',
+    nnFirst: '牛牛！',
+    longRunSg: '長期來說，客人每下注 100，店平均賺約 <b>2.5</b>（全部來自贏家的 5% 佣金）。',
+    longRunNn: '長期來說，客人每下注 100，店平均賺約 <b>2.6</b>（開放翻倍後約 3.2）。',
+    sgSide: '客人可以加押「自己那門開出三公」，中了賠 90 倍，店每局多賺約 2 成。',
+    nnSide: '35% 客人改押翻倍：牛七以上賠 2～5 倍，店每局多賺約 2.5 成，起伏也最大。',
+    nnLock: '任一張撲克桌升到「頂級 VIP 桌」盲注開放',
+    sgFacts: [['座位', '6 人（三門閒，每門 2 人）'], ['每局', '18 秒'], ['長期', '客人每下注 100，店賺約 2.5']],
+    nnFacts: [['座位', '6 人'], ['每局', '22 秒'], ['客人', '陳董、王總、Kevin 愛來']],
+  },
+};
+
+// P13b：三公、妞妞的客群權重併進娛樂桌客群（同一個客人 id；下注習慣 betMult 沿用 CONFIG_CASINO.guests）、6 席離線填座表
+(function () {
+  const G = CONFIG_CASINO.guests;
+  Object.keys(CONFIG_LEFT.casinoGuests).forEach(id => { G[id] = Object.assign({ w21: 0, wBac: 0, betMult: 1 }, G[id] || {}, CONFIG_LEFT.casinoGuests[id]); });
+  CONFIG_CASINO.casinoFill[6] = CONFIG_LEFT.casinoFill6;
+})();

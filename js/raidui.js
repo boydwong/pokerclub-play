@@ -138,6 +138,9 @@ const RaidUI = (() => {
   const gmbCv = (kind, bust, w, h) => { const c = el('canvas', 'pxicon', null, { width: bust ? 16 : 12, height: 16 }); c.dataset.gmb = kind; if (bust) c.dataset.bust = '1'; c.style.cssText = `width:${w}px;height:${h}px`; return c; };
   const gName = k => (C().gamblers[k] || {}).name || '';
   const gameName = s => T().games[s] || T().games.bac;
+  // P13b 玩法小圖示（14×14，設計稿 f4）：紀錄、結果卡、被踢館通知用
+  const gameIc = (s, w) => { const c = el('canvas', 'pxicon gic', null, { width: 14, height: 14 }); c.style.cssText = `width:${w || 14}px;height:${w || 14}px`; try { Px.paintIcon(c, T().games[s] ? s : 'bac'); } catch (e) { /* 沒有這個圖示就留空 */ } return c; };
+  const gameTag = s => { const t = el('span', 'gtag'); t.appendChild(gameIc(s, 14)); t.appendChild(document.createTextNode(gameName(s))); return t; };
   const reduced = () => typeof Scene !== 'undefined' && !!Scene.reducedMotion;
   // 文案裡的 {club} 等換成元素（店名用 textContent）；map 的值：字串＝一般字，{ t, c }＝包在 <b class=c>
   function rich(tpl, map) {
@@ -404,7 +407,9 @@ const RaidUI = (() => {
     stg.appendChild(cv);
     const h = res.hands;
     const score = el('div', 'cut-score hidden');
-    score.append(el('span', null, '你 ' + h.sa + ' 點'), el('span', null, '對方 ' + h.sb + ' 點'));
+    // 三公、妞妞寫牌型（「三公」「雙公 8」「牛七」「無牛」）；百家樂、21 點照舊寫點數
+    if (h.la != null) score.append(el('span', null, '你 ' + h.la), el('span', null, '對方 ' + h.lb));
+    else score.append(el('span', null, '你 ' + h.sa + ' 點'), el('span', null, '對方 ' + h.sb + ' 點'));
     stg.appendChild(score);
     const stamp = el('div', 'cut-stamp hidden' + (res.win ? '' : ' lose'), res.win ? '贏了！' : '輸了…');
     stg.appendChild(stamp);
@@ -439,6 +444,7 @@ const RaidUI = (() => {
     const c = el('div', 'res px' + (res.win ? '' : ' lose'));
     c.appendChild(el('div', 'ban', res.rv ? (res.win ? '復仇成功！' : '復仇失敗') : (res.win ? '踢館成功！' : '踢館失敗')));
     const pic = el('div', 'pic'); pic.appendChild(gmbCv(res.kind, true, 96, 96)); c.appendChild(pic);
+    c.appendChild(gameTag(res.style));   // P13b：玩什麼（小圖示＋名稱）
     const tpl = res.rv ? (res.win ? T().rvWin : T().rvLose) : (res.win ? T().win : T().lose);
     const msg = el('div', 'msg');
     msg.appendChild(rich(tpl, { club: { t: res.name || '', c: 'cn' }, who: gName(res.kind), game: gameName(res.style), prize: Fmt.num(res.prize), fee: Fmt.num(res.fee) }));
@@ -517,6 +523,7 @@ const RaidUI = (() => {
     hh.appendChild(el('b', null, e.win ? (e.rv ? '被復仇了' : '被踢館了！') : (e.rv ? '擋下復仇！' : '擋下踢館！')));
     hh.appendChild(el('small', null, tmText(e.at)));
     c.appendChild(hh);
+    c.appendChild(gameTag(e.style));   // P13b：在哪種娛樂桌被踢
     const sc = el('div', 'scene');
     sc.appendChild(gmbCv(e.kind, false, 48, 64));
     sc.appendChild(el('span', 'vs', 'VS'));
@@ -643,6 +650,7 @@ const RaidUI = (() => {
         l1.appendChild(titleIcons(e.from));
         t.appendChild(l1);
         const l2 = el('div', 'l2');
+        l2.appendChild(gameIc(e.style, 14));   // P13b 玩法小圖示
         l2.appendChild(document.createTextNode(gName(e.kind) + '・' + (e.rv ? '復仇・' : '')));
         l2.appendChild(el('span', e.win ? 'neg' : 'pos', e.win ? '成功 −' + Fmt.num(e.took) : '擋下 +' + Fmt.num(e.gain)));
         t.appendChild(l2);
@@ -670,7 +678,9 @@ const RaidUI = (() => {
         l1.appendChild(el('span', 'c', o.toName));
         l1.appendChild(titleIcons(o.to));
         t.appendChild(l1);
-        const l2 = t.appendChild(el('div', 'l2', gName(o.kind) + '・'));
+        const l2 = t.appendChild(el('div', 'l2'));
+        l2.appendChild(gameIc(o.style, 14));   // P13b 玩法小圖示
+        l2.appendChild(document.createTextNode(gName(o.kind) + '・'));
         l2.appendChild(el('span', o.win ? 'pos' : 'neg', o.win ? '成功 +' + Fmt.num(o.prize) + '（出場費 ' + Fmt.num(o.fee) + '）' : '失敗 −' + Fmt.num(o.fee)));
         row.appendChild(t);
         box.appendChild(row);

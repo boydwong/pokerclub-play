@@ -22,7 +22,7 @@ const P9UI = (() => {
   // ---- 荷官頭像（canvas 16×18：上半身＋木地板）----
   function lookOf(d, at) {
     if (d) return Px.dealerLook(d.id);
-    return Px.tempDealerLook(typeof at === 'number' ? at + 1 : at === 'bac' ? 2 : 1);
+    return Px.tempDealerLook(typeof at === 'number' ? at + 1 : at === 'bac' || at === 'nn' ? 2 : 1);   // 代班：21 點、三公男；百家樂、妞妞女
   }
   function paintPortraits(root) {
     root.querySelectorAll('canvas[data-dl]').forEach(cv => {
@@ -42,6 +42,9 @@ const P9UI = (() => {
   const portrait = (d, at, big) => `<canvas class="dl-pic${big ? ' big' : ''}" data-dl="${d ? d.id : '-'}@${at == null ? '' : at}"${big ? ' data-floor="1" data-full="1"' : ''} width="16" height="${big ? 18 : 14}"></canvas>`;
 
   // ================= 升級面板：本桌荷官卡（美術規範 11-2）=================
+  // P13c 特殊撲克桌（'plo'／'sd'）：每手秒數要乘這種桌的倍率
+  const xpT = at => (typeof at === 'string' && typeof XPoker !== 'undefined') ? XPoker.T(at) : null;
+  const tempSec = at => xpT(at) ? secTxt(D().tempDealerHandSec * XPoker.V(xpT(at)).handSecMult) : D().tempDealerHandSec;
   function tableCardHtml() { return on() ? '<div class="dealer-card px" data-k="dcard"></div>' : ''; }
   function updateTableCard(sh, ti) {
     const el = sh.querySelector('[data-k="dcard"]');
@@ -52,7 +55,7 @@ const P9UI = (() => {
           <div class="dc-nm">${esc(Dealers.nameOf(d))}<span class="stars-s">${stars(Dealers.starOf(d))}</span>${rarChip(d)}<span class="spec">${esc(Dealers.specName(Dealers.spOf(d)))}</span>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div></div>
          <button class="btn btn-ghost px dc-swap" data-act="market" data-v="mine">換人 ›</button>`
       : `<div class="ic">${portrait(null, ti)}</div><div class="dc-mid"><div class="dc-k">本桌荷官</div>
-          <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">不能升級，每手固定 ${D().tempDealerHandSec} 秒</div></div>
+          <div class="dc-nm">${esc(CONFIG_P5.rename.tempDealer)}</div><div class="dc-sub">不能升級，每手固定 ${tempSec(ti)} 秒</div></div>
          <button class="btn btn-gold px dc-swap" data-act="market" data-v="${Dealers.list().some(x => x.at == null && !Dealers.isLent(x)) ? 'mine' : 'hire'}">派人 ›</button>`;
     // P10b 好友借來的客座荷官在這桌代班：底下一行藍字「客座荷官 雨神（阿嘉的店）代班中・還剩 2:31」
     const g = typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null;
@@ -69,7 +72,7 @@ const P9UI = (() => {
     const d = Dealers.atTable(ti);
     const nm = q('dlName'), lv = q('dlLv'), ef = q('dlEf'), ef2 = q('dlEf2'), btn = q('dlBtn');
     if (!btn) return;
-    const hs = Game.baseHandSec(t);
+    const hs = xpT(ti) ? XPoker.baseHandSec(xpT(ti)) : Game.baseHandSec(t);
     if (!d) {
       setT(nm, '荷官 ' + CONFIG_P5.rename.tempDealer); setT(lv, '');
       setH(ef, `每手固定 ${secTxt(hs)} 秒`); setT(ef2, '');
@@ -91,6 +94,7 @@ const P9UI = (() => {
   function places() {
     const out = st().tables.map((t, i) => i);
     if (typeof Casino !== 'undefined' && Casino.on() && st().casino) Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) out.push(k); });
+    if (typeof XPoker !== 'undefined') XPoker.list().forEach(t => out.push(t.kind));   // P13c 奧馬哈、短牌
     return out;
   }
   function key() {
@@ -132,14 +136,15 @@ const P9UI = (() => {
   function placeLine(d) {
     if (Dealers.isLent(d)) return fill(CONFIG_SOCIAL.hints.lendAway, { time: Help.fmtLeft(Help.lendLeftMs()) });   // P10b 外借中
     if (d.at == null) return '替補（隨時免費換桌）';
-    if (d.at === 'bj' || d.at === 'bac') return `${Dealers.placeName(d.at)}・每局 ${Casino.roundSec(d.at)} 秒`;
+    if (xpT(d.at)) return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(XPoker.baseHandSec(xpT(d.at)))} 秒`;   // P13c 奧馬哈、短牌
+    if (typeof d.at === 'string') return `${Dealers.placeName(d.at)}・每局 ${Casino.roundSec(d.at)} 秒`;   // 娛樂桌（P13b 含三公、妞妞）
     const t = st().tables[d.at];
     return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(Game.baseHandSec(t))} 秒`;
   }
   function pickerHtml(cur) {
     // 換到哪裡：每張撲克桌、開著的娛樂桌、替補
     const opts = places().map(at => {
-      const o = typeof at === 'number' ? Dealers.atTable(at) : Dealers.atCasino(at);
+      const o = typeof at === 'number' || xpT(at) ? Dealers.atTable(at) : Dealers.atCasino(at);
       const who = o ? (o.id === cur ? '（現在）' : '（和 ' + Dealers.nameOf(o) + ' 對調）') : '（代班荷官）';
       return `<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="${at}" ${o && o.id === cur ? 'disabled' : ''}>${esc(Dealers.placeName(at) + who)}</button>`;
     });
@@ -174,11 +179,11 @@ const P9UI = (() => {
     });
     // 代班荷官的位置（橘色）
     places().forEach(at => {
-      const has = typeof at === 'number' ? Dealers.atTable(at) : Dealers.atCasino(at);
+      const has = typeof at === 'number' || xpT(at) ? Dealers.atTable(at) : Dealers.atCasino(at);
       if (has) return;
       h += `<div class="ros px sub"><div class="ic">${portrait(null, at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.placeName(at))}：${esc(CONFIG_P5.rename.tempDealer)}</div>
-          <div class="rn-at">不能升級，每${typeof at === 'number' ? '手固定 ' + D().tempDealerHandSec : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
+          <div class="rn-at">不能升級，每${typeof at === 'number' || xpT(at) ? '手固定 ' + tempSec(at) : '局固定 ' + Casino.cfg(at).roundSec} 秒</div></div>
         <button class="btn btn-gold px" data-act="mkFor" data-at="${at}">派人</button></div>`;
       if (pick && pick.at === String(at)) {
         const cands = Dealers.list().filter(d => !Dealers.isLent(d));   // P10b 外借中的不能派
@@ -485,9 +490,17 @@ const P9UI = (() => {
     if (!b || !map) return;
     const B = CONFIG_CHARS.banner;
     const el = document.createElement('div');
-    el.className = 'bigpot banner ' + (b.kind === 'legend' ? 'royal legend' : 'rival');
     const reduced = typeof Scene !== 'undefined' && Scene.reducedMotion;
-    el.innerHTML = `<div class="bp-t${reduced ? '' : ' pop'}">${esc(b.title)}</div><div class="bp-x">${esc(b.sub)}</div>` + (b.v ? `<div class="bp-v num">${esc(b.v)}</div>` : '');
+    if (b.suit && typeof SuitPx !== 'undefined') {
+      // P13e 花色貴客：大字＝花色＋名字（換花色色）；兩位同時／方塊＋梅花多一條米白小條（美術規範 18-3）
+      const S = SuitPx.SUITS[b.suit];
+      el.className = 'bigpot banner suit ' + b.suit;
+      el.innerHTML = `<div class="bp-t${reduced ? '' : ' pop'}"><i class="sgl ${b.suit}">${S.ch}</i>${esc(b.title || S.name)}</div><div class="bp-x">${esc(b.sub)}</div>`
+        + (b.v ? `<div class="bp-v num">${esc(b.v)}</div>` : '') + (b.x2 || []).map(t => `<br><div class="bp-x2">${esc(t)}</div>`).join('');
+    } else {
+      el.className = 'bigpot banner ' + (b.kind === 'legend' ? 'royal legend' : 'rival');
+      el.innerHTML = `<div class="bp-t${reduced ? '' : ' pop'}">${esc(b.title)}</div><div class="bp-x">${esc(b.sub)}</div>` + (b.v ? `<div class="bp-v num">${esc(b.v)}</div>` : '');
+    }
     map.appendChild(el);
     bnEl = el;
     setTimeout(() => {

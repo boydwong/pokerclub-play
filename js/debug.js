@@ -18,6 +18,12 @@ const Debug = (() => {
     if (typeof Dealers !== 'undefined') Object.assign(window.PC, { Dealers, Chars: typeof Chars !== 'undefined' ? Chars : null, P9UI: typeof P9UI !== 'undefined' ? P9UI : null, Px, Bus });   // P9
     if (typeof Price !== 'undefined') Object.assign(window.PC, { Price, CONFIG_PRICE });   // 穩定價格（企劃 8）
     if (typeof RaidGame !== 'undefined') Object.assign(window.PC, { Raid, RaidGame, RaidUI: typeof RaidUI !== 'undefined' ? RaidUI : null, RaidPx: typeof RaidPx !== 'undefined' ? RaidPx : null, CONFIG_RAID, CONFIG_GRADE });   // P12
+    if (typeof Left !== 'undefined') Object.assign(window.PC, { Left, CONFIG_LEFT, LeftUI: typeof LeftUI !== 'undefined' ? LeftUI : null, LeftPx: typeof LeftPx !== 'undefined' ? LeftPx : null });   // P13a 左側擴建
+    if (typeof SgNn !== 'undefined') Object.assign(window.PC, { SgNn });   // P13b 三公、妞妞規則
+    if (typeof XPoker !== 'undefined') Object.assign(window.PC, { XPoker });   // P13c 奧馬哈、短牌
+    if (typeof HiCasino !== 'undefined') Object.assign(window.PC, { HiCasino, HiUI: typeof HiUI !== 'undefined' ? HiUI : null, HiPx: typeof HiPx !== 'undefined' ? HiPx : null });   // P13d 高額桌
+    if (typeof Suits !== 'undefined') Object.assign(window.PC, { Suits, SuitUI: typeof SuitUI !== 'undefined' ? SuitUI : null, SuitPx: typeof SuitPx !== 'undefined' ? SuitPx : null });   // P13e 四花色人物
+    if (typeof Hall !== 'undefined') Object.assign(window.PC, { Hall });   // P13g VIP 高額廳剪綵
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
@@ -37,17 +43,19 @@ const Debug = (() => {
       <div class="dbg-row"><button data-act="device">清掉本機（換裝置）</button><button data-act="clock">裝置時間 +3 小時</button><button data-act="clock0">裝置時間歸零</button></div>
       <div class="dbg-row"><b>P4</b><button data-p4="event">觸發事件卡</button><select id="dbgCard"><option value="">隨機</option>${CONFIG_P4.events.cards.map(c => `<option value="${c.id}">#${c.id} ${c.title}</option>`).join('')}</select><button data-p4="cool">清冷卻</button></div>
       <div class="dbg-row"><b>名氣</b><button data-p4="tier">升到下一段</button>${CONFIG_P4.proto.debugHands.map(h => `<button data-hands="${h}">+${Fmt.num(h)} 手</button>`).join('')}</div>
+      <div class="dbg-row"><b>升級</b><button data-gate="fill">撲克桌全部升滿這級</button><button data-gate="over">1 號桌牌桌 +10（無視上限）</button></div>
       <div class="dbg-row"><b>圖鑑</b><button data-p4="dex1">收錄 1 位</button><button data-p4="dexAll">全部收錄</button></div>
       <div class="dbg-row"><b>底池</b><button data-p4="big">下一手大底池</button><button data-p4="royal">下一手皇家同花順</button></div>
       ${typeof Jackpot !== 'undefined' ? `<div class="dbg-row"><b>P8</b><button data-p8="hit">下一手彩池開出</button>${CONFIG_P5.proto.debugPool.map(v => `<button data-pool="${v}">彩池 +${Fmt.num(v)}</button>`).join('')}</div>
       <div class="dbg-row"><b>餐飲</b><button data-p8="bar">蓋吧台</button><button data-p8="kitchen">蓋廚房</button><button data-p8="lv10">兩邊 +10 級</button></div>` : ''}
       ${typeof Dealers !== 'undefined' ? `<div class="dbg-row"><b>P9</b><button data-p9="refresh">市場換一批</button><button data-p9="legend">黑桃夫人來店</button><button data-p9="group">阿桃姨揪團</button></div>` : ''}
+      ${typeof Suits !== 'undefined' ? `<div class="dbg-row"><b>花色</b><button data-suit="spade">♠ 黑桃</button><button data-suit="heart">♥ 紅心</button><button data-suit="diamond">♦ 方塊</button><button data-suit="club">♣ 梅花</button></div>` : ''}
       ${typeof Wishes !== 'undefined' ? `<div class="dbg-row"><b>心願</b><select id="dbgWish"><option value="">隨機</option>${CONFIG_SOCIAL.wishes.types.map(t => `<option value="${t.id}">${t.id}</option>`).join('')}</select><button data-p10="wish">立刻冒一個</button><button data-p10="wishClear">清掉泡泡</button></div>
       <div class="dbg-row"><b>方針</b><button data-p10="polUnlock">解鎖</button><button data-p10="polReroll">重抽今日方針</button><button data-p10="polDay">模擬換日</button></div>` : ''}
       ${typeof Help !== 'undefined' ? `<div class="dbg-row"><b>互助</b><button data-p10b="intro">收到介紹</button><button data-p10b="lend">收到借荷官</button><button data-p10b="like">收到讚</button></div>
       <div class="dbg-row"><b>互助</b><button data-p10b="lendBack">借出的荷官到期</button><button data-p10b="guestBack">借來的荷官到期</button><button data-p10b="day">重置今日互助次數</button><button data-p10b="read">讀收件匣</button></div>` : ''}
       ${typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="dbg-row"><b>來店</b><button data-p11b="now">好友來店（立刻）</button><button data-p11b="roll">擲一次骰</button><button data-p11b="day">重置今日來店</button></div>` : ''}
-      ${typeof RaidGame !== 'undefined' && RaidGame.on() ? `<div class="dbg-row"><b>踢館</b>保全 <select id="dbgGuard">${[0, 1, 2, 3, 4, 5, 6, 7].map(v => `<option value="${v}">Lv${v}</option>`).join('')}</select><button data-p12="guard">設保全等級</button> 段位 <select id="dbgTier">${[1, 2, 3, 4, 5].map(v => `<option value="${v}">${v}</option>`).join('')}</select><button data-p12="tier">設段位</button></div>
+      ${typeof RaidGame !== 'undefined' && RaidGame.on() ? `<div class="dbg-row"><b>踢館</b>保全 <select id="dbgGuard">${[0, 1, 2, 3, 4, 5, 6, 7].map(v => `<option value="${v}">Lv${v}</option>`).join('')}</select><button data-p12="guard">設保全等級</button> 段位 <select id="dbgTier">${CONFIG_P4.fameTiers.map(f => f.lv).map(v => `<option value="${v}">${v}</option>`).join('')}</select><button data-p12="tier">設段位</button></div>
       <div class="dbg-row"><b>踢館</b><button data-p12="hitWin">被踢成功</button><button data-p12="hitLose">被擋下</button><button data-p12="hit3">3 筆（總結卡）</button><button data-p12="day">重置今日踢館</button><button data-p12="read">讀踢館收件匣</button></div>
       <div class="dbg-info" id="dbgRaid"></div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
@@ -65,7 +73,9 @@ const Debug = (() => {
       // ---- P8 工具 ----
       if (b.dataset.pool) { Jackpot.S.pool += Number(b.dataset.pool); }
       if (b.dataset.p9 === 'refresh') { Dealers.debug.refresh(); UI.refreshSheet(); }
-      if (b.dataset.p9 === 'legend' && typeof Chars !== 'undefined') Chars.debug.legend();
+      if (b.dataset.p9 === 'legend' && typeof Suits !== 'undefined' && Suits.unlocked()) Suits.debug.spawn('spade');   // P13e 黑桃夫人改坐高額桌
+      else if (b.dataset.p9 === 'legend' && typeof Chars !== 'undefined') Chars.debug.legend();
+      if (b.dataset.suit && typeof Suits !== 'undefined') { if (!Suits.debug.spawn(b.dataset.suit)) UI.toast('要先開一張高額桌（或那位現在不能來）'); }
       if (b.dataset.p9 === 'group' && typeof Chars !== 'undefined') Chars.debug.group('auntie');
       if (b.dataset.p8 === 'hit') { Jackpot.debug.forceNext(Math.floor(Math.random() * CONFIG_P5.bbj.showcases.length)); UI.toast('下一手打牌的桌會開出彩池（要先有第 4 張桌）'); }
       if (b.dataset.p8 === 'bar' || b.dataset.p8 === 'kitchen') { const F = Food.S, k = b.dataset.p8; if (k === 'kitchen') F.bar.built = true; F[k].built = true; UI.toast(CONFIG_P5.food[k].name + '蓋好了'); }
@@ -99,7 +109,10 @@ const Debug = (() => {
       if (b.dataset.p12 === 'hit3') { RaidGame.debug.recv({ win: true, name: '轉角撲克屋' }); RaidGame.debug.recv({ win: false, kind: 'street', name: '夜貓牌室' }); RaidGame.debug.recv({ win: false, kind: 'god', name: '金獅俱樂部' }); }
       if (b.dataset.p12 === 'day') { RaidGame.debug.resetDay(); UI.toast('今天的踢館次數重置了'); }
       if (b.dataset.p12 === 'read') RaidGame.debug.readNow().then(ok => UI.toast(ok ? '讀完踢館收件匣' : '現在讀不了（沒綁定、還沒比對完或沒網路）'));
-      if (b.dataset.p12 === 'tier') { const lv = Math.max(1, Math.min(5, Number(document.getElementById('dbgTier').value) || 1)); Game.S.fameTierLv = lv; Game.save(); if (typeof Social !== 'undefined') Social.publishSoon(); UI.toast('名氣段位設成 ' + lv + '（手數、桌數夠的話之後會自動升回來）'); UI.refreshSheet(); }
+      if (b.dataset.p12 === 'tier') { const lv = Math.max(1, Math.min(CONFIG_P4.fameTiers.length, Number(document.getElementById('dbgTier').value) || 1)); Game.S.fameTierLv = lv; Game.save(); if (typeof Social !== 'undefined') Social.publishSoon(); UI.toast('名氣段位設成 ' + lv + '（手數、桌數夠的話之後會自動升回來）'); UI.refreshSheet(); }   // P13g：段位上限跟著清單長度
+      // ---- P13g 升盲門檻：除錯用「設等級」不受上限限制 ----
+      if (b.dataset.gate === 'fill') { const all = Game.S.tables.concat(typeof XPoker !== 'undefined' ? XPoker.list() : []); all.forEach(t => { t.tableLevel = Math.max(t.tableLevel, Game.levelCap(t)); if (Game.serviceVisible()) t.serviceLv = Math.max(t.serviceLv, Game.seatCap(t)); }); if (all.some(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) Game.S.flags.dealerUnlocked = true; UI.refreshSheet(); }
+      if (b.dataset.gate === 'over') { const t = Game.S.tables[0]; t.tableLevel = Math.min(CONFIG.upgrades.tableLevel.max, t.tableLevel + 10); UI.refreshSheet(); }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }
@@ -149,7 +162,7 @@ const Debug = (() => {
     const info = document.getElementById('dbgInfo');
     if (!info || !Game.S) return;
     const s = Game.S;
-    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜口碑 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}`;
+    info.textContent = `速度 ×${speed}｜人氣 ${s.heat.toFixed(1)}｜口碑 Lv${Game.fameLevel()}｜段位 ${s.fameTierLv}｜M ${Game.p4On() ? Fmt.num(P4.M()) : '—'}｜事件 ${s.events && s.events.pending ? '#' + s.events.pending.id : (s.events && s.events.nextAt != null ? Math.max(0, Math.round(s.events.nextAt - s.onSec)) + ' 秒後' : '—')}｜時段 ×${Game.slotMult()}｜開幕 ×${Game.openingMult()}｜手數 ${Math.floor(s.totalHands)}｜累計 ${Fmt.num(s.lifetimeEarned)}｜開業 ${Fmt.duration(s.clubAgeSec)}` + (s.tables[0] && Game.levelCap ? `｜1 號桌 牌桌 Lv${s.tables[0].tableLevel}/上限 ${Game.levelCap(s.tables[0])}・座椅 ${s.tables[0].serviceLv}/${Game.seatCap(s.tables[0])}` : '');
     const ri = document.getElementById('dbgRaid');
     if (ri && typeof RaidGame !== 'undefined' && s.raid) {
       const df = RaidGame.defense(), d = RaidGame.aceDealer(), pf = RaidGame.publicFields();

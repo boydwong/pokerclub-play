@@ -30,6 +30,8 @@ const P4UI = (() => {
   };
   // P9：剪影提示（企劃 37-1、37-2）
   const SIL_HINT = { ol: '常和某位上班族一起來', spade: '聽說有位神秘女士，只在深夜出現在最好的那桌……（收錄 15 位客人後才有機會遇到）' };
+  // P13e：黑桃夫人改坐高額桌，剪影提示換成新文字
+  if (typeof CONFIG_LEFT !== 'undefined' && CONFIG_LEFT.suits) SIL_HINT.spade = CONFIG_LEFT.suits.text.dexSil;
   // P9：圖鑑頭銜（6／12／16／20）
   const titleSteps = () => {
     const T = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled && CONFIG_CHARS.codexReward ? CONFIG_CHARS.codexReward.titles : { 6: '熟面孔' };
@@ -42,6 +44,9 @@ const P4UI = (() => {
     '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區、開分店（即將開放）；名人牆'];
   // P6：娛樂桌開啟時，段位 5 改成「百家樂桌開放」（企劃 28-3）
   if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；開分店（即將開放）；名人牆';
+  // P13g 段位 6（企劃 96-3）：之後加段位 7 以上就在這裡補一列；沒寫的顯示空白
+  TIER_UNLOCK[5] = 'VIP 高額廳開張（高額 21 點、高額百家樂）；花色貴客登場';
+  const hallOn = () => typeof HiCasino !== 'undefined' && HiCasino.on();
 
   // ================= 資訊列第二列 =================
   function buildHud() {
@@ -256,8 +261,15 @@ const P4UI = (() => {
     if (lv === 3) out.push({ kind: 'lock', uk: '即將開放', un: '活動' });
     if (lv === 4) out.push({ kind: 'lock', uk: '即將開放', un: '錦標賽區' });
     if (lv === 5) {
-      if (typeof Casino !== 'undefined' && Casino.on()) { out.push({ kind: 'icon', icon: 'bac', w: 14, h: 14, uk: '新桌子', un: '百家樂桌' }); out.push({ kind: 'lock', uk: '即將開放', un: '開分店' }); }
+      // P13g（企劃 96-6）：第 3 格改成「即將開放｜VIP 高額廳」（開分店移到名氣面板）
+      if (typeof Casino !== 'undefined' && Casino.on()) { out.push({ kind: 'icon', icon: 'bac', w: 14, h: 14, uk: '新桌子', un: '百家樂桌' }); out.push({ kind: 'lock', uk: '即將開放', un: hallOn() ? 'VIP 高額廳' : '開分店' }); }
       else out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區・開分店' });
+    }
+    // P13g 段位 6：新區域 VIP 高額廳、新桌子（兩張高額桌圖示並排）（依段位的 unlocks 查，之後段位 7 以上照樣加）
+    const ul = (C().fameTiers[lv - 1] || {}).unlocks || [];
+    if (ul.includes('vipHall') && hallOn()) {
+      out.push({ kind: 'icon', icon: 'hall', w: 14, h: 11, uk: '新區域', un: 'VIP 高額廳' });
+      out.push({ kind: 'icons', icons: ['hbj', 'hbac'], uk: '新桌子', un: '高額 21 點・高額百家樂' });
     }
     const heatTxt = Game.heatVisible() ? '熱度 +' + C().fameTierUp.heatBonus : '來客 +' + C().fameTierUp.heatBonus + '%（' + C().events.preHeatBarBuffMin + ' 分）';
     out.push({ kind: 'flame', uk: '獎勵', un: heatTxt });
@@ -276,6 +288,7 @@ const P4UI = (() => {
       const pic = u.kind === 'guests' ? `<canvas class="ug" data-n="${i}" width="44" height="20" style="width:88px;height:40px;margin:10px auto"></canvas>`
         : u.kind === 'lock' ? '<canvas data-icon="lock" width="14" height="14" style="width:56px;height:56px;margin:4px auto"></canvas>'
           : u.kind === 'icon' ? `<canvas data-icon="${u.icon}" width="${u.w}" height="${u.h}" style="width:56px;height:44px;margin:10px auto"></canvas>`
+            : u.kind === 'icons' ? `<div style="display:flex;gap:4px;justify-content:center;margin:12px auto">${u.icons.map(ic => `<canvas data-icon="${ic}" width="14" height="14" style="width:40px;height:40px"></canvas>`).join('')}</div>`
             : '<canvas data-icon="flame" width="8" height="8" style="width:48px;height:48px;margin:8px auto"></canvas>';
       return `<div class="ucard">${pic}<span class="uk"${u.kind === 'lock' ? ' style="background:var(--brass-light)"' : ''}>${u.uk}</span><div class="un num">${esc(u.un)}</div></div>`;
     }).join('');
@@ -288,6 +301,8 @@ const P4UI = (() => {
     });
     el.querySelector('.unl').classList.add('hidden');
     el.querySelector('.cb-ok').classList.add('hidden');
+    // P13g：段位 6 按鈕改「去看看！」，關掉後接著演 VIP 高額廳剪綵（js/hall.js 等慶祝都收完才開始）
+    el.querySelector('.cb-ok').textContent = ((C().fameTiers[lv - 1] || {}).unlocks || []).includes('vipHall') && hallOn() ? '去看看！' : '太好了！';
     el.classList.remove('hidden');
     celeT = 0; drawRays();
     clearInterval(raysTimer);
@@ -338,7 +353,7 @@ const P4UI = (() => {
       else if (n === lv + 1 && pr) right = `<span style="color:var(--wait)">下一段</span><div class="lv-need">手數 ${Fmt.num(pr.hands[0])} / ${Fmt.num(pr.hands[1])}<br>桌子 ${pr.tables[0]} / ${pr.tables[1]}</div><div class="meter"><i style="width:${(pr.ratio * 100).toFixed(1)}%"></i></div>`;
       else right = '<span style="color:#8A6E55">未開放</span>';
       return `<div class="lvrow px ${cls}"><canvas class="lvb" data-t="${i}" width="12" height="12"${n > lv + 1 ? ' style="filter:grayscale(1) brightness(.6)"' : ''}></canvas>
-        <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i]}</div></div><div class="st num">${right}</div></div>`;
+        <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i] || ''}</div></div><div class="st num">${right}</div></div>`;
     }).join('');
     return `<div class="grab"></div>
       <div class="sheet-head"><div><h2>名氣段位</h2><div class="sub num">大底池 ${s.bigPotCount} 次・皇家同花順 ${s.royalCount} 次・單手最高抽水 ${Fmt.num(s.bestHandRake)}</div></div>
@@ -400,9 +415,12 @@ const P4UI = (() => {
     const all = C().guests.types.map((ty, i) => ({ ty, i }));
     const P9 = typeof CONFIG_CHARS !== 'undefined' && CONFIG_CHARS.enabled;
     const grid = list => `<div class="grid">${list.map(x => cell(x.ty, x.i)).join('')}</div>`;
+    // P13e：有花色貴客時，黑桃夫人從「傳說」移到新的一排「花色貴客」（不算進上面的收錄數，黑桃夫人照舊算）
+    const SUIT = typeof Suits !== 'undefined' && typeof SuitPx !== 'undefined' && Suits.on();
     const cells = P9
-      ? [['常客', x => x.ty.rarity === 'common'], ['稀客', x => x.ty.rarity === 'uncommon' || x.ty.rarity === 'rare'], ['傳說', x => x.ty.rarity === 'legend']]
+      ? [['常客', x => x.ty.rarity === 'common'], ['稀客', x => x.ty.rarity === 'uncommon' || x.ty.rarity === 'rare'], ['傳說', x => x.ty.rarity === 'legend' && !SUIT]]
           .map(([nm, f]) => { const l = all.filter(f); return l.length ? `<div class="dex-sec">${nm}<span class="num">${l.filter(x => P4.got(x.ty.id)).length} / ${l.length}</span></div>` + grid(l) : ''; }).join('')
+        + (SUIT ? suitDexHtml() : '')
       : null;
     return `<div class="page-head">
         <div class="ph-row"><button class="back px" data-act="dexBack" aria-label="返回">‹</button><h2>客人圖鑑</h2><span class="ph-count num">收錄 ${n} / ${total}</span></div>
@@ -410,7 +428,32 @@ const P4UI = (() => {
         <div class="ph-bonus num">圖鑑獎勵：抽水永久 +${(Game.codexRakeBonus() * 100).toFixed(1)}%${cur ? '・頭銜「' + cur.name + '」' : ''}</div>
       </div>${cells != null ? cells : grid(all)}`;
   }
+  // P13e 圖鑑「花色貴客」一排（設計稿第 9 區）：見過＝彩色、沒見過＝剪影；四位都見過＝稱號「四花色」
+  const SUIT_SUB = { spade: '神秘女士', heart: '帶朋友來', diamond: '豪賭大戶', club: '門口挖角' };
+  function suitDexHtml() {
+    const TX = CONFIG_LEFT.suits.text, n = Suits.seenCount(), all4 = n >= 4;
+    const SGS = '<span class="sgs"><i class="sgl spade">♠</i><i class="sgl heart">♥</i><i class="sgl diamond">♦</i><i class="sgl club">♣</i></span>';
+    const cell = id => {
+      const seen = Suits.seenOne(id), S = SuitPx.SUITS[id];
+      const sub = seen ? SUIT_SUB[id] : id === 'spade' ? TX.dexSil : 'VIP 高額廳開張後才會出現';
+      const act = id === 'spade' ? ` data-act="dex" data-sid="spade"` : '';
+      return `<div class="cell px suitc ${id} ${seen ? 'got' : 'sil'}"${act}><span class="dexpic" data-suitpic="${id}" data-mode="${seen ? 'got' : 'sil'}"></span><div class="nm">${seen ? esc(S.name) : '？？？'}</div><div class="sub">${esc(sub)}</div></div>`;
+    };
+    return `<div class="dex-sec suit">${esc(TX.dexTitle)}${SGS}<span class="num" style="margin-left:auto">${n} / 4</span></div>
+      <div class="grid suit4">${SuitPx.ORDER.map(cell).join('')}</div>
+      <div class="suit-title${all4 ? '' : ' todo'}"><span class="st-sg">${SGS}</span><div><b>稱號「${esc(TX.titleName)}」</b><small>${all4 ? '四位花色貴客都見過了！' : `四位花色貴客都見過就能拿到（${n} / 4）`}</small></div></div>`;
+  }
+  function suitDexCanvas(id, mode) {
+    const W = 34, H = 24, K = 3, dpr = window.devicePixelRatio || 1;
+    const off = document.createElement('canvas'); off.width = W; off.height = H;
+    SuitPx.paintDex(off.getContext('2d'), id, 10, 3, mode);
+    const cv = document.createElement('canvas');
+    cv.width = W * K * dpr; cv.height = H * K * dpr; cv.style.width = W * K + 'px'; cv.style.height = H * K + 'px';
+    const ctx = cv.getContext('2d'); ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+    return cv;
+  }
   function paintDex(sh) {
+    sh.querySelectorAll('[data-suitpic]').forEach(s => s.replaceWith(suitDexCanvas(s.dataset.suitpic, s.dataset.mode)));
     sh.querySelectorAll('.cell[data-id]').forEach(cell => {
       const ty = P4.typeOf(cell.dataset.id), m = dexState(ty), c = st().codex[ty.id];
       const slot = cell.querySelector('.dexpic');
@@ -438,6 +481,7 @@ const P4UI = (() => {
     if (ty.shark) fx.push('那桌抽水 ×' + ty.shark.tableRakeMult + '，但同桌散客坐得短');
     if (ty.drinkChanceMult) fx.push('那桌點飲料 ×' + ty.drinkChanceMult);
     if (ty.rarity === 'legend') fx.push('離開時留下一張黑桃 A');
+    if (ty.id === 'spade' && typeof CONFIG_LEFT !== 'undefined' && CONFIG_LEFT.suits) fx.push('坐最大的高額桌，那桌下注 ×' + CONFIG_LEFT.suits.spade.tableBetMult);   // P13e
     if (ty.minTier) fx.push('只去' + CONFIG.tiers[ty.minTier - 1].name + '以上');
     let most = -1; (c.tc || []).forEach((v, i) => { if (v > 0 && (most < 0 || v > c.tc[most])) most = i; });
     const chips = `<span class="chip" style="color:var(--brass-light)">${m === 'got' ? '收錄' : m === 'seen' ? '見過' : '未見過'}</span><span class="chip">${RARITY[ty.rarity]}</span>` + (m === 'got' ? `<span class="chip">${esc(slotHint(ty).replace('比較常出現', '常客'))}</span>` : '');
@@ -495,7 +539,7 @@ const P4UI = (() => {
   }
   // 面板裡的點擊（回傳 true＝處理掉了）
   function onSheetAct(act, b) {
-    if (act === 'dex') { openDetail(b.dataset.id); return true; }
+    if (act === 'dex') { openDetail(b.dataset.id || b.dataset.sid); return true; }   // P13e 花色貴客那排的黑桃夫人用 data-sid（不被 paintDex 畫成一般格）
     if (act === 'dexBack') { UI.openSheetKind('club'); return true; }
     if (act === 'codex') { UI.openSheetKind('codex'); return true; }
     if (act === 'fame') { UI.openSheetKind('fame'); return true; }

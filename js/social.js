@@ -156,7 +156,8 @@ const Social = (() => {
   function lookStr(s) {
     const tb = s.tables.slice(0, 8).map(t => Math.min(7, Math.max(1, t.tierId | 0)) + '.' + Math.min(9, t.guests.length)).join(',');
     let c = 0;
-    if (typeof Casino !== 'undefined' && s.casino) { if (Casino.isOpen('bj')) c |= 1; if (Casino.isOpen('bac')) c |= 2; }
+    // c 旗標：1＝21 點、2＝百家樂、4＝三公、8＝妞妞（P13b；企劃 89-3）；踢館能選哪種玩法看這個
+    if (typeof Casino !== 'undefined' && s.casino) { if (Casino.isOpen('bj')) c |= 1; if (Casino.isOpen('bac')) c |= 2; if (Casino.isOpen('sg')) c |= 4; if (Casino.isOpen('nn')) c |= 8; }
     return 'v1;' + tb + ';c' + c;
   }
   function publicDoc() {
@@ -255,12 +256,14 @@ const Social = (() => {
   }
   const kick = () => { idRetryAt = 0; poll(); };
 
+  // 段位最多到幾（跟著 CONFIG_P4.fameTiers 長度；雲端規則允許到 10）
+  const maxTierLv = () => Math.min(10, typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.fameTiers.length : 5);
   // ---- 別人的公開資料：顯示前先整理（別人可能亂寫）----
   function cleanPub(d) {
     if (!d || typeof d !== 'object') return null;
     const str = (v, n) => typeof v === 'string' && v ? v.slice(0, n) : '';
     const tables = [];
-    const m = typeof d.look === 'string' ? /^v1;([0-9.,]+);c([0-3])$/.exec(d.look) : null;
+    const m = typeof d.look === 'string' ? /^v1;([0-9.,]+);c([0-9]|1[0-5])$/.exec(d.look) : null;   // P13b：c 0～15
     if (m) m[1].split(',').slice(0, 8).forEach(x => { const [a, b] = x.split('.').map(Number); if (a >= 1 && a <= 7 && b >= 0 && b <= 9) tables.push({ tier: a, n: b }); });
     const id = str(d.id, 8);
     return {
@@ -268,7 +271,7 @@ const Social = (() => {
       name: str(d.name, 40) || ('玩家 ' + id.slice(-4)),
       ownerName: str(d.ownerName, 24) || ('玩家 ' + id.slice(-4)),
       life: typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0 ? d.life : 0,
-      tierLv: Number.isInteger(d.tierLv) ? Math.max(1, Math.min(5, d.tierLv)) : 1,
+      tierLv: Number.isInteger(d.tierLv) ? Math.max(1, Math.min(maxTierLv(), d.tierLv)) : 1,   // P13g：上限跟著段位清單長度（之前寫死 5，段位 6 會被壓成 5）
       days: Number.isInteger(d.days) && d.days >= 0 ? d.days : 0,
       tablesN: Number.isInteger(d.tables) ? Math.max(1, Math.min(8, d.tables)) : Math.max(1, tables.length),
       tables: tables.length ? tables : [{ tier: 1, n: 0 }],

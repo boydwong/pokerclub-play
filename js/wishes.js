@@ -39,6 +39,7 @@ const Wishes = (() => {
     if (W().excludeWhale && g.kind === 'whale') return false;
     if (W().excludeLegend && (g.legend || g.typeId === LEGEND())) return false;
     if (W().excludeFriend && g.friend) return false;
+    if (g.suit) return false;   // P13e 花色人物不冒心願
     return true;
   }
   const otherTables = (ti, f) => st().tables.map((t, i) => (i !== ti && hasFree(t) && (!f || f(t))) ? i : -1).filter(i => i >= 0);

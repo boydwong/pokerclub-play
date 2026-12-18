@@ -55,12 +55,16 @@ const Sim = (() => {
     const seats = freeSeats(target);
     const seat = seats[Math.floor(Math.random() * seats.length)];
     const fr = extra && extra.friend;
-    const g = makeGuest(target, seat, fr ? undefined : typeId, !!fr);
+    const su = extra && extra.suit;   // P13e 花色人物（紅心先生）：不抽圖鑑種類、不會是大戶，停留由 js/suits.js 管
+    const ret = !!(extra && extra.ret);   // P13a 沙發回流客：同一位客人休息完回來打另一張桌（不算新客、不算圖鑑）
+    const g = makeGuest(target, seat, fr || su ? undefined : typeId, !!fr || !!su || (ret && !typeId));
+    if (su) { g.suit = su; g.stayLeft = 1e9; g.patienceLeft = 1e9; }
+    if (ret) { g.ret = true; if (Number.isFinite(extra.seed)) g.seed = extra.seed; }   // 同一個人：長相照舊
     if (extra && extra.by) { g.by = String(extra.by).slice(0, 40); g.byAt = S().clubAgeSec; }
     // P11b 好友來店：特殊客人（不存檔；圖鑑、小心願、事件卡都跳過他，見 js/friendvisit.js）
     if (fr) Object.assign(g, { friend: true, uid: fr.uid, id8: fr.id8 || '', ownerName: extra.name || fr.ownerName || '', av: fr.av || null, clubName: fr.clubName || '' });
     target.guests.push(g);
-    Bus.emit('guestArrive', { table: target, guest: g });
+    Bus.emit('guestArrive', { table: target, guest: g, quiet: ret || undefined });
     return g;
   }
 
@@ -230,6 +234,10 @@ const Sim = (() => {
     if (typeof Chars !== 'undefined') Chars.tick();       // P9 黑桃夫人：遊戲 23:00 擲骰
     if (typeof Casino !== 'undefined') Casino.tick(dt);   // P6 娛樂桌
     if (typeof Food !== 'undefined') Food.tick(dt);       // P8 餐飲：客人點餐
+    if (typeof Left !== 'undefined') Left.tick(dt);       // P13a 左側擴建：施工、咖啡（娛樂桌客人）、沙發
+    if (typeof XPoker !== 'undefined') XPoker.tick(dt);   // P13c 奧馬哈、短牌桌
+    if (typeof HiCasino !== 'undefined') HiCasino.tick(dt);   // P13d 高額桌（背景快轉＝離線時打烊）
+    if (typeof Suits !== 'undefined') Suits.tick(dt);         // P13e 四花色人物（只算在線時間；背景快轉時當場離開）
   }
   // P6 娛樂桌：每局的「期望值」算進每秒收入與 M（實際輸贏有正有負，不算進去；企劃 29-1）
   function logEV(amount) {
@@ -263,7 +271,8 @@ const Sim = (() => {
   // 需求 D（離線用；不含開幕期與大戶）
   function demandD(t, heat, slotM, fameM) {
     return Game.tierOf(t).arrivalPerMin * (heat / 100) * fameM * slotM * (CONFIG.offline.avgStaySec / 60) * Game.stayBonus(t)
-      * (typeof Jackpot !== 'undefined' ? Jackpot.attractMult() : 1);   // P8：彩池看板吸客
+      * (typeof Jackpot !== 'undefined' ? Jackpot.attractMult() : 1)   // P8：彩池看板吸客
+      * (typeof Left !== 'undefined' && Left.on() ? Left.offlineStayMult() : 1);   // P13a 沙發回流：平均停留 ×(1 ＋ 0.5 × 回流率)
   }
 
   // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
@@ -276,13 +285,18 @@ const Sim = (() => {
     const codexM = 1 + Game.codexRakeBonus();
     const per = st.tables.map(t => ({ name: t.id + ' 號桌', income: 0, nSum: 0, min: Game.tierOf(t).minPlayers, mins: 0 }));
     let income = 0, hands = 0;
-    const casino = { bj: 0, bac: 0 };   // P6 娛樂桌（只算平均，不會是負的）
+    const casino = { bj: 0, bac: 0, sg: 0, nn: 0 };   // P6 娛樂桌（只算平均，不會是負的）；P13b 加三公、妞妞
     const hasCasino = typeof Casino !== 'undefined';
     // P8：彩池離線照樣累積、照樣判定；餐飲照對照表人數算平均
     const hasJp = typeof Jackpot !== 'undefined', hasFood = typeof Food !== 'undefined';
     if (hasJp) Jackpot.offlineStart(st.clubAgeSec + awaySec);   // 回來那一刻的俱樂部秒數（算開出的實際時間用）
     if (hasFood) Food.offlineStart();
     let food = 0;
+    const hasLeft = typeof Left !== 'undefined' && Left.on();
+    let coffee = 0;
+    // P13c 奧馬哈、短牌（照離線前最後選的張數；不算桌數，另外列在每桌明細後面）
+    const hasXp = typeof XPoker !== 'undefined' && XPoker.openCount() > 0;
+    const xper = hasXp ? XPoker.list().map(t => ({ k: t.kind, name: XPoker.nameOf(t), income: 0, nSum: 0, min: XPoker.minPlayers(t), mins: 0 })) : [];
     let remain = capSec;
     let age = st.clubAgeSec;
     const pol = typeof Policy !== 'undefined';
@@ -320,9 +334,16 @@ const Sim = (() => {
           }
         }
       });
+      if (hasXp) {
+        const xo = XPoker.offlineMinute(w, st.heat, slotM * polD, fameM, age, cfg.efficiency);
+        income += xo.income; hands += xo.hands;
+        xo.per.forEach(p => { const r = xper.find(x => x.k === p.k); if (r) { r.income += p.income; r.nSum += p.n; r.mins += p.w; } });
+      }
       if (hasCasino) {
         const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM);
-        casino.bj += ci.bj; casino.bac += ci.bac;
+        Object.keys(casino).forEach(k => { casino[k] += ci[k] || 0; });
+        // P13a 咖啡甜點櫃：娛樂桌客人點的部分（撲克客人點的在 Food.offlineMinute 裡）
+        if (hasLeft) { const ce = Left.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM, age); coffee += ce; food += ce; income += ce; }
       }
       age += dtSec;
       remain -= dtSec;
@@ -331,7 +352,7 @@ const Sim = (() => {
     if (pol) Policy.setClock(leftAt + capSec * 1000);
     if (awaySec > capSec) Game.decayHeat(awaySec - capSec);
     } finally { if (pol) Policy.setClock(null); if (help) Help.setClock(null); }
-    const casinoIncome = casino.bj + casino.bac;
+    const casinoIncome = Object.keys(casino).reduce((a, k) => a + casino[k], 0);
     income += casinoIncome;
     st.clubAgeSec += awaySec;
     st.totalHands += hands;
@@ -339,17 +360,21 @@ const Sim = (() => {
     Game.earn(income);
     Game.activeMods();   // 離開期間過期的暫時效果直接移除
     repopulate();
+    if (hasXp) XPoker.repopulate();
     leavers.length = 0;
     incomeLog.length = 0;
     resetRakeLog();
     if (p4()) P4.onOffline(awaySec);
     if (hasCasino) Casino.afterOffline(casino);
+    if (typeof HiCasino !== 'undefined') HiCasino.afterOffline();   // P13d 高額桌離線打烊：收入 0、回來時桌上沒有客人
+    if (typeof Suits !== 'undefined') Suits.afterOffline();   // P13e 花色人物：下線時當場離開（黑桃夫人 +30U 照給）
     if (hasFood) Food.afterOffline();
+    if (hasLeft) Left.afterOffline(coffee);
     return {
       awaySec, capped: awaySec > capSec, income, hands: Math.round(hands), casino: casinoIncome, casinoBy: casino,
       food, bbj: hasJp ? Jackpot.offlineSummary() : null,   // P8：餐飲收入、離線時開出的壞牌彩池（最大那次）
       heatFrom, heatTo: st.heat,
-      perTable: per.map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
+      perTable: per.concat(xper).map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
     };
   }
 
@@ -397,7 +422,7 @@ const Sim = (() => {
   }
 
   return {
-    step, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest,
+    step, makeGuest, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest,
     seatAt, leave, potAddOf, rakeWindow, resetRakeLog, logEV,
     get backgroundFF() { return bgFF; },
   };

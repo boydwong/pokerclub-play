@@ -56,8 +56,14 @@ const Dealers = (() => {
   const staffName = k => (st() && st().staffNick && st().staffNick[k]) || CONFIG_P5.staff[k].name;
   const atTable = ti => list().find(d => d.at === ti) || null;
   const atCasino = k => list().find(d => d.at === k) || null;
-  const placeName = at => at == null ? '替補' : at === 'bj' ? '21 點桌' : at === 'bac' ? '百家樂桌' : (at + 1) + ' 號桌';
-  const tiOf = t => st().tables.indexOf(t);
+  const CAS_NAME = { bj: '21 點桌', bac: '百家樂桌', sg: '三公桌', nn: '妞妞桌' };   // P13b 加三公、妞妞
+  const isCas = at => typeof at === 'string' && !!CAS_NAME[at];
+  // P13c 特殊撲克桌（奧馬哈、短牌；js/xpoker.js）：位置用 'plo'／'sd'，發牌速度、升級費用照撲克桌
+  const XP_NAME = { plo: '奧馬哈桌', sd: '短牌桌' };
+  const isXp = at => typeof at === 'string' && !!XP_NAME[at];
+  const xpT = at => (typeof XPoker !== 'undefined' ? XPoker.T(at) : null);
+  const placeName = at => at == null ? '替補' : isCas(at) ? CAS_NAME[at] : isXp(at) ? XP_NAME[at] : (at + 1) + ' 號桌';
+  const tiOf = t => (t && isXp(t.kind)) ? t.kind : st().tables.indexOf(t);
   const dealerOf = t => atTable(tiOf(t));
   // P10b 好友互助：借來的客座荷官代替那桌的荷官上桌（效果、發牌速度照客座荷官）；升級、改名還是那桌自己的荷官
   const guestAt = ti => (typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null);
@@ -89,7 +95,7 @@ const Dealers = (() => {
   // ================= 升級費用 =================
   const topTier = () => CONFIG.tiers[st().tables.reduce((m, t) => Math.max(m, t.tierId), 1) - 1];
   // 撲克桌上：那桌盲注的基準價；娛樂桌、替補：店內最高盲注的基準價（企劃 31-3，避免在便宜的地方練等）
-  const levelBaseOf = d => (typeof d.at === 'number' && st().tables[d.at]) ? Game.tierOf(st().tables[d.at]).levelBase : topTier().levelBase;
+  const levelBaseOf = d => (typeof d.at === 'number' && st().tables[d.at]) ? Game.tierOf(st().tables[d.at]).levelBase : (isXp(d.at) && xpT(d.at)) ? Game.tierOf(xpT(d.at)).levelBase : topTier().levelBase;
   // P10a 省錢日；P10b 借給好友拿到的帶桌經驗：下次升級便宜（升級一次就用掉）
   const xpOff = d => (typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0);
   const costOf = d => levelBaseOf(d) * U().costMult * Math.pow(U().costGrowth, d.lv) * (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1) * (1 - xpOff(d));
@@ -142,7 +148,8 @@ const Dealers = (() => {
 
   // ================= 人數上限、人力市場 =================
   const casinoOpenCount = () => (typeof Casino !== 'undefined' && Casino.on() && st().casino) ? Casino.KINDS.filter(k => Casino.isOpen(k)).length : 0;
-  const cap = () => st().tables.length + casinoOpenCount() + C().market.rosterExtra;
+  const xpOpenCount = () => typeof XPoker !== 'undefined' ? XPoker.openCount() : 0;   // P13c 特殊撲克桌也各算一張
+  const cap = () => st().tables.length + casinoOpenCount() + xpOpenCount() + C().market.rosterExtra;
   const isFull = () => list().length >= cap();
   const marketUnlocked = () => on() && !!st() && st().tables.length >= C().market.unlockAtTables;
   const hired = id => !!byId(id);
@@ -231,7 +238,8 @@ const Dealers = (() => {
   // 換桌（免費、不限次數）：目的地已經有人就兩人對調
   function validPlace(at) {
     if (at == null) return true;
-    if (at === 'bj' || at === 'bac') return typeof Casino !== 'undefined' && Casino.on() && Casino.isOpen(at);
+    if (isCas(at)) return typeof Casino !== 'undefined' && Casino.on() && Casino.isOpen(at);
+    if (isXp(at)) return !!xpT(at);
     return Number.isInteger(at) && at >= 0 && at < st().tables.length;
   }
   function assign(id, at) {
@@ -424,7 +432,8 @@ const Dealers = (() => {
         used.add(x.id);
         let at = null;
         if (Number.isInteger(x.at) && x.at >= 0 && x.at < s.tables.length) at = x.at;
-        else if ((x.at === 'bj' || x.at === 'bac') && s.casino && s.casino[x.at] && s.casino[x.at].open) at = x.at;
+        else if (isCas(x.at) && s.casino && s.casino[x.at] && s.casino[x.at].open) at = x.at;
+        else if (isXp(x.at) && s.xt && s.xt[x.at]) at = x.at;   // P13c 特殊撲克桌（XPoker.sanitize 要在這之前）
         if (at != null && places.has(at)) at = null;
         if (at != null) places.add(at);
         const r = R(x.id);
@@ -498,7 +507,7 @@ const Dealers = (() => {
   };
 
   return {
-    on, roster, R, list, byId, effAt, isLent, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
+    on, roster, R, list, byId, effAt, isLent, isXp, tiOf, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
     speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace,

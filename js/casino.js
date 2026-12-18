@@ -1,13 +1,18 @@
-// 娛樂桌區（21 點、百家樂）的規則：開放條件、來客、每局輸贏、統計、離線收益、購買、存檔清洗
+// 娛樂桌區（21 點、百家樂；P13b 加三公 sg、妞妞 nn，桌子畫在左欄娛樂段）的規則：開放條件、來客、每局輸贏、統計、離線收益、購買、存檔清洗
 // 規格：docs/企劃/4_娛樂桌.md 第 27～35 節；數字全部在 CONFIG_CASINO（js/config.js）
+// 三公、妞妞：docs/企劃/9_左側擴建.md 第 83～85 節；數字在 CONFIG_LEFT.sangong／niuniu；比牌規則在 js/sgnn.js
 // 畫面：場景在 js/casinopx.js＋js/scene.js，面板在 js/casinoui.js
 // 會發出的 Bus 事件：casinoRound {kind, amt, R, E, label, bigWin, heat}、casinoOpen {kind}、casinoBuy {kind, what}
 const Casino = (() => {
   const C = () => CONFIG_CASINO;
   const st = () => Game.S;
   const on = () => typeof CONFIG_CASINO !== 'undefined' && !!CONFIG_CASINO.enabled;
-  const KINDS = ['bj', 'bac'];
-  const cfg = k => k === 'bj' ? C().blackjack : C().baccarat;
+  const KINDS = ['bj', 'bac', 'sg', 'nn'];
+  const LEFT_KINDS = ['sg', 'nn'];                 // P13b：左欄娛樂段的兩張（開放跟著左側擴建一期）
+  const isKind = k => KINDS.includes(k);
+  const isLeft = k => LEFT_KINDS.includes(k);
+  const cfg = k => k === 'bj' ? C().blackjack : k === 'bac' ? C().baccarat : k === 'sg' ? CONFIG_LEFT.sangong : CONFIG_LEFT.niuniu;
+  const leftOn = () => typeof Left !== 'undefined' && Left.on() && typeof CONFIG_LEFT !== 'undefined';
   const rand = (a, b) => a + Math.random() * (b - a);
   const RING = () => C().proto.ringMin;
 
@@ -30,7 +35,7 @@ const Casino = (() => {
     };
   }
   function newCasino() {
-    return { bj: newTable(), bac: newTable(), areaShown: false, lossDue: false, ev: 0, lifeAt: null, startMin: null, nextId: 1 };
+    return { bj: newTable(), bac: newTable(), sg: newTable(), nn: newTable(), areaShown: false, lossDue: false, ev: 0, lifeAt: null, startMin: null, nextId: 1 };
   }
   const S = () => { const s = st(); if (!s.casino) s.casino = newCasino(); return s.casino; };
   const T = k => S()[k];
@@ -46,9 +51,17 @@ const Casino = (() => {
     if (T('bac').open) return true;
     return bacByFame() ? st().fameTierLv >= C().unlock.baccaratFameLv : pokerTables() >= C().unlock.baccaratFallbackTables;
   }
-  const canOpen = k => k === 'bj' ? areaOpen() : bacUnlocked();
-  const isOpen = k => on() && T(k).open;
-  const anyOpen = () => isOpen('bj') || isOpen('bac');
+  // P13b 三公：左側擴建一期完成；妞妞：一期完成＋任一撲克桌升到頂級 VIP 桌盲注（企劃 79-1）
+  const wingDone = () => leftOn() && Left.phase() >= 1;
+  const nnTierOk = () => st().tables.some(t => t.tierId >= CONFIG_LEFT.unlock.niuniu.anyTableTier);
+  function canOpen(k) {
+    if (k === 'bj') return areaOpen();
+    if (k === 'bac') return bacUnlocked();
+    if (!on() || !isLeft(k) || !wingDone()) return false;
+    return k === 'sg' || T('nn').open || nnTierOk();
+  }
+  const isOpen = k => on() && isKind(k) && !!T(k) && T(k).open;
+  const anyOpen = () => KINDS.some(isOpen);
 
   // ================= 價格與倍率（一律用「店內最高盲注」那一級）=================
   function topTier() {
@@ -56,9 +69,21 @@ const Casino = (() => {
     return CONFIG.tiers[id - 1];
   }
   const topBB = () => topTier().bb;
+  // P13d 店規模大盲（企劃 93-13-2）＝ Σ（每張撲克桌大盲 × 牌桌等級倍率）× 0.01，奧馬哈／短牌特殊桌也算；最少 1
+  // 娛樂桌每注的基準（取代 topBB）；topBB 本身（咖啡價格、開桌費等）不動
+  function storeBB() {
+    const F = C().storeBB || { factor: 0.01, includeSpecial: true };
+    const s = st();
+    if (!s || !Array.isArray(s.tables)) return 1;
+    const one = t => { const tr = Game.tierOf(t); return tr ? tr.bb * Game.levelMult(t.tableLevel || 1) : 0; };
+    let sum = s.tables.reduce((a, t) => a + one(t), 0);
+    if (F.includeSpecial && typeof XPoker !== 'undefined' && XPoker.list) sum += XPoker.list().reduce((a, t) => a + one(t), 0);
+    return Math.max(1, sum * F.factor);
+  }
   const topBase = () => topTier().levelBase;
   const pcost = () => (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1);   // P10a 省錢日
-  const openCost = k => topBase() * cfg(k).openCostLevelBase * pcost();
+  // 開桌費：21 點、百家樂＝levelBase 倍數；三公、妞妞＝U 的倍數（企劃 79-2：一次性費用一律用 U；同左側擴建，不受省錢日影響）
+  const openCost = k => isLeft(k) ? Price.of(cfg(k).costU) : topBase() * cfg(k).openCostLevelBase * pcost();
   // 下注上限倍率 =(1 + 0.10 ×(等級 − 1))× 1.5^(達到的里程碑數)
   function betMult(lv) {
     const B = C().betLevel;
@@ -68,22 +93,33 @@ const Casino = (() => {
   const nextBetMilestone = lv => C().betLevel.milestones.find(m => m > lv) || null;
   const betCost = (k, fromLv) => topBase() * cfg(k).costFactor * Math.pow(C().betLevel.costGrowth, fromLv - 1) * pcost();
   function betCostN(k, n) { let s = 0; for (let i = 0; i < n; i++) s += betCost(k, T(k).betLv + i); return s; }
+  // P13g（企劃 97-4）：下注上限最多到「店內最高盲注等級 × 5」（最多 30）；舊存檔超過的保留、只是不能再升
+  const betCap = k => { const B = C().betLevel; return B.capPerTier ? Math.min(B.max, B.capPerTier * topTier().id) : B.max; };
   function betMaxAffordable(k, coins) {
-    const t = T(k), max = C().betLevel.max;
+    const t = T(k), max = betCap(k);
     let n = 0, sum = 0;
     while (t.betLv + n < max) { const c = betCost(k, t.betLv + n); if (sum + c > coins) break; sum += c; n++; }
     return { n, cost: sum };
   }
-  const sideCost = k => topBase() * cfg(k).sideBet.costLevelBase * pcost();
-  const sideAvailable = k => T(k).betLv >= C().unlock.sideBetAtBetLv;
+  // 邊注（21 點、百家樂＝對子；三公＝三公邊注；妞妞＝開放翻倍，面板上同一格）
+  const sideCfg = k => k === 'nn' ? cfg(k).doubleUnlock : cfg(k).sideBet;
+  const sideAtLv = k => k === 'nn' ? cfg(k).doubleUnlock.atBetLv : C().unlock.sideBetAtBetLv;
+  const sideCost = k => topBase() * sideCfg(k).costLevelBase * pcost();
+  const sideAvailable = k => T(k).betLv >= sideAtLv(k);
   // P9：派了正式荷官 → 每級 ×0.92、快手再快；代班荷官固定 15／20 秒（企劃 31-3）
   const roundSec = k => typeof Dealers !== 'undefined' ? Dealers.casinoRoundSec(k, cfg(k).roundSec) : cfg(k).roundSec;
   // P9 事件 #19：這張娛樂桌下注上限 ×2（30 分）
   const betBuff = k => Game.activeMods().reduce((m, x) => x.casino === k && x.betMult ? m * x.betMult : m, 1);
-  // 平均每注（畫面與離線用）：最高大盲 × betBB × 下注上限倍率 × 平均下注習慣
-  const avgBet = (k, lv) => topBB() * cfg(k).betBB * betMult(lv == null ? T(k).betLv : lv) * cfg(k).avgBetHabit;
+  // 平均每注（畫面與離線用）：店規模大盲 × betBB × 下注上限倍率 × 平均下注習慣
+  const avgBet = (k, lv) => storeBB() * cfg(k).betBB * betMult(lv == null ? T(k).betLv : lv) * cfg(k).avgBetHabit;
   // 平均莊家優勢（每 1 單位主注）
-  const avgEdge = k => T(k).side ? C().edgeWithSide[k === 'bj' ? 'blackjack' : 'baccarat'] : cfg(k).edge;
+  function avgEdge(k) {
+    if (k === 'sg') return T(k).side ? cfg(k).edgeWithSide : cfg(k).edge;
+    if (k === 'nn') return T(k).side ? cfg(k).edgeWithDouble : cfg(k).edgeFlat;
+    return T(k).side ? C().edgeWithSide[k === 'bj' ? 'blackjack' : 'baccarat'] : cfg(k).edge;
+  }
+  // 波動倍率：妞妞開放翻倍後 0.25（企劃 84-3）
+  const swingOf = k => k === 'nn' && T(k).side ? cfg(k).swingDouble : cfg(k).swing;
 
   // ================= 來客 =================
   // 娛樂桌來客率（人/分）= 基礎來客 × 熱度倍率 × 口碑倍率 × 時段倍率（× 全店的來客效果）
@@ -93,7 +129,7 @@ const Casino = (() => {
   // 依權重抽客人種類（只抽已開放的；P4 關掉時都是一般散客）
   function pickType(k) {
     if (!Game.p4On() || typeof P4 === 'undefined') return null;
-    const s = st(), top = topTier().id, key = k === 'bj' ? 'w21' : 'wBac';
+    const s = st(), top = topTier().id, key = { bj: 'w21', bac: 'wBac', sg: 'wSg', nn: 'wNn' }[k];
     const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1);
     const list = CONFIG_P4.guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || top >= ty.minTier) && C().guests[ty.id] && C().guests[ty.id][key] > 0);
     // P9 招財荷官：大戶（科技新貴、陳董、王總、Vivi）來這桌的權重 ×1.3／×1.6／×2
@@ -123,6 +159,9 @@ const Casino = (() => {
       habit: typeId && C().guests[typeId] ? C().guests[typeId].betMult : 1,
       pick: k === 'bac' ? (Math.random() < cfg('bac').pickBanker ? 'B' : 'P') : null,
     };
+    // P13b 三公、妞妞：押哪一門閒＝座位（0、1＝閒 1；2、3＝閒 2；4、5＝閒 3）；座位隨機所以門也隨機、整場固定
+    // 妞妞開放翻倍後：坐下時 35% 選翻倍（整場固定）
+    if (k === 'nn') g.dbl = t.side && Math.random() < cfg('nn').doubleUnlock.pickDouble;
     t.guests.push(g);
     // 圖鑑：坐娛樂桌一樣算「走進店裡」；直播主進門熱度 +2（企劃 30-1）
     if (typeId && Game.p4On() && typeof P4 !== 'undefined') {
@@ -137,8 +176,8 @@ const Casino = (() => {
   }
 
   // ================= 每局 =================
-  // 每位客人下注 = 最高大盲 × betBB × 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5
-  const betOf = (k, g) => topBB() * cfg(k).betBB * betMult(T(k).betLv) * g.habit * rand(0.5, 1.5) * betBuff(k);
+  // 每位客人下注 = 店規模大盲 × betBB × 下注上限倍率 × 下注習慣 × 隨機 0.5～1.5
+  const betOf = (k, g) => storeBB() * cfg(k).betBB * betMult(T(k).betLv) * g.habit * rand(0.5, 1.5) * betBuff(k);
   function rollBJ(k) {
     const F = cfg(k), t = T(k);
     let R = 0, E = 0, sumBet = 0;
@@ -192,16 +231,65 @@ const Casino = (() => {
     return { R, E, avgBet: sumBet / Math.max(1, t.guests.length), label, view: { result, pair: pair && anySide, tie, pick } };
   }
 
+  // P13b 三公：一局真的發 4 手（莊＋閒 1～3），每位客人看自己那一門對莊（企劃 91 實作備註）
+  const doorOf = seat => seat >> 1;    // 0～2
+  function rollSg(k, rd) {
+    const F = cfg(k), t = T(k);
+    rd = rd || SgNn.roundSg();
+    let R = 0, E = 0, sumBet = 0;
+    const S = F.sideBet, eSide = 1 - S.hitP * (S.pays + 1);
+    const doors = new Set();
+    t.guests.forEach(g => {
+      const bet = betOf(k, g), d = doorOf(g.seat);
+      sumBet += bet; doors.add(d);
+      R += SgNn.houseSg(rd, d, F.winPays) * bet;
+      E += bet * F.edge;
+      if (t.side && Math.random() < S.chance) {        // 三公邊注：押「自己那一門拿到三公」，中了賠 90 倍
+        const sb = bet * S.size;
+        R += rd.eP[d].san ? -S.pays * sb : sb;
+        E += sb * eSide;
+      }
+    });
+    const sp = [0, 1, 2].find(d => doors.has(d) && rd.eP[d].san);
+    const label = sp != null ? S.label : '';
+    return { R, E, avgBet: sumBet / Math.max(1, t.guests.length), label, view: viewOf(rd, sp, doors) };
+  }
+  // P13b 妞妞：一局發 4 手、每手 5 張；平倍／翻倍
+  function rollNn(k, rd) {
+    const F = cfg(k), t = T(k);
+    rd = rd || SgNn.roundNn();
+    let R = 0, E = 0, sumBet = 0;
+    const doors = new Set();
+    t.guests.forEach(g => {
+      const bet = betOf(k, g), d = doorOf(g.seat);
+      sumBet += bet; doors.add(d);
+      R += SgNn.houseNn(rd, d, !!g.dbl, F) * bet;
+      E += bet * (g.dbl ? F.edgeDouble : F.edgeFlat);
+    });
+    // 畫面小字：客人拿五小牛／五花牛／牛牛贏（企劃 84-2）
+    const won = [0, 1, 2].filter(d => doors.has(d) && rd.res[d] > 0).sort((a, b) => rd.eP[b].rank - rd.eP[a].rank);
+    const e = won.length ? rd.eP[won[0]] : null;
+    const label = e && e.rank >= 10 ? e.label + '！' : '';
+    return { R, E, avgBet: sumBet / Math.max(1, t.guests.length), label, view: viewOf(rd, label ? won[0] : null, doors) };
+  }
+  // 畫面用：{ hands: { B, 1, 2, 3 }（每手 { cards, label, group＝湊牛幾張 }）, win: { 1～3: 閒贏 }, special: 開出三公／牛牛的那一門（1～3）}
+  function viewOf(rd, sp, doors) {
+    const one = (cards, e) => ({ cards: (e.order || [0, 1, 2]).map(i => cards[i]), label: e.label, group: e.group || 0 });
+    const hands = { B: one(rd.B, rd.eB) }, win = {};
+    [0, 1, 2].forEach(d => { hands[d + 1] = one(rd.P[d], rd.eP[d]); win[d + 1] = rd.res[d] > 0; });
+    return { hands, win, special: sp != null ? sp + 1 : null, doors: [...doors].map(d => d + 1) };
+  }
+
   // 結算一局：店實際拿到 = E + 波動倍率 ×(R − E)；金幣最多扣到 0；累計總收入、M 只加 E
   let forceNext = null;   // 除錯／測試：下一局指定真實輸贏 R（數字）
   function settle(k) {
     const t = T(k), s = st(), c = S();
     if (!t.guests.length) return null;
-    const out = k === 'bj' ? rollBJ(k) : rollBac(k);
+    const out = k === 'bj' ? rollBJ(k) : k === 'bac' ? rollBac(k) : k === 'sg' ? rollSg(k) : rollNn(k);
     if (forceNext && forceNext.k === k) { out.R = forceNext.R; forceNext = null; }
     const pi = typeof Policy !== 'undefined' ? Policy.mult('casinoIncome') : 1;   // P10a 娛樂桌之夜：店的輸贏 ×1.4
     out.E *= pi; out.R *= pi;
-    const amt = Math.round(out.E + cfg(k).swing * (out.R - out.E));
+    const amt = Math.round(out.E + swingOf(k) * (out.R - out.E));
     s.coins = Math.max(C().maxCoinsFloor, s.coins + amt);
     s.lifetimeEarned += out.E;
     if (typeof Sim !== 'undefined' && Sim.logEV) Sim.logEV(out.E);
@@ -281,7 +369,8 @@ const Casino = (() => {
         // P10a 貴賓之夜：一般來客 ×0.85（大戶不受影響，和離線一致）
         const nw = typeof Policy !== 'undefined' ? Policy.mult('nonWhale') : 1;
         const isWhale = tid && CONFIG_P4.guests.types.some(ty => ty.id === tid && ty.whale);
-        if (!(nw < 1 && !isWhale && Math.random() > nw)) seatGuest(k, tid);
+        // P13a 休息沙發區：坐滿時新客改坐沙發等位（沒蓋沙發或沙發滿了照舊直接離開）
+        if (!(nw < 1 && !isWhale && Math.random() > nw) && !seatGuest(k, tid) && typeof Left !== 'undefined') Left.casinoWait(k, tid);
       }
       const stayRate = 1 / Game.modMult('stayMult');
       t.guests.forEach(g => { g.stay -= dt * stayRate; });
@@ -311,11 +400,12 @@ const Casino = (() => {
   const demandD = (k, heat, slotM, fameM) => cfg(k).arrivalPerMin * (heat / 100) * fameM * slotM * (avgStaySec(k) / 60);
   // 一格（w 分鐘）的離線收入：在座人數 × (60 ÷ 每局秒數) × 平均每注 × 平均莊家優勢
   function offlineMinute(w, heat, slotM, fameM) {
-    const out = { bj: 0, bac: 0 };
+    const out = { bj: 0, bac: 0, sg: 0, nn: 0 };
     if (!on()) return out;
     KINDS.forEach(k => {
       if (!T(k).open) return;
-      const n = fillLookup(demandD(k, heat, slotM, fameM), cfg(k).seats);
+      let n = fillLookup(demandD(k, heat, slotM, fameM), cfg(k).seats);
+      if (typeof Left !== 'undefined' && Left.on()) n = Left.offlineCasinoFill(n, cfg(k).seats);   // P13a 沙發等位：在座 ×1.05
       out[k] = n * (60 / roundSec(k)) * avgBet(k) * avgEdge(k) * w * (typeof Policy !== 'undefined' ? Policy.mult('casinoIncome') : 1);
     });
     return out;
@@ -323,8 +413,7 @@ const Casino = (() => {
   function afterOffline(income) {
     if (!on()) return;
     const c = S();
-    c.ev += income.bj + income.bac;
-    T('bj').ev += income.bj; T('bac').ev += income.bac;
+    KINDS.forEach(k => { const v = income[k] || 0; c.ev += v; T(k).ev += v; });
     repopulate();
   }
   // 離線回來：每張開著的娛樂桌直接擺上對照表人數的客人
@@ -351,7 +440,7 @@ const Casino = (() => {
     return true;
   }
   function buyBet(k, n) {
-    const t = T(k), max = C().betLevel.max;
+    const t = T(k), max = betCap(k);   // P13g 這時候的上限
     n = Math.min(n, max - t.betLv);
     if (!t.open || n <= 0) return false;
     if (!Game.spend(betCostN(k, n))) return false;
@@ -367,7 +456,7 @@ const Casino = (() => {
     Bus.emit('casinoBuy', { kind: k, what: 'side' });
     return true;
   }
-  // 娛樂桌佔收入（開張後，用期望值算，不會是負的）
+  // 娛樂桌佔收入（開張後，用期望值算，不會是負的；P13d 高額桌的期望值也加進 ev）
   function share() {
     const c = S();
     if (c.lifeAt == null) return 0;
@@ -384,7 +473,7 @@ const Casino = (() => {
     const F = cfg(k), N = RING();
     t.open = d.open === true;
     t.betLv = int(d.betLv, 1, 1, C().betLevel.max);
-    t.side = d.side === true && t.betLv >= C().unlock.sideBetAtBetLv;
+    t.side = d.side === true && t.betLv >= sideAtLv(k);
     const ids = typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.guests.types.map(x => x.id) : [];
     const used = new Set();
     t.guests = (Array.isArray(d.guests) ? d.guests : []).filter(g => g && typeof g === 'object').map(g => {
@@ -395,6 +484,7 @@ const Casino = (() => {
         id: int(g.id, 0, 0), typeId: ids.includes(g.typeId) ? g.typeId : null, seed: int(g.seed, 1, 0), seat,
         stay: num(g.stay, F.stayMinSec, -1, F.stayMaxSec * 10), habit: num(g.habit, 1, 0.1, 20),
         pick: k === 'bac' ? (g.pick === 'P' ? 'P' : 'B') : null,
+        ...(k === 'nn' ? { dbl: g.dbl === true && t.side } : {}),
       };
     }).filter(Boolean);
     if (!t.open) t.guests = [];
@@ -417,12 +507,16 @@ const Casino = (() => {
     if (src) {
       c.bj = sanitizeTable(src.bj, 'bj');
       c.bac = sanitizeTable(src.bac, 'bac');
+      // P13b 三公、妞妞：舊存檔沒有 → 沒開；要先有左側擴建一期（存檔裡 left.phase ≥ 1）才算開著
+      const wing = !!(d.left && typeof d.left === 'object' && (d.left.phase === 1 || d.left.phase === 2));
+      c.sg = sanitizeTable(src.sg, 'sg'); c.nn = sanitizeTable(src.nn, 'nn');
+      LEFT_KINDS.forEach(k => { if (!wing && c[k].open) c[k] = newTable(); });
       c.areaShown = src.areaShown === true;
       c.lossDue = src.lossDue === true;
       c.ev = num(src.ev, 0, 0);
       c.lifeAt = src.lifeAt == null ? null : num(src.lifeAt, null, 0);
       c.startMin = Number.isFinite(src.startMin) ? int(src.startMin, null, 0) : null;
-      const maxId = ['bj', 'bac'].reduce((m, k) => c[k].guests.reduce((a, g) => Math.max(a, g.id), m), 0);
+      const maxId = KINDS.reduce((m, k) => c[k].guests.reduce((a, g) => Math.max(a, g.id), m), 0);
       c.nextId = Math.max(int(src.nextId, 1, 1), maxId + 1);
     }
     s.casino = c;
@@ -432,11 +526,13 @@ const Casino = (() => {
   const debug = {
     forceR(k, R) { forceNext = { k, R }; },
     fill(k, n) { for (let i = 0; i < n; i++) seatGuest(k, pickType(k), true); },
+    // P13b 測試用：用指定的一局（SgNn.roundSg／roundNn 的結果）算這桌在座客人的輸贏（不動金幣、不記錄）
+    roll(k, rd) { return k === 'sg' ? rollSg(k, rd) : k === 'nn' ? rollNn(k, rd) : k === 'bj' ? rollBJ(k) : rollBac(k); },
   };
 
   return {
-    on, KINDS, cfg, newCasino, newTable, areaOpen, bacUnlocked, canOpen, isOpen, anyOpen, bacByFame, areaNeed, pokerTables,
-    topTier, topBB, openCost, betMult, nextBetMilestone, betCost, betCostN, betMaxAffordable, sideCost, sideAvailable,
+    on, KINDS, LEFT_KINDS, isKind, isLeft, cfg, swingOf, sideAtLv, sideCfg, nnTierOk, wingDone, newCasino, newTable, areaOpen, bacUnlocked, canOpen, isOpen, anyOpen, bacByFame, areaNeed, pokerTables,
+    topTier, topBB, topBase, storeBB, openCost, betMult, nextBetMilestone, betCost, betCostN, betMaxAffordable, betCap, sideCost, sideAvailable,
     roundSec, betBuff, avgBet, avgEdge, arrivalPerMin, pickType, seatGuest, settle, stats, tick, offlineMinute, afterOffline, repopulate,
     openTable, buyBet, buySide, share, sanitize, fillLookup, demandD, debug,
     T,

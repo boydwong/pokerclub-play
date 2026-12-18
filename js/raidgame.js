@@ -74,6 +74,7 @@ const RaidGame = (() => {
     r.out = (Array.isArray(x.out) ? x.out : []).filter(v => v && typeof v === 'object' && KINDS().includes(v.kind)).slice(0, M).map(v => ({
       to: uidOk(v.to) ? v.to : '', toName: str(v.toName, 40) || '玩家', kind: v.kind, win: v.win === true,
       prize: int(v.prize, 0, 0), fee: int(v.fee, 0, 0), rv: v.rv === true, at: num(v.at, 0, 0),
+      style: C().styles.includes(v.style) ? v.style : 'bac',   // P13b：紀錄顯示遊戲小圖示（舊紀錄沒有＝百家樂）
     }));
     const w = x.week && typeof x.week === 'object' ? x.week : {};
     r.week = { w: Number.isInteger(w.w) && w.w >= 0 ? w.w : null, rw: int(w.rw, 0, 0), rb: int(w.rb, 0, 0, 1e6) };
@@ -297,7 +298,7 @@ const RaidGame = (() => {
     // 今天用了幾張票：本機紀錄被清掉時，照雲端派到第幾張補回來
     if (!rv) { r.used = Math.min(L().perDay, Math.max(r.used + 1, sent && Number.isInteger(sent.n) ? sent.n + 1 : 0)); if (!r.hit.includes(p.uid)) r.hit.push(p.uid); }
     else r.rvUsed.push({ id: rvEntry.id, at: now });
-    r.out.unshift({ to: p.uid, toName: String(p.name || '').slice(0, 40), kind, win, prize, fee, rv, at: now });
+    r.out.unshift({ to: p.uid, toName: String(p.name || '').slice(0, 40), kind, win, prize, fee, rv, at: now, style });
     if (r.out.length > C().inbox.logMax) r.out.length = C().inbox.logMax;
     const wk = Raid.weekOf(now);
     if (r.week.w !== wk) r.week = { w: wk, rw: 0, rb: 0 };

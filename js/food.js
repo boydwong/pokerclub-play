@@ -58,7 +58,14 @@ const Food = (() => {
     const B = C().bar;
     return Math.min(B.waitPatienceMax, B.waitPatienceBase + B.waitPatiencePerLv * (lv - 1));
   }
-  const patienceMult = () => (st() && built('bar')) ? 1 + barPatience(F().bar.lv) : 1;
+  // P13a 休息沙發區：再 +10%，和吧台合計最多 +70%（企劃 82）
+  const leftOn = () => typeof Left !== 'undefined' && Left.on();
+  function patienceMult() {
+    if (!st()) return 1;
+    const bar = built('bar') ? barPatience(F().bar.lv) : 0, sofa = leftOn() ? Left.sofaPatience() : 0;
+    if (!sofa) return 1 + bar;
+    return 1 + Math.min(CONFIG_LEFT.sofa.patienceCapWithBar, bar + sofa);
+  }
   const guestWeight = id => (st() && lateServing()) ? (C().lateNight.guestWeightMult[id] || 1) : 1;
 
   // 已經開賣的品項
@@ -67,14 +74,15 @@ const Food = (() => {
     if (cat === 'bar') return built('bar') ? C().bar.menu.filter(m => f.bar.lv >= m.atLv) : [];
     if (cat === 'kitchen') return built('kitchen') ? C().kitchen.menu.filter(m => f.kitchen.lv >= m.atLv) : [];
     if (cat === 'late') return lateOn() ? C().lateNight.menu.filter(m => f.kitchen.lv >= m.atKitchenLv) : [];
+    if (cat === 'coffee') return leftOn() ? Left.coffeeMenu() : [];   // P13a 咖啡甜點櫃（撲克客人偶爾點）
     return [];
   }
   const catLv = cat => cat === 'bar' ? F().bar.lv : F().kitchen.lv;   // 宵夜屬於廚房
-  const catRate = cat => cat === 'bar' ? C().bar.ordersPerMin : cat === 'kitchen' ? C().kitchen.ordersPerMin : C().lateNight.ordersPerMin;
-  // 售價（大盲的幾倍，已乘設施倍率）
-  const priceBBOf = (cat, item) => item.priceBB * facMult(catLv(cat));
+  const catRate = (cat, age) => cat === 'bar' ? C().bar.ordersPerMin : cat === 'kitchen' ? C().kitchen.ordersPerMin : cat === 'coffee' ? (leftOn() ? Left.pokerRate(age) : 0) : C().lateNight.ordersPerMin;
+  // 售價（大盲的幾倍，已乘設施倍率；咖啡用咖啡櫃的等級）
+  const priceBBOf = (cat, item) => cat === 'coffee' ? Left.coffeePriceBB(item) : item.priceBB * facMult(catLv(cat));
   const avgPriceBB = cat => { const m = menuOf(cat); return m.length ? m.reduce((a, x) => a + priceBBOf(cat, x), 0) / m.length : 0; };
-  const iconOf = cat => cat === 'bar' ? 'tea' : 'rice';   // 桌邊小物：飲料＝紅茶杯、正餐／宵夜＝滷肉飯碗（美術規範 11-4）
+  const iconOf = cat => cat === 'bar' ? 'tea' : cat === 'coffee' ? 'coffee' : 'rice';   // P13a 咖啡：白杯   // 桌邊小物：飲料＝紅茶杯、正餐／宵夜＝滷肉飯碗（美術規範 11-4）
 
   // 每位打牌中的客人每分鐘餐飲收入（大盲的幾倍；age 給離線用）
   function perGuestBB(playing, age) {
@@ -83,6 +91,7 @@ const Food = (() => {
     if (playing) {
       if (built('kitchen')) v += catRate('kitchen') * avgPriceBB('kitchen');
       if (lateServing(age)) v += catRate('late') * avgPriceBB('late');
+      v += catRate('coffee', age) * avgPriceBB('coffee');   // P13a 咖啡甜點櫃（沒蓋＝0）
     }
     return v;
   }
@@ -99,10 +108,12 @@ const Food = (() => {
   // ================= 點餐（每一步模擬）=================
   const rakeLog = [], foodLog = [];   // 收入比例用：[俱樂部秒數, 金額]（不存檔）
   Bus.on('hand', e => { if (on() && Game.S && built('bar')) rakeLog.push([Game.S.clubAgeSec, e.rake]); });   // 蓋了吧台才記（記錄在 tick 裡清掉舊的）
+  Bus.on('xpHand', e => { if (on() && Game.S && built('bar')) rakeLog.push([Game.S.clubAgeSec, e.rake]); });   // P13c 奧馬哈、短牌的抽水也算（同撲克桌）
   function tick(dt) {
     const s = st();
     if (!on() || !s || !built('bar')) return;
-    const cats = ['bar', 'kitchen', 'late'];
+    const cats = ['bar', 'kitchen', 'late', 'coffee'];   // P13a：咖啡只有打牌中的客人點
+    const fm = typeof Suits !== 'undefined' ? Suits.foodMult() : 1;   // P13e 紅心先生在店：餐飲點單 ×1.5
     s.tables.forEach((t, ti) => {
       if (t.pausedUntil > s.clubAgeSec) return;
       const tier = Game.tierOf(t);
@@ -113,7 +124,7 @@ const Food = (() => {
         const dm = typeof Chars !== 'undefined' ? Chars.drinkMultAt(t) : 1;   // P9：Vivi 那桌點飲料 ×2
         const rates = cats.map(c => (c === 'bar' || playing) && menuOf(c).length && (c !== 'late' || lateServing()) ? catRate(c) * (c === 'bar' ? dm : 1) : 0);
         const sum = rates.reduce((a, b) => a + b, 0);
-        if (!sum || Math.random() >= sum * dt / 60) return;
+        if (!sum || Math.random() >= sum * fm * dt / 60) return;
         let r = Math.random() * sum, cat = 'bar';
         for (let i = 0; i < cats.length; i++) { r -= rates[i]; if (r < 0) { cat = cats[i]; break; } }
         const list = menuOf(cat);
@@ -142,6 +153,7 @@ const Food = (() => {
     if (typeof Sim !== 'undefined' && Sim.logEV) Sim.logEV(amt);   // 算進「每秒收入」與 P4 的 M
     foodLog.push([s.clubAgeSec, amt]);
     f.sold++; f.earned += amt;
+    if (cat === 'coffee' && leftOn()) Left.noteSale(amt);
     g._order = { icon: iconOf(cat), at: s.clubAgeSec };   // 頭上冒點餐泡泡、桌邊放杯子或碗（不存檔）
     Bus.emit('foodSold', { table: t, ti, guest: g, item, cat, amt });
     return amt;

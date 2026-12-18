@@ -18,10 +18,11 @@ const P4 = (() => {
     const s = st();
     const slot = Game.timeSlotsUnlocked() ? Game.slotAt().name : null;
     // P8：宵夜菜單供應時，夜貓設計師、計程車司機阿明更常來（Food.guestWeight）
-    const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1) * (typeof Food !== 'undefined' ? Food.guestWeight(id) : 1);
+    const gw = id => Game.activeMods().reduce((m, x) => m * (x.guestWeight && x.guestWeight[id] ? x.guestWeight[id] : 1), 1) * (typeof Food !== 'undefined' ? Food.guestWeight(id) : 1)
+      * (typeof Suits !== 'undefined' ? Suits.guestWeight(id) : 1);   // P13e 方塊先生在店：撲克桌大戶 ×2
     const list = C().guests.types.filter(ty => ty.fameLv <= s.fameTierLv && (!ty.minTier || (t && t.tierId >= ty.minTier)) && ty.weight > 0);
     // P9 招財荷官：這桌大戶的權重 ×1.3／×1.6／×2
-    const lucky = t && typeof Dealers !== 'undefined' ? Dealers.whaleMultAt(s.tables.indexOf(t)) : 1;
+    const lucky = t && typeof Dealers !== 'undefined' ? Dealers.whaleMultAt(Dealers.tiOf ? Dealers.tiOf(t) : s.tables.indexOf(t)) : 1;
     const w = list.map(ty => {
       let k = 1;
       if (slot && ty.slotMult) k = ty.slotMult[slot] != null ? ty.slotMult[slot] : (ty.slotMult._other != null ? ty.slotMult._other : 1);
@@ -123,7 +124,7 @@ const P4 = (() => {
   Bus.on('guestArrive', e => {
     if (!on() || !e.guest || !e.guest.typeId) return;
     const s = st();
-    if (!e.guest.by) seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);   // P10b 好友介紹來的：門口已經加過 +2
+    if (!e.guest.by && !e.guest.ret) seeType(e.guest.typeId, 1, s.tables.indexOf(e.table), e.guest);   // P10b 好友介紹來的：門口已經加過 +2
     // 直播主小葵走進門：熱度 +2（熱度條出現後才有）
     const ty = typeOf(e.guest.typeId);
     if (!e.quiet && ty && ty.mods.heatOnArrive && Game.heatVisible()) Game.addHeat(ty.mods.heatOnArrive, 'streamer');
@@ -144,7 +145,7 @@ const P4 = (() => {
       const seen = new Set();
       seated.forEach(g => { const ty = typeOf(g.typeId); if (ty && ty.mods.bigPotChance && !seen.has(ty.id)) { seen.add(ty.id); chance *= ty.mods.bigPotChance; } });
       // P9：好運荷官 ×1.2／×1.4／×1.6；Ace 和老 K 同桌（宿敵對決）×2（乘在最後）
-      if (typeof Dealers !== 'undefined') chance *= Dealers.bigPotMultAt(s.tables.indexOf(t));
+      if (typeof Dealers !== 'undefined') chance *= Dealers.bigPotMultAt(Dealers.tiOf ? Dealers.tiOf(t) : s.tables.indexOf(t));   // P13c 特殊撲克桌用 'plo'／'sd'
       if (typeof Chars !== 'undefined') chance *= Chars.bigPotMultAt(seated);
       if (typeof Policy !== 'undefined') chance *= Policy.mult('bigPot');   // P10a 精彩牌局日
       if (Math.random() < chance) kind = 'big';
@@ -292,7 +293,7 @@ const P4 = (() => {
       }
       case 'noRake': if (t) t.noRake = (t.noRake || 0) + f.hands; break;
       case 'leave':
-        if (t) Sim.seatedOf(t).filter(g => g.kind !== 'whale' && g.typeId !== LEGEND() && !g.friend).sort(() => Math.random() - 0.5).slice(0, half ? halfN(f.n) : f.n).forEach(g => Sim.leave(t, g, 'event'));
+        if (t) Sim.seatedOf(t).filter(g => g.kind !== 'whale' && g.typeId !== LEGEND() && !g.friend && !g.suit).sort(() => Math.random() - 0.5).slice(0, half ? halfN(f.n) : f.n).forEach(g => Sim.leave(t, g, 'event'));
         if (f.alsoHeat) addHeat(f.alsoHeat, 'event');
         break;
       case 'spawn':
@@ -408,7 +409,7 @@ const P4 = (() => {
     return { label: opt.label, isDefault: !!opt.isDefault, tags, pay, cost, afford: st().coins + 1e-6 >= cost };
   }
   // 卡片文字：{table}、{guest} 換成實際的桌號與客人名字
-  const casinoName = k => k === 'bac' ? '百家樂桌' : k === 'bj' ? '21 點桌' : '娛樂桌';
+  const casinoName = k => ({ bac: '百家樂桌', bj: '21 點桌', sg: '三公桌', nn: '妞妞桌' })[k] || '娛樂桌';
   function cardText(card, P) {
     return card.text.replace(/\{table\}/g, P.casino ? casinoName(P.casino) : (tableName(P.table) || '一張桌')).replace(/\{guest\}/g, typeName(P.guest));
   }

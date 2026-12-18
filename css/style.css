@@ -1400,3 +1400,358 @@ canvas.ttl[data-ricon=shield]{height:18px}
 .fire-off .fire-why{font-size:11px;color:var(--muted);font-weight:800}
 .up .fire-btn{margin-top:2px}
 .modal.del .fire-warn{background:var(--outline);padding:6px 8px;color:#FFB4A0;font-weight:800}
+
+/* ================= P13a 左側擴建（美術規範 17、design/mockup-left.html）================= */
+/* 左右滑：把手、停點、左邊緣小標 */
+.edge-h{position:absolute;top:290px;z-index:6;width:26px;height:84px;background:rgba(22,13,8,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  color:var(--brass-light);font-size:12px;font-weight:900;writing-mode:vertical-rl;letter-spacing:2px;cursor:pointer;touch-action:none;user-select:none}
+.edge-h.l{left:0;box-shadow:inset -2px 0 0 var(--brass),inset 0 2px 0 var(--brass),inset 0 -2px 0 var(--brass)}
+.edge-h.r{right:0;box-shadow:inset 2px 0 0 var(--brass),inset 0 2px 0 var(--brass),inset 0 -2px 0 var(--brass)}
+.edge-h::before{content:'';position:absolute;top:-10px;bottom:-10px;left:-9px;right:-9px}  /* 點擊區 ≥44×44，外觀不變 */
+.edge-h i{font-style:normal;writing-mode:horizontal-tb;font-size:13px}
+.edge-ping{position:absolute;left:0;z-index:7;min-height:44px;display:flex;align-items:center;gap:5px;padding:0 10px 0 6px;font-size:14px;font-weight:900;color:#FFE2B0;cursor:pointer;touch-action:none;user-select:none;
+  background:#3A1E05;box-shadow:inset 0 0 0 2px var(--wait),2px 0 0 2px var(--outline);animation:edgePing .5s steps(1) infinite}
+.edge-ping.still{animation:none}
+.edge-ping small{font-size:11px;color:var(--cream-2);font-weight:800}
+@keyframes edgePing{50%{box-shadow:inset 0 0 0 2px #FFE08A,2px 0 0 2px var(--outline);color:#FFF6C8}}
+@media (prefers-reduced-motion: reduce){.edge-ping{animation:none}}
+/* 施工牌 */
+.bsign{position:absolute;transform:translateX(-50%);z-index:4;width:300px;max-width:86vw;background:#1E1612;padding:0 12px 12px;color:var(--cream);
+  box-shadow:0 0 0 2px var(--outline),inset 0 0 0 2px #5A4A30,0 6px 0 rgba(0,0,0,.4)}
+.bsign:before{content:"";display:block;height:10px;margin:0 -12px 10px;background:repeating-linear-gradient(135deg,#FFC23D 0 8px,#1E1612 8px 16px);box-shadow:inset 0 -2px 0 var(--outline)}
+.bsign h4{font-size:17px;font-weight:900;color:var(--gold);display:flex;align-items:center;gap:6px;margin:0}
+.bsign h4 canvas{width:20px;height:20px;image-rendering:pixelated}
+.bsign .bs-sub{font-size:12px;color:var(--cream-2);line-height:1.5;margin-top:4px}
+.bsign .cnd{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12.5px;font-weight:800;color:var(--cream-2)}
+.bsign .cnd .ck{width:18px;height:18px;flex:none;display:grid;place-items:center;font-size:12px;font-weight:900;background:var(--outline);box-shadow:inset 0 0 0 2px #6E6259;color:#6E6259}
+.bsign .cnd.ok .ck{box-shadow:inset 0 0 0 2px var(--ok);color:var(--ok)}
+.bsign .cnd .pb{margin-left:auto;width:74px;height:10px;background:var(--outline);box-shadow:inset 0 0 0 1px var(--wood-500);position:relative;flex:none}
+.bsign .cnd .pb i{position:absolute;left:2px;top:2px;bottom:2px;max-width:calc(100% - 4px);background:repeating-linear-gradient(90deg,var(--wait) 0 6px,transparent 6px 8px)}
+.bsign .cnd.ok .pb i{background:repeating-linear-gradient(90deg,var(--ok) 0 6px,transparent 6px 8px)}
+.bsign .cnd .nv{font-size:12px;color:var(--cream);min-width:44px;text-align:right}
+.bsign .btn{width:100%;margin-top:10px;min-height:52px;font-size:17px;pointer-events:auto}
+.bsign .prog{height:14px;background:var(--outline);margin-top:10px;position:relative;box-shadow:inset 0 0 0 2px var(--wood-500)}
+.bsign .prog i{position:absolute;left:3px;top:3px;bottom:3px;max-width:calc(100% - 6px);background:repeating-linear-gradient(90deg,var(--gold) 0 8px,transparent 8px 10px)}
+/* 空位購買面板、沙發面板 */
+.buy-desc{font-size:13.5px;color:var(--cream-2);line-height:1.6;background:var(--outline);padding:8px 10px;margin-top:10px}
+.buy-desc b{color:var(--cream)}
+.facts{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+.facts div{display:flex;align-items:center;gap:8px;background:var(--panel-2);padding:6px 10px;font-size:13px;min-height:34px}
+.facts span{color:var(--muted);font-weight:800;width:74px;flex:none;font-size:12px}
+.facts b{font-weight:900}.facts b.g{color:var(--ok)}
+.btn.buy-go{width:100%;margin-top:12px;min-height:56px;font-size:18px;flex-direction:column;gap:0;line-height:1.15}
+.btn.buy-go small{font-size:11px}
+.eff{display:flex;flex-direction:column;gap:4px}
+.eff div{display:flex;gap:9px;align-items:flex-start;background:var(--panel-2);padding:7px 10px;font-size:12.5px;line-height:1.5;color:var(--cream-2)}
+.eff i{font-style:normal;flex:none;width:20px;height:20px;display:grid;place-items:center;background:#1E4040;color:#A8F0E4;font-weight:900;font-size:12px}
+.eff b{color:var(--cream)}.eff b.g{color:var(--ok)}
+.tag.cash{font-size:11px;padding:4px 6px}
+/* P13b 踢館加入三公、妞妞：玩法鈕色塊（古銅、梅紫）、玩法小圖示（紀錄、結果卡、被踢館小卡） */
+.style-seg i.sw-sg{background:#6E4A1A}.style-seg i.sw-nn{background:#5E2450}
+.gic{image-rendering:pixelated;vertical-align:-3px;margin-right:4px;flex:none}
+.gtag{display:flex;align-items:center;justify-content:center;gap:2px;font-size:12px;font-weight:800;color:var(--cream-2);margin:2px 0 4px}
+/* P13b 三公、妞妞購買面板：上鎖時寫條件（設計稿 e7） */
+.lockbig{margin-top:12px;background:#2A2420;box-shadow:inset 0 0 0 2px #6E6259;padding:10px 12px;color:#D8C6B0;font-size:13px;font-weight:900;display:flex;align-items:center;gap:10px}
+.lockbig canvas{width:28px;height:28px;image-rendering:pixelated}
+.lockbig small{display:block;font-size:11.5px;color:#A8927A;font-weight:800;margin-top:2px}
+/* P13c 奧馬哈、短牌（設計稿 mockup-left.html 的 e1 面板、c5 標籤） */
+:root{--plo:#8FC8FF;--sd:#D8C0FF}
+.tag b.plo{color:var(--plo);font-weight:900}.tag b.sd6{color:var(--sd);font-weight:900}
+.hc3{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.hc{position:relative;min-height:112px;background:var(--panel-2);box-shadow:inset 0 0 0 2px var(--panel-3),inset 0 -4px 0 var(--wood-700);display:flex;flex-direction:column;align-items:center;padding:8px 4px 6px;gap:2px;font-family:inherit;color:var(--cream);border:none}
+.hc canvas{image-rendering:pixelated;height:30px}
+.hc b{font-size:18px;font-weight:900;line-height:1.1}
+.hc small{font-size:11px;color:var(--muted);font-weight:800}
+.hc em{font-style:normal;font-size:11px;font-weight:900;margin-top:auto;padding:3px 6px;background:var(--outline);color:var(--cream-2)}
+.hc.on{background:#16304A;box-shadow:inset 0 0 0 3px var(--plo),inset 0 -4px 0 #0E1E30}
+.hc.on em{background:var(--plo);color:var(--outline)}
+.hc.pend{box-shadow:inset 0 0 0 3px var(--wait),inset 0 -4px 0 var(--wood-700)}
+.hc.pend em{background:var(--wait);color:var(--outline)}
+.hc.lock{background:#2A1E16;color:#8A7460}.hc.lock canvas{filter:grayscale(1) brightness(.6)}
+.hc.lock em{color:#CDB99D;white-space:normal;line-height:1.3;text-align:center}
+.hc.cool{opacity:.55}
+.hc .btn{min-height:40px;margin-top:auto;width:100%;font-size:13px;padding:0 4px;flex-direction:column;gap:0;line-height:1.1}
+.hc .btn small{color:var(--outline);font-size:10px}
+.hc .btn.btn-off small{color:inherit}
+.hc-note{font-size:11.5px;color:var(--cream-2);line-height:1.55;background:var(--outline);padding:6px 9px;margin-top:6px}
+.hc-note b{color:var(--plo)}
+.hc-bar{display:flex;align-items:center;gap:8px;margin-top:6px;padding:7px 10px;font-size:12.5px;font-weight:900;line-height:1.4}
+.hc-bar.pend{background:#3A1E05;color:#FFE2B0;box-shadow:inset 3px 0 0 var(--wait)}
+.hc-bar.cool{background:#16304A;color:#CFE6FF;box-shadow:inset 3px 0 0 var(--plo)}
+.hc-bar .btn{margin-left:auto;min-height:40px;font-size:12px;padding:0 10px}
+.bbjline{display:flex;gap:8px;align-items:center;font-size:12px;font-weight:800;color:#FFE2B0;background:#3A0606;box-shadow:inset 0 0 0 2px var(--brass);padding:6px 9px;margin-top:6px;line-height:1.45}
+.bbjline.off{color:#D8C6B0;background:#2A2420;box-shadow:inset 0 0 0 2px #6E6259}
+.rules .om-rule span{line-height:1.45}
+.rules .om-now{display:block;color:var(--plo);font-size:12px;margin-top:2px}
+.hrow.two.om{flex-direction:column;align-items:stretch;gap:6px}
+.hrow.two.om .hand{flex-wrap:wrap}
+.hrow.two.om .vs{align-self:center}
+
+/* ===== P13d 高額桌：地圖標籤、特效、邊緣小標、面板（美術規範 17-10）=====
+   （Wanda 設計稿 hifx.css 整段搬進來）數字是畫面像素（場景 ×2 之後）。 */
+
+/* ---- 地圖標籤：黑底金框＋金色 VIP 小牌 ---- */
+.tag.hi{background:#17120A;box-shadow:inset 0 0 0 2px #FFC23D,0 0 10px rgba(255,194,61,.35);color:#FFE9B0}
+.tag.hi .seat{color:#FFD66B}
+.tag .vipb{background:#FFC23D;color:#17120A;font-size:10px;font-weight:900;line-height:1;padding:2px 4px;letter-spacing:.5px}
+.tag.hi.off{box-shadow:inset 0 0 0 2px #8A7A6A;color:#CFC3B0}           /* 準備金不足、沒客人 */
+.tag.hi.off .vipb{background:#8A7A6A}
+.tag.hi.off .seat{color:#CFC3B0}
+.tag.hi .warn{color:#FF8A7A}
+.tag.hi.allin{animation:hiTagPulse .5s steps(1) infinite}                 /* 梭哈那局：標籤金框亮暗閃 */
+@keyframes hiTagPulse{50%{box-shadow:inset 0 0 0 2px #FFF6C8,0 0 14px rgba(255,214,107,.8)}}
+
+/* ---- 桌上大字特效（三種共用版型）----
+   位置：桌子中心（百家樂 x+40、y+17；21 點 cx、top+16），translate(-50%,-50%)
+   大字 b：34px 900、2px 黑描邊、下方 3px 黑硬影；小牌 span：15px 900、2px 黑框、3px 黑硬影 */
+.hifx{position:absolute;transform:translate(-50%,-50%);z-index:4;text-align:center;white-space:nowrap;pointer-events:none}
+.hifx b{display:block;font-size:34px;font-weight:900;line-height:1;-webkit-text-stroke:2px #000;paint-order:stroke fill;text-shadow:0 3px 0 #000}
+.hifx span{display:inline-flex;align-items:center;gap:4px;margin-top:4px;font-size:15px;font-weight:900;padding:4px 10px;border:2px solid #000;box-shadow:0 3px 0 #000}
+.hifx.win b{color:#FFD66B}
+.hifx.win span{background:linear-gradient(#FFD66B,#E0A020);color:#2A1500}
+.hifx.lose b{color:#FF5A4A}
+.hifx.lose span{background:#C8403A;color:#fff}
+.hifx .heatb{display:inline-flex;align-items:center;gap:2px;background:#3A1E05;color:#FFB060;padding:1px 6px 1px 3px;margin-left:4px;font-size:12px;font-style:normal;box-shadow:inset 0 0 0 1px #FFA62B}
+.hifx .heatb canvas{width:12px;height:12px;image-rendering:pixelated}
+.hifx.allin b{color:#FFF1D6;font-size:30px}
+.hifx.allin span{background:#17120A;color:#FFD66B;box-shadow:inset 0 0 0 2px #FFC23D,0 3px 0 #000;font-size:13px}
+/* 動畫（整數格跳動，不做平滑縮放）：
+   大贏 2.2 秒、大輸 2.4 秒：0～0.2 秒跳出（.6→1.15→1）、停住、最後 0.4 秒往上 20px 淡出 */
+.hifx.win{animation:hiPop 2.2s steps(22) forwards}
+.hifx.lose{animation:hiPop 2.4s steps(24) forwards}
+.hifx.lose span{animation:hiLate .2s steps(1) both}                      /* 小牌晚 0.2 秒出現 */
+@keyframes hiPop{0%{opacity:0;transform:translate(-50%,-50%) scale(.6)}5%{opacity:1;transform:translate(-50%,-50%) scale(1.15)}9%{transform:translate(-50%,-50%) scale(1)}82%{opacity:1;transform:translate(-50%,-50%)}100%{opacity:0;transform:translate(-50%,calc(-50% - 20px))}}
+@keyframes hiLate{from{visibility:hidden}to{visibility:visible}}
+/* 梭哈：下注階段一直亮著（k 0～5），大字每 0.5 秒白／金換色；發牌時加 .out 0.2 秒消失 */
+.hifx.allin{animation:hiAllinIn .2s steps(2) both}
+.hifx.allin b{animation:hiAllinBlink .5s steps(1) infinite}
+.hifx.allin.out{animation:hiOut .2s steps(2) forwards}
+@keyframes hiAllinIn{from{opacity:0;transform:translate(-50%,-50%) scale(1.3)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@keyframes hiAllinBlink{50%{color:#FFD66B}}
+@keyframes hiOut{to{opacity:0}}
+
+/* ---- 店家大輸：桌邊紅光（HTML 版，畫布上也可以用 HiPx.drawGlow 的 'lose'）----
+   尺寸：百家樂 230×150、21 點 230×170（畫面像素），中心同桌子中心；閃 2 下共 1.2 秒 */
+.hi-redflash{position:absolute;transform:translate(-50%,-50%);pointer-events:none;z-index:3;
+  background:radial-gradient(closest-side,rgba(255,60,40,0) 50%,rgba(255,60,40,.5) 78%,rgba(255,60,40,0) 100%);animation:hiRed 1.2s steps(1) forwards}
+@keyframes hiRed{0%{opacity:1}17%{opacity:.15}34%{opacity:1}50%{opacity:.75}67%{opacity:.45}84%{opacity:.2}100%{opacity:0}}
+
+/* ---- 鏡頭不在高額桌：邊緣小標（沿用 .edge-ping 的閃 3 秒＋停 10 秒）---- */
+.edge-ping.hi-lose{background:#3A0E08;color:#FFD0C8;box-shadow:inset 0 0 0 2px #FF5A4A,2px 0 0 2px var(--outline)}
+.edge-ping.hi-win{background:#2A1E05;color:#FFE9B0;box-shadow:inset 0 0 0 2px #FFC23D,2px 0 0 2px var(--outline)}
+.edge-ping.r{left:auto;right:0;padding:0 6px 0 10px}
+.edge-ping.r.hi-lose{box-shadow:inset 0 0 0 2px #FF5A4A,-2px 0 0 2px var(--outline)}
+.edge-ping.r.hi-win{box-shadow:inset 0 0 0 2px #FFC23D,-2px 0 0 2px var(--outline)}
+/* 在主店但捲到下面看不到高額桌：資訊列下方置中、往上的箭頭 */
+.edge-ping.top{left:50%;transform:translateX(-50%);top:calc(var(--hud-h) + var(--safe-t) + 6px);padding:0 12px}
+
+/* ---- 高額桌面板 ---- */
+.hi-head{background:linear-gradient(#2A2008,#17120A);box-shadow:inset 0 -2px 0 #FFC23D;margin:0 -14px;padding:6px 14px 10px}
+.hi-head .hic{box-shadow:inset 0 0 0 2px #FFC23D}
+.hi-head h2 .vipb{font-size:12px;vertical-align:3px;margin-left:4px}
+.hpl-big{font-size:30px !important;font-weight:900;line-height:1.1}
+.hpl-big.pos{color:#7EE07A}.hpl-big.neg{color:#FF5A4A}   /* 不要用 .up（和升級列 .up 撞名）*/
+.hline{display:block;width:100%;height:70px;margin:6px 0 2px}
+.pl-row .up-c{color:#7EE07A}.pl-row .dn-c.hi{color:#FF6A5A}
+.hi-reserve{display:flex;gap:10px;align-items:flex-start;background:var(--outline);padding:9px 12px;margin-top:8px;box-shadow:inset 3px 0 0 #FFC23D,inset 0 0 0 2px var(--panel-2);font-size:13px;line-height:1.45;color:var(--cream-2)}
+.hi-reserve b{color:#FFD66B}
+.hi-reserve small{display:block;font-size:11px;color:var(--muted);font-weight:800}
+.hi-warn{display:flex;gap:10px;align-items:center;background:#3A0E08;padding:9px 12px;margin-top:10px;box-shadow:inset 0 0 0 2px #FF5A4A;font-size:14px;font-weight:900;color:#FFD0C8}
+.hi-warn small{display:block;font-size:12px;color:#E8B8B0;font-weight:800;margin-top:2px}
+.hi-orange{color:#FFB060 !important}
+
+/* ---- 桌上灰牌（準備金不足）：放桌子中心 ---- */
+.hsign{position:absolute;transform:translate(-50%,-50%);z-index:4;white-space:nowrap;font-size:13px;font-weight:900;padding:6px 10px;background:#17120A;color:#FFE9B0;box-shadow:inset 0 0 0 2px #8A7A6A,0 3px 0 #000;text-align:center;pointer-events:none}
+.hsign small{display:block;font-size:11px;color:#CFC3B0;font-weight:800;margin-top:2px}
+
+@media (prefers-reduced-motion:reduce){.hifx,.hifx b,.hifx span,.hi-redflash,.tag.hi.allin{animation:none !important}.hi-redflash{opacity:0}}
+
+/* ===== P13e 四花色人物（美術規範第 18 節；設計稿 docs/設計稿/P13e_花色人物/）=====
+   給 Stark：整段可以貼到 css/style.css 最後。動畫一律 steps() 整數格跳。 */
+:root{
+  --sp:#9A6ACA; --sp-dk:#2A1838; --sp-soft:#E6D2FF;     /* ♠ 黑桃：紫黑 */
+  --ht:#FF6A80; --ht-dk:#4A1020; --ht-soft:#FFC8D0;     /* ♥ 紅心：酒紅粉 */
+  --dm:#8FE0FF; --dm-dk:#10303E; --dm-soft:#CFF4FF;     /* ♦ 方塊：冰鑽藍（＋香檳金） */
+  --cb:#4CC08A; --cb-dk:#0E2E1E; --cb-soft:#B8F0D0;     /* ♣ 梅花：墨綠 */
+  --fx-good:#7EE07A; --fx-bad:#FF7A6A; --fx-gamble:#FFB060;
+}
+/* 花色字（HTML 裡的 ♠♥♦♣）：黑色花色在深底上加亮邊才看得到 */
+.sgl{font-weight:900;font-style:normal;line-height:1}
+.sgl.spade,.sgl.club{color:#1E1210;text-shadow:1px 0 0 #FFF1D6,-1px 0 0 #FFF1D6,0 1px 0 #FFF1D6,0 -1px 0 #FFF1D6}
+.sgl.heart,.sgl.diamond{color:#FF4A4A;text-shadow:1px 0 0 #FFF1D6,-1px 0 0 #FFF1D6,0 1px 0 #FFF1D6,0 -1px 0 #FFF1D6}
+
+/* ---- 1. 畫面上方小卡（資訊列下方置中；兩位就並排）---- */
+.suit-top{position:absolute;left:8px;right:8px;top:calc(var(--hud-h) + var(--safe-t) + 8px);z-index:4;display:flex;justify-content:center;gap:6px;pointer-events:none}
+.scard{pointer-events:auto;cursor:pointer;flex:0 1 186px;min-width:0;min-height:44px;display:flex;align-items:center;gap:6px;padding:5px 8px 5px 5px;
+  background:var(--s-dk);box-shadow:inset 0 0 0 2px var(--s),0 0 0 2px var(--outline),3px 4px 0 2px rgba(0,0,0,.35)}
+.scard.spade{--s:var(--sp);--s-dk:var(--sp-dk);--s-soft:var(--sp-soft)}
+.scard.heart{--s:var(--ht);--s-dk:var(--ht-dk);--s-soft:var(--ht-soft)}
+.scard.diamond{--s:var(--dm);--s-dk:var(--dm-dk);--s-soft:var(--dm-soft)}
+.scard.club{--s:var(--cb);--s-dk:var(--cb-dk);--s-soft:var(--cb-soft)}
+.scard .hd{width:30px;height:30px;flex:none;background:rgba(0,0,0,.35);box-shadow:inset 0 0 0 1px var(--s);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.scard .hd canvas{width:28px;height:26px;image-rendering:pixelated}
+.scard .tx{min-width:0;flex:1}
+.scard .nm{display:flex;align-items:center;gap:4px;font-size:13px;font-weight:900;color:var(--s-soft);white-space:nowrap;line-height:1.15}
+.scard .nm .tm{margin-left:auto;font-size:12px;color:var(--cream);background:rgba(0,0,0,.4);padding:1px 4px}
+.scard .ef{font-size:10.5px;font-weight:800;line-height:1.3;margin-top:2px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}   /* 最多兩行 */
+.scard .ef .g{color:var(--fx-good)}.scard .ef .b{color:var(--fx-bad)}.scard .ef .r{color:var(--fx-gamble)}
+.scard .ef .half{color:var(--cream);background:#5A4A40;padding:0 3px;margin-right:1px}
+.scard.in{animation:scIn .3s steps(3) both}
+.scard.out{animation:scOut .6s steps(6) forwards}
+.scard.warn .nm .tm{color:#FFD0C8;background:#3A0E08}            /* 剩 30 秒內：時間變紅底 */
+@keyframes scIn{from{transform:translateY(-12px);opacity:0}to{transform:none;opacity:1}}
+@keyframes scOut{to{transform:translateY(-10px);opacity:0}}
+
+/* ---- 2. 進門／離開橫幅：沿用 .bigpot.banner，換成花色色 ---- */
+.bigpot.banner.suit .bp-t{font-size:30px}
+.bigpot.banner.suit .bp-t .sgl{font-size:30px;margin-right:4px}
+.bigpot.banner.suit.spade .bp-t{color:var(--sp-soft)}  .bigpot.banner.suit.spade .bp-x{background:#6A3A8A;box-shadow:inset 0 -3px 0 #3E1E5A,0 0 0 2px var(--outline)}
+.bigpot.banner.suit.heart .bp-t{color:var(--ht-soft)}  .bigpot.banner.suit.heart .bp-x{background:#B8304A;box-shadow:inset 0 -3px 0 #7A1A2E,0 0 0 2px var(--outline)}
+.bigpot.banner.suit.diamond .bp-t{color:var(--dm-soft)}.bigpot.banner.suit.diamond .bp-x{background:#1E6A8A;box-shadow:inset 0 -3px 0 #0E3E52,0 0 0 2px var(--outline)}
+.bigpot.banner.suit.club .bp-t{color:var(--cb-soft)}   .bigpot.banner.suit.club .bp-x{background:#1E5A3A;box-shadow:inset 0 -3px 0 #0E3A22,0 0 0 2px var(--outline)}
+/* 兩位同時／方塊＋梅花：橫幅下面多一行米白小條 */
+.bigpot.banner .bp-x2{display:inline-block;margin-top:5px;font-size:13px;font-weight:900;background:var(--cream);color:var(--outline);padding:3px 10px;white-space:normal;line-height:1.35;box-shadow:0 0 0 2px var(--outline),inset 0 -3px 0 #C9B48E}
+
+/* ---- 3. 高額桌上的小牌「♠ 下注 ×2」「♦ 下注 ×3」（桌子右上角，標籤旁邊）---- */
+.sbet{position:absolute;z-index:3;transform:translate(-50%,-50%);font-size:11px;font-weight:900;padding:3px 6px;white-space:nowrap;line-height:1;pointer-events:none}
+.sbet.spade{background:var(--sp-dk);color:var(--sp-soft);box-shadow:inset 0 0 0 2px var(--sp),0 0 0 1px var(--outline)}
+.sbet.diamond{background:var(--dm-dk);color:var(--dm-soft);box-shadow:inset 0 0 0 2px var(--dm),0 0 0 1px var(--outline);animation:sbetBlink 1s steps(1) infinite}
+@keyframes sbetBlink{50%{box-shadow:inset 0 0 0 2px #FFFFFF,0 0 0 1px var(--outline)}}
+
+/* ---- 4. 場景跳字：進門、離開、被帶走 ---- */
+.sfloat{position:absolute;z-index:4;transform:translateX(-50%);font-size:13px;font-weight:900;white-space:nowrap;pointer-events:none;color:var(--cream);
+  text-shadow:2px 0 0 var(--outline),-2px 0 0 var(--outline),0 2px 0 var(--outline),0 -2px 0 var(--outline);animation:sfUp 1.6s steps(16) forwards}
+.sfloat.bad{color:#FF9A8A}.sfloat.good{color:var(--fx-good)}.sfloat.gold{color:var(--gold);font-size:16px}
+@keyframes sfUp{0%{transform:translate(-50%,0);opacity:1}75%{opacity:1}100%{transform:translate(-50%,-26px);opacity:0}}
+
+/* ---- 5. 點梅花夫人的小視窗（同 .wcard 三層框，框改墨綠）---- */
+.suit-ask{position:absolute;z-index:9;left:50%;transform:translateX(-50%);width:300px;max-width:calc(100% - 16px);background:var(--panel);padding:12px;
+  box-shadow:0 0 0 2px var(--outline),0 0 0 4px var(--cb),0 0 0 6px var(--outline),4px 6px 0 6px rgba(0,0,0,.35)}
+.suit-ask .ask-who{display:flex;align-items:center;gap:10px}
+.suit-ask .ask-who .hd{width:52px;height:52px;flex:none;background:var(--cb-dk);box-shadow:inset 0 0 0 2px var(--cb);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.suit-ask .ask-who .hd canvas{width:42px;height:39px;image-rendering:pixelated}
+.suit-ask .ask-who b{font-size:16px;font-weight:900;color:var(--cb-soft)}
+.suit-ask .ask-who small{display:block;font-size:11px;font-weight:800;color:var(--fx-bad);margin-top:2px}
+.suit-ask .q{margin-top:10px;background:var(--cream);color:var(--outline);font-size:13.5px;font-weight:800;padding:8px 10px;line-height:1.45;position:relative}
+.suit-ask .q:after{content:"";position:absolute;left:22px;top:-7px;border:7px solid transparent;border-top:0;border-bottom-color:var(--cream)}
+.suit-ask .ask-fx{font-size:11.5px;font-weight:800;color:var(--cream-2);margin-top:8px;line-height:1.45}
+.suit-ask .ask-fx b{color:var(--fx-bad)}
+.suit-ask .bb{display:flex;gap:6px;margin-top:10px}
+.suit-ask .bb .btn{min-height:48px;font-size:14px;padding:0 8px;flex-direction:column;gap:0;line-height:1.15}
+.suit-ask .bb .btn-gold{flex:1}
+.suit-ask .bb .btn-ghost{flex:0 0 92px}
+.suit-ask .bb .btn small{font-size:10.5px;font-weight:800;opacity:.8}
+
+/* ---- 6. 高額桌面板多一行「黑桃夫人這一趟／方塊先生這一趟」---- */
+.pl-row.suitln{margin:6px -6px 0;padding:6px;background:var(--s-dk);box-shadow:inset 3px 0 0 var(--s)}
+.pl-row.suitln.spade{--s:var(--sp);--s-dk:var(--sp-dk)}.pl-row.suitln.diamond{--s:var(--dm);--s-dk:var(--dm-dk)}
+.pl-row.suitln span{color:var(--cream);font-weight:900}
+.pl-row.suitln small{display:block;font-size:10.5px;color:var(--cream-2);font-weight:800}
+
+/* ---- 7. 圖鑑「花色貴客」一排（4 格，排在「傳說」後面）---- */
+.dex-sec.suit{color:var(--cream)}
+.dex-sec.suit .sgs{letter-spacing:2px;margin-left:6px}
+.grid.suit4{grid-template-columns:repeat(4,1fr);gap:6px}
+.grid.suit4 .cell{padding:5px 3px 8px}
+.grid.suit4 .cell .nm{font-size:11.5px}
+.cell.suitc{background:var(--s-dk);box-shadow:inset 0 0 0 2px var(--s),inset 0 -4px 0 #000}
+.cell.suitc.spade{--s:var(--sp);--s-dk:var(--sp-dk)}.cell.suitc.heart{--s:var(--ht);--s-dk:var(--ht-dk)}
+.cell.suitc.diamond{--s:var(--dm);--s-dk:var(--dm-dk)}.cell.suitc.club{--s:var(--cb);--s-dk:var(--cb-dk)}
+.cell.suitc .sub{white-space:normal;line-height:1.25}
+.cell.suitc.sil{background:#1A1210;box-shadow:inset 0 0 0 2px #3A2A1E,inset 0 -4px 0 #000}
+/* 稱號「四花色」：四位都見過時，在這排標題下面出一條金牌 */
+.suit-title{margin:8px 10px 0;display:flex;align-items:center;gap:8px;background:linear-gradient(#2A2008,#17120A);padding:8px 10px;box-shadow:inset 0 0 0 2px var(--gold),inset 0 -3px 0 #000}
+.suit-title .st-sg{font-size:18px;letter-spacing:1px;background:var(--cream);padding:2px 5px;box-shadow:0 0 0 2px var(--gold)}
+.suit-title b{font-size:15px;font-weight:900;color:var(--gold)}
+.suit-title small{display:block;font-size:11px;font-weight:800;color:var(--cream-2)}
+.suit-title.todo{background:#22140C;box-shadow:inset 0 0 0 2px var(--panel-3)}
+.suit-title.todo b{color:var(--muted)}
+.suit-title.todo .st-sg{opacity:.5;box-shadow:0 0 0 2px var(--panel-3)}
+
+/* ---- 8. 第一次出現的一次性提示（沿用 .hint 米白框，上面多一排四個花色）---- */
+.hint.suit-hint{max-width:300px}
+.hint.suit-hint .sgs{display:flex;gap:4px;margin-bottom:4px}
+.hint.suit-hint .sgs i{width:22px;height:22px;display:flex;align-items:center;justify-content:center;font-size:15px;background:var(--outline);font-style:normal;box-shadow:inset 0 0 0 2px var(--gold)}
+.hint.suit-hint .sgs i.heart,.hint.suit-hint .sgs i.diamond{color:#FF5A4A}
+.hint.suit-hint .sgs i.spade,.hint.suit-hint .sgs i.club{color:#FFF1D6}
+
+@media (prefers-reduced-motion:reduce){.scard.in,.scard.out,.sbet.diamond,.sfloat{animation:none}}
+
+/* P13g 段位 6、VIP 高額廳開張、升盲門檻／這級上限（Wanda 設計稿；美術規範第 19 節）
+   整份貼到 css/style.css 最後即可。動畫一律 steps() 整數格。 */
+
+/* ---- 1. VIP 高額廳預告牌（段位 5 起，主店高額桌那排上方，兩桌共用一塊，置中在走道 x≈92） ---- */
+.tag.hall-soon{background:#17120A;box-shadow:inset 0 0 0 2px #8A6A2A;color:#E8D6B0;font-size:12px;padding:6px 10px;gap:3px;align-items:center}
+.tag.hall-soon .l1{display:flex;align-items:center;gap:5px;font-weight:900;color:#FFE9B0}
+.tag.hall-soon .vipb{background:#8A6A2A;color:#17120A}              /* 還沒開：VIP 小牌用暗金 */
+.tag.hall-soon .l2{font-size:11px;color:#FFD66B;font-weight:900}
+.tag.hall-soon .l2 i{font-style:normal;color:#B8A27A;font-weight:800}
+.tag.hall-soon small{font-size:10px;color:#A8927A;font-weight:800}
+.tag.hall-soon .lk{width:14px;height:14px;filter:sepia(1) saturate(1.6) brightness(1.05)}
+
+/* ---- 2. 上鎖牌翻面（剪綵 1.7～2.1 秒）：先縮成一條線，換內容，再打開 ---- */
+.flip-out{animation:hallFlipOut .2s steps(2) forwards}
+.flip-in{animation:hallFlipIn .2s steps(2) both}
+@keyframes hallFlipOut{to{transform:translateX(-50%) scaleX(0)}}
+@keyframes hallFlipIn{from{transform:translateX(-50%) scaleX(0)}to{transform:translateX(-50%) scaleX(1)}}
+.slot-btn.flip-in{animation-name:hallFlipInBtn}
+@keyframes hallFlipInBtn{from{transform:translateX(-50%) scaleX(0)}to{transform:translateX(-50%) scaleX(1)}}
+
+/* ---- 3. 橫幅「VIP 高額廳 開張！」金字黑底（2.5 秒） ---- */
+.hall-banner{position:absolute;left:50%;top:14%;z-index:5;transform:translateX(-50%);pointer-events:none;white-space:nowrap;text-align:center;
+  background:#17120A;padding:10px 18px 9px;box-shadow:inset 0 0 0 2px #FFC23D,inset 0 0 0 4px #17120A,inset 0 0 0 6px #9A6A1A,0 4px 0 #160D08;
+  animation:hallBanner 2.5s steps(25) forwards}
+.hall-banner .hb-t{font-size:28px;font-weight:900;color:#FFD66B;letter-spacing:2px;line-height:1.15;
+  text-shadow:2px 0 0 #160D08,-2px 0 0 #160D08,0 2px 0 #160D08,0 -2px 0 #160D08,3px 3px 0 #6A4A10}
+.hall-banner .hb-t .vipb{display:inline-block;vertical-align:5px;margin-right:6px;background:#FFC23D;color:#17120A;font-size:13px;padding:3px 5px;letter-spacing:1px;text-shadow:none}
+.hall-banner .hb-s{font-size:13px;font-weight:900;color:#FFF1D6;margin-top:4px}
+/* 0～0.1 秒從 0.6 倍跳到 1.12、0.2 秒回 1；停到 2.1 秒；最後 0.4 秒往上 16px 淡出 */
+@keyframes hallBanner{0%{opacity:0;transform:translateX(-50%) scale(.6)}4%{opacity:1;transform:translateX(-50%) scale(1.12)}8%{transform:translateX(-50%) scale(1)}84%{opacity:1;transform:translateX(-50%)}100%{opacity:0;transform:translateX(-50%) translateY(-16px)}}
+
+/* ---- 4. 升盲被門檻擋住：灰按鈕＋「還差」小標籤 ---- */
+.blind.gated{flex-wrap:wrap;row-gap:8px}
+.blind.gated .btn-off small{color:#FFB060}
+.need-row{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:8px;border-top:1px dashed #2E9A62}
+.need-row .nk{font-size:12px;font-weight:900;color:#FFB060;margin-right:2px}
+.need{position:relative;display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:0 8px 0 6px;font-size:12px;font-weight:900;
+  background:#3A1E05;color:#FFE2B0;box-shadow:inset 0 0 0 2px #FFA62B,0 2px 0 #160D08;cursor:pointer;white-space:nowrap}
+.need::before{content:"";position:absolute;inset:-7px -2px}          /* 點擊範圍加大到 44px 高 */
+.need canvas{width:16px;height:16px;image-rendering:pixelated;flex:none}
+.need i{font-style:normal;color:#FFB060;font-weight:800}
+.need .go{font-size:14px;line-height:1;color:#FFA62B;margin-left:1px}
+.need:active{transform:translateY(2px);box-shadow:inset 0 0 0 2px #FFA62B}
+.need.ok{background:#163B2A;color:#A6EBC2;box-shadow:inset 0 0 0 2px #2E9A62;cursor:default}   /* 已達成那一樣：綠色打勾、不能點 */
+.need.ok:active{transform:none}
+/* 被點到的那一列：捲過去後橘框閃 3 下（0.9 秒） */
+.up.need-flash{animation:needFlash .9s steps(6)}
+@keyframes needFlash{0%,33%,67%{box-shadow:inset 0 0 0 3px #FFA62B,inset 0 -3px 0 var(--wood-700);background:#4A2E14}17%,50%,84%,100%{box-shadow:inset 0 -3px 0 var(--wood-700)}}
+.blind.need-flash{animation:needFlashB .9s steps(6)}
+@keyframes needFlashB{0%,33%,67%{box-shadow:inset 0 0 0 3px #FFA62B}17%,50%,84%,100%{box-shadow:inset 0 0 0 2px #2E9A62}}
+/* 門檻到了、可以升：按鈕下面一行小字「升了以後：…」 */
+.blind .bn2{font-size:11px;color:#FFE08A;margin-top:3px;font-weight:800}
+
+/* ---- 5. 「已到這級上限」按鈕（灰、可點：點了捲到升盲那列並閃） ---- */
+.btn.btn-cap{background:#3A2A1C;color:#CDB494;border-color:#2A1A10;box-shadow:inset 0 0 0 2px #7A5A3A,inset 0 3px 0 #4A3426;cursor:pointer;font-size:13px;padding:0 8px}
+.btn.btn-cap small{color:#FFB060;font-size:11px;margin-top:1px}
+.btn.btn-cap:active{transform:translateY(2px);border-bottom-width:2px}
+.up .nm .capnote{display:block;font-size:11px;color:#B39270;font-weight:800;line-height:1.3;margin-top:1px}   /* 名稱下面一行，不擠在名稱後面 */
+.up.capped .ef b{color:var(--cream-2)}                            /* 到上限：效果列不再顯示下一級的綠字 */
+.mode.dim{opacity:.45;pointer-events:none}                         /* 到上限時 ×10／最多 變淡 */
+
+/* ---- 6. 一次性提示：沿用 .hint（米白底黃銅框）；開張那則前面加 VIP 小牌 ---- */
+.hint .vipb{display:inline-block;background:#17120A;color:#FFD66B;font-size:10px;font-weight:900;padding:2px 4px;margin-right:4px;vertical-align:1px;box-shadow:inset 0 0 0 1px #FFC23D}
+.hint .need-ic{display:inline-block;background:#3A1E05;color:#FFE2B0;font-size:11px;padding:1px 5px;box-shadow:inset 0 0 0 1px #FFA62B;margin:0 1px}
+
+@media (prefers-reduced-motion:reduce){
+  .flip-out,.flip-in,.up.need-flash,.blind.need-flash{animation:none}
+  .hall-banner{animation:hallBannerRM 2s steps(1) forwards}
+  @keyframes hallBannerRM{0%,99%{opacity:1}100%{opacity:0}}
+}
+/* P13g Stark 補：門檻說明（白話表，撲克桌面板最下面，點開才看）；剪綵中不能點地圖 */
+.gate-help{margin-top:10px;font-size:12px;color:var(--cream-2)}
+.gate-help summary{cursor:pointer;color:var(--brass-light);font-weight:900;min-height:32px;display:flex;align-items:center}
+.gate-help p{margin:4px 0 6px;line-height:1.5}
+.gate-help table{border-collapse:collapse;width:100%}
+.gate-help th,.gate-help td{border:1px solid var(--wood-500);padding:3px 6px;text-align:left}
+.gate-help th{color:var(--brass-light);background:var(--panel-2)}
+.gate-help tr.cur td{color:#FFE08A;font-weight:900}

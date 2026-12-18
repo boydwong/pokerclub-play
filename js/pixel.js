@@ -284,6 +284,7 @@ function drawRows(ctx,rows,x,y,g,maxRow,outline=true){
 /* g.cheer=true：站起來、雙手舉高、跳（大底池時） */
 function cheerRows(R){const P=clone(R);setCh(P,11,1,'.');setCh(P,11,10,'.');setCh(P,8,1,'s');setCh(P,8,10,'s');setCh(P,9,1,'c');setCh(P,9,10,'c');setCh(P,7,1,P[7][1]==='.'?'s':P[7][1]);setCh(P,7,10,P[7][10]==='.'?'s':P[7][10]);return P}
 function drawGuest(ctx,g,x,y,view,t,maxRow){
+  if(g.suit&&typeof SuitPx!=='undefined'){SuitPx.drawFig(ctx,g.suit,x,y,view,t,maxRow,{cheer:!!g.cheer});return}   // P13e 花色貴客：新長相＋頭上徽章（美術規範 18）
   const base=view==='back'?BASE_BACK:BASE_FRONT;
   let R=styleRows(base,g,view==='back');
   if(g.cheer){R=cheerRows(R);const jump=t!=null&&((t+g.phase)%4<2)?2:0;drawRows(ctx,R,x,y-4-jump,g,maxRow==null?null:Math.min(16,maxRow+4));return}
@@ -308,6 +309,7 @@ function box(ctx,x,y,w,h,fill,hi){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,w+2,h+2
 const GAME={
   holdem:{name:'德州撲克',felt:'#1E7A4C',hi:'#2A9460',line:'#35A86E',dim:'#1F4A38',dimLine:'#2B5E47',hole:2,tag:'#35A86E'},
   omaha:{name:'奧馬哈',felt:'#1F5E9C',hi:'#2C74B8',line:'#4A90D9',dim:'#1E3A5A',dimLine:'#2A4C72',hole:4,tag:'#4A90D9'},
+  short:{name:'短牌',felt:'#5A3A8A',hi:'#6E4AA4',line:'#9A7AD0',dim:'#3A2A5A',dimLine:'#4A3A6A',hole:2,tag:'#B89AE8'},   // P13c 短牌桌（美術規範 17-4）
   blackjack:{name:'21 點',felt:'#8A2232',hi:'#A8303E',line:'#FFC23D',tag:'#E04A5A'},
   baccarat:{name:'百家樂',felt:'#145C50',hi:'#1C7464',line:'#FFC23D',tag:'#2FB5A8'}
 };
@@ -344,8 +346,10 @@ function drawTable(ctx,tb,t){
     return;
   }
   const dim=state==='wait';const occ=i=>tb.seated.includes(i);const F=GAME[tb.game||'holdem'];
+  // P13c：seatSet＝這張桌有哪些座位（奧馬哈 5 張 8 人、6 張／短牌 6 人；沒給＝9 個全有）
+  const has=i=>!tb.seatSet||tb.seatSet.includes(i);
   // 1) 遠側、兩端的空椅背
-  SEATS.forEach((s,i)=>{if(occ(i)||s.side==='near')return;const[x,y]=seatHead(tb,s);drawChairBack(ctx,x,y+5)});
+  SEATS.forEach((s,i)=>{if(occ(i)||s.side==='near'||!has(i))return;const[x,y]=seatHead(tb,s);drawChairBack(ctx,x,y+5)});
   // 2) 遠側客人＋兩端客人＋荷官（先畫，桌子蓋住下半身）
   SEATS.forEach((s,i)=>{if(!occ(i)||s.side==='near')return;const[x,y]=seatHead(tb,s);
     if(s.side==='end')drawChairBack(ctx,x,y+10);
@@ -375,7 +379,8 @@ function drawTable(ctx,tb,t){
     const shown=t==null?5:3+((t>>3)%3);
     for(let k=0;k<shown;k++)cardAt(cx-14+k*6,cy-5,true,k%2===1);
     chipAt(cx-6,cy+7,'#D9483A',3);chipAt(cx,cy+8,'#FFC23D',2);chipAt(cx+6,cy+7,'#3D7BE0',2);
-    const hole=F.hole;SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);for(let h=0;h<hole;h++)miniCard(px-hole-1+h*3,py-2)});
+    // 手牌：2 張每張 3 格；奧馬哈 4～6 張每張錯開 2 格疊成扇形（數得出幾張；設計稿 drawSpecial）
+    const hole=tb.hole||F.hole,step=hole>2?2:3,HW=(hole-1)*step+3;SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);for(let h=0;h<hole;h++)miniCard(px-(HW>>1)+h*step,py-2)});
     ctx.fillStyle=OUT;ctx.fillRect(cx+18,cy+5,5,5);ctx.fillStyle='#FFF1D6';ctx.fillRect(cx+19,cy+6,3,3); // 莊家鈕
   }else{
     cardAt(cx-2,cy-12,false); // 一疊沒發的牌
@@ -383,7 +388,7 @@ function drawTable(ctx,tb,t){
   }
   // 5) 近側：客人背影（蓋在桌邊）＋椅背在前；空位畫椅子
   SEATS.forEach((s,i)=>{if(s.side!=='near')return;const[x,y]=seatHead(tb,s);
-    if(!occ(i)){drawChairBack(ctx,x,y+6);return}
+    if(!occ(i)){if(has(i))drawChairBack(ctx,x,y+6);return}
     drawGuest(ctx,tb.guests[i],x,y,'back',t,13);drawChairBack(ctx,x,y+11)});
   // 6) 等待：耐心條＋「…」泡泡
   if(dim){SEATS.forEach((s,i)=>{if(!occ(i))return;const g=tb.guests[i];const[x,y]=seatHead(tb,s);
@@ -489,6 +494,7 @@ function buildPath(pts){const out=[];
   return out}
 function drawWalker(ctx,wk,t){
   const st=wk.st||wk.path[((t||0)+wk.off)%wk.path.length];const g=wk.g;/* 遊戲裡的客人直接給目前位置 wk.st */const back=st.dir==='up';
+  if(g.suit&&typeof SuitPx!=='undefined'){SuitPx.drawFig(ctx,g.suit,st.x,st.y,back?'back':'front',t,null,{walk:!!st.m});return}   // P13e 花色貴客走路
   let R=wk.staff?(back?clone(BASE_BACK):DEALER_ROWS(false)):clone(back?BASE_BACK:BASE_FRONT);
   if(wk.staff&&back){R[9]='..vvvvvvvv..';R[10]='.vvvvvvvvvv.';R[11]='.svvvvvvvvs.';R[12]='..vvvvvvvv..'}
   R=styleRows(R,g,back);
@@ -568,17 +574,20 @@ function drawBubbleQ(c,x,y){c.fillStyle=OUT;c.fillRect(x,y-1,8,9);c.fillRect(x-1
   c.fillStyle='#55331C';c.fillRect(x+3,y+1,2,1);c.fillRect(x+5,y+2,1,1);c.fillRect(x+4,y+3,1,1);c.fillRect(x+4,y+5,1,1)}
 function chipPile(c,x,y,n,col){for(let i=0;i<n;i++){c.fillStyle=OUT;c.fillRect(x-1,y-i*2-1,7,3);c.fillStyle=col;c.fillRect(x,y-i*2,5,1);c.fillStyle='#FFF1D6';c.fillRect(x+1,y-i*2,1,1)}}
 
-/* ---- 名氣段位徽章 12×12，5 階：木 → 銅 → 銀 → 金 → 金框紫寶石 ---- */
+/* ---- 名氣段位徽章 12×12：木 → 銅 → 銀 → 金 → 金框紫寶石 → 黑金紅寶石（P13g 段位 6，老闆選方案 A；美術規範第 19 節）----
+   c＝寶石中心色（沒給就用 l）；x＝額外補格 [[x,y,色], …]。之後段位 7～9 只要在清單後面加一列（寶石換祖母綠／藍寶石／鑽石）
+   清單沒有的段位 → 退回用最後一枚（不報錯、不空白） */
 const BADGE=['.oooooooooo.','olbbbbbbbbdo','olbbbggbbbdo','olbbgllgbbdo','olbbgllgbbdo','olbbbggbbbdo','olbbbbbbbbdo','.olbbbbbbdo.','.olbbbbbbdo.','..olbbbbdo..','...oddddo...','....oooo....'];
 const BADGE_TIERS=[
   {b:'#9C6534',l:'#D08A48',d:'#5E3820',g:'#E8CFA6'},
   {b:'#C77B30',l:'#F0A860',d:'#7A4A1E',g:'#FFF1D6'},
   {b:'#A8B0BC',l:'#E8EEF6',d:'#5A6270',g:'#3D7BE0'},
   {b:'#FFC23D',l:'#FFE08A',d:'#D98A1E',g:'#E04A3A'},
-  {b:'#FFC23D',l:'#FFF6C8',d:'#8A4E12',g:'#9B59D0'}];
-function paintBadge(cv,tier){const P=BADGE_TIERS[Math.max(0,Math.min(4,tier))];const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);
-  BADGE.forEach((row,j)=>{for(let i=0;i<12;i++){const ch=row[i];if(ch==='.')continue;c.fillStyle=ch==='o'?OUT:P[ch];c.fillRect(i,j,1,1)}});
-  if(tier===4){c.fillStyle='#FFF6C8';c.fillRect(2,2,1,1);c.fillRect(9,2,1,1)}}
+  {b:'#FFC23D',l:'#FFF6C8',d:'#8A4E12',g:'#9B59D0',x:[[2,2,'#FFF6C8'],[9,2,'#FFF6C8']]},
+  {b:'#26202C',l:'#FFD66B',d:'#9A6A1A',g:'#E0304A',c:'#FF9AAA',x:[[2,2,'#FFF6C8'],[9,2,'#FFF6C8'],[3,8,'#FFC23D'],[4,8,'#FFC23D'],[5,8,'#FFC23D'],[6,8,'#FFC23D'],[7,8,'#FFC23D'],[8,8,'#FFC23D']]}];
+function paintBadge(cv,tier){const P=BADGE_TIERS[Math.max(0,Math.min(BADGE_TIERS.length-1,tier|0))];const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);
+  BADGE.forEach((row,j)=>{for(let i=0;i<12;i++){const ch=row[i];if(ch==='.')continue;let col=ch==='o'?OUT:P[ch];if(ch==='l'&&(j===3||j===4)&&i>3&&i<8)col=P.c||P.l;c.fillStyle=col;c.fillRect(i,j,1,1)}});
+  (P.x||[]).forEach(([x,y,col])=>{c.fillStyle=col;c.fillRect(x,y,1,1)})}
 
 /* ---- 段位 5：店門口金色招牌；圖鑑全收錄：牆上名人牆 ---- */
 function drawGoldSign(ctx,x,y){box(ctx,x,y,30,9,'#FFC23D','#FFF6C8');ctx.fillStyle='#D98A1E';ctx.fillRect(x,y+8,30,1);
@@ -589,5 +598,5 @@ function drawFameWall(ctx,x,y){box(ctx,x,y,26,14,'#3C2414');ctx.fillStyle='#FFC2
 
 ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
   return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,shade,styleRowsV2,DEALER_LOOKS,dealerLook,tempDealerLook,drawSpadeAura,drawSpadeCard,
-    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
+    has,cheerRows,GUEST_LOOKS,typedLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
 })();

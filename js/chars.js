@@ -130,9 +130,9 @@ const Chars = (() => {
   // ================= 傳說客人「黑桃夫人」=================
   const realDay = () => { const d = new Date(DeviceClock.now()); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate(); };
   const L = () => { const s = st(); if (!s.legend || typeof s.legend !== 'object') s.legend = { lastDay: null, rollDay: null }; return s.legend; };
+  // P13e（企劃 95-2）：段位 5、收錄 15 位、深夜擲骰的門檻拿掉，改成「花色人物已解鎖（任一張高額桌開張）」＋今天還沒來過
   function legendReady() {
-    const s = st(), c = LEG();
-    return on() && s.fameTierLv >= c.needFameLv && (!c.needTimeSlots || Game.timeSlotsUnlocked()) && Game.codexGotCount() >= c.needCollected && L().lastDay !== realDay();
+    return on() && typeof Suits !== 'undefined' && Suits.unlocked() && L().lastDay !== realDay();
   }
   const legendHere = () => st().tables.some(t => t.guests.some(g => g.typeId === LEG().id));
   // 盲注最高的撲克桌（同盲注比牌桌等級）
@@ -145,7 +145,7 @@ const Chars = (() => {
     const s = st(), ti = topTable(), t = s.tables[ti];
     if (!Sim.freeSeats(t).length) {
       // 那桌滿了：請一位散客讓座（不扣熱度，散客回到等位）
-      const g = t.guests.filter(x => x.kind !== 'whale' && x.typeId !== LEG().id && !x.friend).sort(() => Math.random() - 0.5)[0];
+      const g = t.guests.filter(x => x.kind !== 'whale' && x.typeId !== LEG().id && !x.friend && !x.suit).sort(() => Math.random() - 0.5)[0];
       if (!g) return false;
       t.guests.splice(t.guests.indexOf(g), 1);
       if (g.typeId) s.waitlist.push({ typeId: g.typeId, table: null, notBefore: s.clubAgeSec + 2, until: s.clubAgeSec + CONFIG.guest.patienceSec });
@@ -159,7 +159,10 @@ const Chars = (() => {
     return true;
   }
   // 每一步（Sim.step 呼叫）：遊戲時間到 23:00 擲一次（畫面開著才算；離線、切背景補時間都不出現）
+  // P13e：上面這條「遊戲 23:00 擲 15%、坐撲克桌」的深夜路線關掉；黑桃夫人改由 js/suits.js 和其他花色人物一起抽、坐高額桌
+  //（spawnLegend 只留給舊存檔與除錯；她坐撲克桌時已沒有底池效果，離開照樣 +30U）
   function tick() {
+    if (typeof CONFIG_LEFT !== 'undefined' && CONFIG_LEFT.suits) return;
     if (!on() || Sim.backgroundFF) return;
     const s = st(), gm = Game.gameMinutes(), hour = Math.floor(gm / 60) % 24, day = Math.floor(gm / 1440);
     if (hour !== LEG().rollAtGameHour || L().rollDay === day) return;
@@ -207,7 +210,7 @@ const Chars = (() => {
   // clearSeats：指定桌在座的非大戶客人全部起身離開（回到街上，不進等位）
   function clearSeats(ti) {
     const t = st().tables[ti]; if (!t) return 0;
-    const list = t.guests.filter(g => g.kind !== 'whale' && g.typeId !== LEG().id && !g.friend);   // P11b 好友不會被請走
+    const list = t.guests.filter(g => g.kind !== 'whale' && g.typeId !== LEG().id && !g.friend && !g.suit);   // P13e 花色人物也不會被請走   // P11b 好友不會被請走
     list.forEach(g => Sim.leave(t, g, 'event'));
     return list.length;
   }

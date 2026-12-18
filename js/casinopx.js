@@ -180,5 +180,5 @@ const CasinoPx = (() => {
   Px.ICONS.bac = { p: { o: OUT, w: '#A86A36', g: '#145C50', b: '#3D7BE0', r: '#E04A3A', c: '#FFF1D6' }, r: ['..............', '..............', '..oooooooooo..', '.owwwwwwwwwwo.', 'owgbbbgggrrrwo', 'owgccgggggccwo', 'owgccgggggccwo', 'owggggggggggwo', '.owwwwwwwwwwo.', '..oooooooooo..', '..............', '..............', '..............', '..............'] };
   Px.ICONS.pair = { p: { o: OUT, c: PAL.card, r: '#D9483A', y: '#FFC23D' }, r: ['............y.', '.ooooooo...yyy', '.occcccco...y.', '.ocrcrcco.....', '.ocrooooooo...', '.occocccccco..', '.occocrcrcco..', '.occocrcrcco..', '.ooooccrccco..', '....occccco...', '....occccco...', '....ooooooo...', '..............', '..............'] };
 
-  return { BJ_R, BJ_A, BAC_W, BAC_H, drawBJ, drawBac, drawArchOpen, chipStack, faceCard };
+  return { BJ_R, BJ_A, BAC_W, BAC_H, drawBJ, drawBac, drawArchOpen, chipStack, faceCard, backCard, fillStadium, roundPh, dashStadium };   // P13b：左欄三公／妞妞桌共用畫法
 })();

@@ -149,11 +149,12 @@ const Raid = (() => {
   //      shield（對方 raidshield { last 毫秒, day, wins } 或 null）, now（伺服器毫秒）, day（今天）, hit（今天踢過他）, used（今天派了幾次）, coins（我的現金）}
   // 回傳 { why: null|'tier'|'bind'|'old'|'newbie'|'noCasino'|'shield'|'full'|'hit'|'used'|'vault'|'coins', left（保護剩幾毫秒）}
   // 對方開了哪幾種娛樂桌（踢館只能用對方開了的那種玩）：照 CONFIG_RAID.styles 的順序（百家樂在前）
-  // casino＝look 的 c 旗標（Social.cleanPub 的 casino）：位元 1＝21 點、位元 2＝百家樂；和 firestore.rules validRaid 的 look 檢查一樣
-  const STYLE_BIT = { bj: 1, bac: 2 };
+  // casino＝look 的 c 旗標（Social.cleanPub 的 casino）：位元 1＝21 點、2＝百家樂、4＝三公、8＝妞妞（P13b）；和 firestore.rules validRaid 的 look 檢查一樣
+  const STYLE_BIT = { bj: 1, bac: 2, sg: 4, nn: 8 };
+  const STYLE_ORDER = ['bac', 'bj', 'sg', 'nn'];
   function openStyles(casino) {
     const c = Number.isInteger(casino) ? casino : 0;
-    return ['bac', 'bj'].filter(s => (c & STYLE_BIT[s]) !== 0);
+    return STYLE_ORDER.filter(s => (c & STYLE_BIT[s]) !== 0);
   }
   const styleOpen = (casino, style) => openStyles(casino).includes(style);
   function kickBlock(o, cfg) {
@@ -162,7 +163,7 @@ const Raid = (() => {
     if (!o.bound) return { why: 'bind' };
     if (!isNum(o.cash)) return { why: 'old' };
     if ((o.tierLv || 0) < need) return { why: 'newbie' };
-    if (!openStyles(o.casino).length) return { why: 'noCasino' };   // P12 修正（老闆）：對方兩種娛樂桌都沒開＝不能踢
+    if (!openStyles(o.casino).length) return { why: 'noCasino' };   // P12 修正（老闆）：對方娛樂桌都沒開＝不能踢
     const sh = o.shield;
     // P12 補充 2（老闆）：復仇不管對方的 6 小時保護（一天 4 次、保險箱照樣擋）
     if (!o.rv && sh && isNum(sh.last)) {
@@ -183,6 +184,7 @@ const Raid = (() => {
   // 百家樂：點數＝和的個位數（K、Q＝0）；21 點：K、Q＝10、A＝11
   function hands(style, win, rnd) {
     const r = isNum(rnd) ? rnd : 0;
+    if (style === 'sg' || style === 'nn') return handsSgNn(style, win, r);
     const BAC = { win: [[['3', 0], ['5', 1], ['2', 1], ['3', 0]], [['4', 1], ['4', 0], ['A', 0], ['5', 1]], [['9', 0], ['K', 1], ['3', 1], ['3', 0]]],
       lose: [[['A', 1], ['3', 0], ['4', 0], ['5', 1]], [['2', 0], ['Q', 1], ['K', 0], ['7', 1]], [['5', 1], ['A', 0], ['9', 0], ['Q', 1]]] };
     const BJ = { win: [[['K', 0], ['Q', 1], ['9', 0], ['9', 1]], [['A', 1], ['9', 0], ['K', 1], ['8', 0]], [['K', 1], ['9', 0], ['8', 0], ['9', 1]]],
@@ -193,6 +195,32 @@ const Raid = (() => {
     const sum = cs => { const t = cs.reduce((a, x) => a + v(x[0]), 0); return style === 'bj' ? t : t % 10; };
     const a = [h[0], h[1]], b = [h[2], h[3]];
     return { a, b, sa: sum(a), sb: sum(b) };
+  }
+
+  // P13b 三公、妞妞的過場牌（企劃 89-4）：每種玩法贏、輸各 3 組固定牌，照 rnd 挑一組
+  // 回傳 { a: 我方, b: 對方（每張 [牌面, 紅色, 花色]）, sa, sb（三公＝點數、妞妞＝牛幾 0～10）, la, lb（牌型文字）, ga, gb（妞妞湊牛的 3 張在前＝3，無牛＝0）}
+  // la、lb 用 js/sgnn.js 的規則算出來（不是手寫），測試會檢查「贏的組合真的贏」
+  const SG_CUT = {
+    win: ['K♠ Q♥ K♦|9♠ 9♥ A♣', 'Q♠ 4♥ 5♣|3♦ 4♠ A♥', 'K♣ Q♦ 8♠|5♥ 2♠ Q♣'],
+    lose: ['2♠ 3♥ A♣|K♦ Q♠ 7♥', '9♠ 9♦ 9♣|K♥ K♣ Q♦', 'Q♠ 5♥ 2♣|Q♥ 4♠ 4♦'],
+  };
+  const NN_CUT = {
+    win: ['7♠ 3♥ K♦ K♣ Q♥|9♠ 8♥ 2♣ 5♦ A♠', '4♥ 6♠ K♣ 9♦ 8♠|3♠ 7♦ Q♣ A♥ 2♠', '2♦ 8♣ K♠ 6♥ 3♣|A♦ 9♥ K♥ 2♣ 4♠'],
+    lose: ['A♣ 2♥ 3♠ 4♦ K♠|7♥ 3♣ Q♠ 5♠ K♥', '6♦ 4♣ Q♥ 3♥ 2♦|K♦ Q♣ K♣ 5♥ 5♣', '9♣ A♠ K♥ 3♦ 3♠|8♦ 2♥ Q♦ 4♥ 4♣'],
+  };
+  const SG_LIB = () => (typeof SgNn !== 'undefined' ? SgNn : (typeof require === 'function' ? require('./sgnn.js') : null));
+  function handsSgNn(style, win, r) {
+    const L = SG_LIB(), set = (style === 'sg' ? SG_CUT : NN_CUT)[win ? 'win' : 'lose'];
+    const [A, B] = set[Math.min(set.length - 1, Math.floor(r * set.length))].split('|').map(x => L.hand(x));
+    const out = c => [L.RANKS[c.r], L.red(c) ? 1 : 0, L.SUITS[c.s]];
+    if (style === 'sg') {
+      const ea = L.sgEval(A), eb = L.sgEval(B);
+      return { a: A.map(out), b: B.map(out), sa: ea.pts, sb: eb.pts, la: ea.label, lb: eb.label, ga: 0, gb: 0 };
+    }
+    // 妞妞：湊牛的 3 張排前面（固定牌本來就這樣排；無牛照原順序）
+    const ea = L.nnEval(A), eb = L.nnEval(B);
+    const ord = (h, e) => e.order.map(i => h[i]);
+    return { a: ord(A, ea).map(out), b: ord(B, eb).map(out), sa: ea.niu, sb: eb.niu, la: ea.label, lb: eb.label, ga: ea.group, gb: eb.group };
   }
 
   // ================= 日期、週（企劃 59、61-2）=================
