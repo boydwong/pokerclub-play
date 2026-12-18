@@ -412,7 +412,7 @@ const UI = (() => {
     if (act === 'level') ok = Game.buyTableLevels(t, Number(b.dataset.n || 1));
     if (act === 'dealer') ok = Game.buyDealer(t);
     if (act === 'service') ok = Game.buyService(t);
-    if (act === 'tier') { if (Game.tierUpState(t).reason === 'need') st().flags.gateTapped = true; ok = Game.buyTierUp(t); }
+    if (act === 'tier') { if (Game.tierUpState(t).reason === 'need') { st().flags.gateTapped = true; Game.save(); } ok = Game.buyTierUp(t); }
     if (ok) { Game.save(); renderSheet(); checkHints(); }
   }
 
@@ -762,7 +762,8 @@ const UI = (() => {
     { id: 'dealer', when: () => Game.dealerVisible(), text: () => p9On() ? dealerHintText() : CONFIG.hints.dealer, target: () => ({ el: '[data-row="dealer"]', map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) }) },
     { id: 'milestone', when: () => st().tables.some(t => t.tableLevel >= 10), text: () => fill(CONFIG.hints.milestone, { lv: 10, next: 25 }), target: () => ({ map: Scene.tablePoint(firstTableWhere(t => t.tableLevel >= 10)) }) },
     { id: 'newTable', when: () => st().tables.length === 1 && (st().coins >= CONFIG.unlocks.newTableHintCoins || st().flags.firstFull), text: () => CONFIG.hints.newTable, target: () => ({ map: Scene.emptyPoint(), scrollEmpty: true }) },
-    { id: 'service', when: () => Game.serviceVisible(), text: () => p9On() ? CONFIG_P5.hints.seat : CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
+    { id: 'service', when: () => Game.serviceVisible() && (p9On() || st().tables.some(t => t.serviceLv < Game.seatCap(t))),   // 非 P9：這級還不能升（座椅上限 0）時不跳，免得指向灰按鈕
+       text: () => p9On() ? CONFIG_P5.hints.seat : CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
     // P4：熱度提示只說前半句，後半句（活動即將開放）移到段位 3（企劃第 18 節）
     { id: 'heat', when: () => Game.heatVisible(), text: () => Game.p4On() ? CONFIG_P4.hints.heatOnly : CONFIG.hints.heat, target: () => ({ el: Game.p4On() ? '#p4Heat' : '#heatWrap' }) },
     // P13g 升盲門檻：第一次被擋（指著「還差」那排）、第一次升盲成功（指著升盲那格）

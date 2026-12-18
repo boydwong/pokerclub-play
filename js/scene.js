@@ -1260,7 +1260,18 @@ const Scene = (() => {
   }
 
   // ---- 跳字 ----
+  // 大字（cls='big'）同一桌（同位置）不疊：前一個還在播就排在它後面播（每個 1.8 秒）
+  const bigNext = {};
   function floatText(lx, ly, text, cls) {
+    if (!layer) return;
+    if (cls === 'big') {
+      const key = Math.round(lx) + '_' + Math.round(ly), now = performance.now(), at = Math.max(now, bigNext[key] || 0);
+      bigNext[key] = at + 1800;
+      if (at > now + 16) { setTimeout(() => floatNow(lx, ly, text, cls), at - now); return; }
+    }
+    floatNow(lx, ly, text, cls);
+  }
+  function floatNow(lx, ly, text, cls) {
     if (!layer) return;
     const f = document.createElement('div');
     f.className = 'float num ' + (cls || '');

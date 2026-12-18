@@ -1381,7 +1381,7 @@ CONFIG_RAID.text = {
   failShield: '對方剛好進入保護時間，這次沒有出發，出場費沒有扣。',
   failFull: '對方今天已經被踢成功 4 次（一天最多 4 次），這次沒有出發，出場費沒有扣。',   // P12 補充 2
   failNet: '網路不穩，這次沒有出發，出場費沒有扣。',
-  failDenied: '踢館沒送出（伺服器拒絕），沒有扣錢，請回報 Captain。',   // P12 修正：Firestore permission-denied
+  failDenied: '踢館沒送出（伺服器拒絕），沒有扣錢，請稍後再試，若一直發生請告訴店長（遊戲作者）。',   // P12 修正：Firestore permission-denied
   failOther: '踢館沒送出（錯誤代碼 {code}），沒有扣錢，請稍後再試。',
   failStyle: '對方沒開這種娛樂桌，換一種玩法再出發。',
   // P12 補充 2b：復仇被伺服器拒絕時，查得出的白話原因（都沒有扣錢）

@@ -133,7 +133,7 @@ const Suits = (() => {
   function spawn(id, opt) {
     opt = opt || {};
     const x = X(), s = st(), cfg = C()[id];
-    const e = { id, at: x.clock, until: x.clock + cfg.staySec, where: null, cashAtArrive: Math.max(0, s.coins), pl: 0, stolen: 0, heat: 0, gid: null };
+    const e = { id, at: x.clock, until: x.clock + cfg.staySec, where: null, cashAtArrive: Math.max(0, s.coins), day: today(), pl: 0, stolen: 0, heat: 0, gid: null };
     if (id === 'spade' || id === 'diamond') {
       const k = hiTableFor(id);
       if (!k) return null;
@@ -224,7 +224,7 @@ const Suits = (() => {
       out.coins = Price.of(CONFIG_CHARS.legend.leaveCoinsM);
       Game.earn(out.coins);
     }
-    if (e.id === 'diamond') {
+    if (e.id === 'diamond' && (!e.day || e.day === today())) {   // 跨半夜那趟：輸額屬於進場那天，不記到新的一天
       const D = dia();
       D.lost += Math.max(0, -e.pl);
       if (D.lost >= diaCap() * 0.99 && !x.capHint) { x.capHint = true; x.capHintDue = true; }
@@ -363,7 +363,7 @@ const Suits = (() => {
       const P = Array.isArray(src.present) ? src.present : [];
       if (P.some(e => e && e.id === 'spade')) x.owed = 1;
       // 方塊先生在場時重整：這一趟店輸的錢要算進今天的額度（不然重整就能繞過 40% 上限；同一天才加）
-      if (x.dia.day === today()) P.forEach(e => { if (e && e.id === 'diamond' && typeof e.pl === 'number' && e.pl < 0) x.dia.lost += -e.pl; });
+      if (x.dia.day === today()) P.forEach(e => { if (e && e.id === 'diamond' && typeof e.pl === 'number' && e.pl < 0 && (!e.day || e.day === today())) x.dia.lost += -e.pl; });
       if (P.length || src.away === true) x.away = true;
       x.awayCoins = 0;
     }

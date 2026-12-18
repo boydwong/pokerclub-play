@@ -132,8 +132,8 @@ const P9UI = (() => {
       }
       if (isSub(a) !== isSub(b)) return isSub(a) ? 1 : -1;
       if (isSub(a)) return byPlace(a, b);
-      const dir = sortBy === 'starAsc' ? -1 : 1;
-      return dir * (b.star - a.star) || dir * (b.lv - a.lv) || byPlace(a, b);
+      const dir = sortBy === 'starAsc' ? -1 : 1;   // 星級↑：星級低→高，但同星級內等級仍是高的在前（老闆 12/19）
+      return dir * (b.star - a.star) || (b.lv - a.lv) || byPlace(a, b);
     });
     return rows;
   }

@@ -393,7 +393,7 @@ const LeftUI = (() => {
       }
       case 'xpLevel': if (Game.buyTableLevels(t, Number(b.dataset.n || 1))) Game.save(); else UI.toast(t.tableLevel >= Game.levelCap(t) ? '這級盲注已經升滿了' : '金幣不夠'); return 'render';
       case 'xpSvc': if (Game.buyService(t)) Game.save(); else UI.toast(t.serviceLv >= Game.seatCap(t) ? '這級盲注已經升滿了' : '金幣不夠'); return 'render';
-      case 'xpTier': if (Game.tierUpState(t).reason === 'need') st().flags.gateTapped = true; if (Game.buyTierUp(t)) Game.save(); return 'render';
+      case 'xpTier': if (Game.tierUpState(t).reason === 'need') { st().flags.gateTapped = true; Game.save(); } if (Game.buyTierUp(t)) Game.save(); return 'render';
       case 'xpDealer': if (Game.buyDealer(t)) Game.save(); return 'render';
     }
     return false;

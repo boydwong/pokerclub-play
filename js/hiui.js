@@ -69,7 +69,8 @@ const HiUI = (() => {
     setText(q('hSub'), (n ? '營業中' : ok ? '沒有客人' : '準備金不足') + `・${n}/${seats} 人・只有大戶`);
     setHTML(q('hWarn'), ok ? '' : `<div class="hi-warn">${LOCK}<div>${H().text.noReserve}<small>現金至少要 ${Fmt.num(Math.ceil(HiCasino.needCash(k)))} 才有大戶上桌（每局下注上限＝現金的 ${Math.round(HiCasino.capRate(k) * 100)}%）</small></div></div>`);
     setText(q('hSeat'), n + '/' + seats);
-    setText(q('hBet'), Fmt.num(HiCasino.baseBet(k)));
+    { const sm = typeof Suits !== 'undefined' ? Suits.tableMods(k) : null, mul = sm && sm.betMult > 1 ? sm.betMult : 1;   // 黑桃夫人／方塊先生在這桌：每注 ×2／×3
+      setHTML(q('hBet'), Fmt.num(HiCasino.baseBet(k) * mul) + (mul > 1 ? ` <small>×${mul}</small>` : '')); }
     setHTML(q('hSuit'), suitLine(k));   // P13e 黑桃夫人／方塊先生「這一趟」
     const S = HiCasino.stats(k);
     const se = q('hSess'); setText(se, money(S.sess)); se.className = 'v hpl-big ' + (S.sess < 0 ? 'neg' : 'pos');
