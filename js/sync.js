@@ -82,8 +82,11 @@ const Sync = (() => {
 
   // ---- 把雲端那份放進本機，重新整理載入 ----
   function adoptCloud(doc) {
+    if (Gate.localNewer()) { Gate.stop(); return; }   // T0：另一個分頁已經用新版存過本機 → 不能蓋掉
     reconciled = false;                      // 重新整理前不要再上傳
     const d = Object.assign({}, doc.data);
+    delete d.baseFmt;                        // T0：這份就是雲端的，不用再跟雲端比版本
+    d.fmt = Math.max(Gate.verOf(d), doc.v || 1);
     d.ownerUid = Cloud.user.uid;
     d.rev = d.rev || 0;
     d.syncedRev = d.rev;
@@ -104,19 +107,23 @@ const Sync = (() => {
     const uid = Cloud.user.uid;
     const s = st();
     const doc = await Cloud.load();
+    if (doc && doc.newer) { Gate.stop(); return; }   // T0：雲端是比較新的版本存的 → 停住，不接收也不上傳
     if (!doc || !doc.data) {                 // 雲端沒有 → 本機這份就是這個帳號的
       s.ownerUid = uid;
+      s.baseFmt = null;
       reconciled = true;
       return uploadNow();
     }
     const C = doc.data;
     let fork = false;                        // 雲端從本機的同步點長出來（雲端比較新）
     const cid = typeof C.saveId === 'string' ? C.saveId : null;
+    // T0：本機被比雲端舊的網頁存過（B5-5）→ 本機雖然是接著雲端玩的，但可能少了新東西，不能直接蓋掉雲端
+    const washed = s.baseFmt != null && (doc.v || 1) > s.baseFmt;
     if (s.ownerUid === uid) {
-      if (!cid || lineage(s).includes(cid)) { reconciled = true; return uploadNow(); }   // 雲端是本機的前身（或舊格式）→ 用本機
+      if (!washed && (!cid || lineage(s).includes(cid))) { s.baseFmt = null; reconciled = true; return uploadNow(); }   // 雲端是本機的前身（或舊格式）→ 用本機
       if (isClean(s) && lineage(C).includes(s.saveId)) return adoptCloud(doc);           // 別台從本機這份接著玩過、本機沒新進度 → 用雲端
       // 雲端是從本機「最後確定同步」那份接著玩下去的另一支（常見：電腦直接關分頁，最後一點進度沒送出去，手機接著玩）
-      if (s.syncedId && lineage(C).includes(s.syncedId)) {
+      if (washed || (s.syncedId && lineage(C).includes(s.syncedId))) {
         fork = true;
         if ((s.playSec || 0) - (s.syncedPlaySec || 0) <= A.smallForkSec) return adoptCloud(doc);   // 本機之後只多玩幾秒 → 直接用雲端
       }
@@ -128,9 +135,10 @@ const Sync = (() => {
     const L = summary(s, s.simServerTime || s.lastSaveTime), R = summary(C, doc.simServerTime || C.simServerTime || doc.updatedAt);
     Game.save();
     // 建議：雲端是從本機同步點接著玩的 → 雲端（比較新）；兩條不相干的進度 → 累計收入多的那份
-    const pick = await UI.showConflict(L, R, fork ? 'cloud' : (L.life >= R.life ? 'local' : 'cloud'));
+    const pick = await UI.showConflict(L, R, fork ? 'cloud' : (L.life >= R.life ? 'local' : 'cloud'), washed && s.ownerUid === uid ? '這台裝置的進度用舊網頁玩過，可能少了新開的桌子。' : '');
     if (pick === 'cloud') return adoptCloud(doc);
     s.ownerUid = uid;
+    s.baseFmt = null;
     if (cid) s.roots = cap([cid].concat(arr(s.roots).filter(x => x !== cid)));   // 玩家選了本機：雲端那份算被本機取代（之後可以蓋掉）
     reconciled = true;
     return uploadNow();
@@ -145,6 +153,7 @@ const Sync = (() => {
     s.ownerUid = u.uid;
     const allow = lineage(s);                // 可以蓋掉的雲端版本：本機這條線上的
     markSent(s);
+    if (Gate.halted) return false;           // T0：存本機時發現別的分頁已經換成新版
     const snap = Game.snapshot();
     try {
       await Cloud.save(snap, s.simServerTime, allow);
@@ -156,6 +165,7 @@ const Sync = (() => {
       return true;
     } catch (e) {
       cloudError = e.code || e.message || '上傳失敗';
+      if (e.code === 'newer' && Cloud.user === u) { reconciled = false; Gate.stop(); return false; }   // T0：別台裝置已經用新版存過雲端
       if (e.code === 'conflict' && Cloud.user === u && reconciled && !deleting) {
         reconciled = false;                  // 雲端被別台改過：不蓋掉，重新比對（會讓玩家選）
         setTimeout(step, 0);
@@ -175,7 +185,7 @@ const Sync = (() => {
 
   // ---- 一輪連線流程：登入 → 伺服器時間 → 比對 → 結算；失敗就等下次重試 ----
   async function step() {
-    if (busy || deleting) return;
+    if (busy || deleting || Gate.halted) return;
     busy = true;
     try {
       await Cloud.ensureUser();
@@ -318,6 +328,7 @@ const Sync = (() => {
     } else {
       if (!confirm('登出後，這台裝置會變成新的訪客。你的進度存在 Google 帳號裡，之後登入就能接著玩。確定要登出嗎？')) return;
       const ok = await uploadNow();
+      if (Gate.halted) return;               // T0：雲端比這個網頁新：先重新整理，不登出（免得清掉本機）
       if (!ok && !confirm('目前連不上伺服器，最近的進度可能還沒上傳。仍然要登出嗎？')) return;
       deleting = true;
       try { await Cloud.signOut(); } catch (e) { /* 忽略 */ }

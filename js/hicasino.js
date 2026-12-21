@@ -233,22 +233,27 @@ const HiCasino = (() => {
     if (t.day !== d) { t.day = d; t.dayWin = 0; t.dayLoss = 0; }
     if (amt > t.dayWin) t.dayWin = amt;
     if (-amt > t.dayLoss) t.dayLoss = -amt;
-    t._sess = (t._sess || 0) + amt;          // 這次上線（不存檔）
+    sessAt();
+    t._sess = (t._sess || 0) + amt;          // 本次上線（不存檔）
   }
-  // 面板用：{ sess, h1, line[61]（1 小時前→現在的累計盈虧）, dayWin, dayLoss, bigLoss, bigHeat }
+  // 本次上線從俱樂部第幾秒算起（不存檔：讀檔清洗會丟掉 → 重開遊戲、換成雲端存檔都重新起算；離線結算回來也重新起算）
+  function sessAt() { const x = X(); if (x._sessAt == null) x._sessAt = st().clubAgeSec; return x._sessAt; }
+  // 面板用：h1＝最近 1 小時盈虧，一定等於 line 的最後一點；sess＝本次上線盈虧、sessSec＝本次上線幾秒
+  // { sess, sessSec, h1, line[61]（1 小時前→現在的累計盈虧）, dayWin, dayLoss, bigLoss, bigHeat }
   function stats(k) {
     const t = T(k), m = curMin();
     advance(t, m);
     const line = [0]; let acc = 0;
     for (let j = RING - 1; j >= 0; j--) { const mm = m - j; acc += (mm >= 0 && t.plMin - mm < RING) ? t.pl[mm % RING] : 0; line.push(acc); }
     const d = today();
-    return { sess: t._sess || 0, h1: acc, line, dayWin: t.day === d ? t.dayWin : 0, dayLoss: t.day === d ? t.dayLoss : 0, bigLoss: t.bigLoss, bigWin: t.bigWin, bigHeat: t.bigHeat, rounds: t.rounds };
+    return { sess: t._sess || 0, sessSec: Math.max(0, st().clubAgeSec - sessAt()), h1: acc, line, dayWin: t.day === d ? t.dayWin : 0, dayLoss: t.day === d ? t.dayLoss : 0, bigLoss: t.bigLoss, bigWin: t.bigWin, bigHeat: t.bigHeat, rounds: t.rounds };
   }
 
   // ================= 每一步（Sim.step 最後呼叫；背景快轉＝離線，打烊）=================
   function tick(dt) {
     if (!on() || !st()) return;
     if (typeof Sim !== 'undefined' && Sim.backgroundFF) return;
+    sessAt();
     KEYS.forEach(k => {
       const t = T(k);
       if (!t) return;
@@ -267,10 +272,11 @@ const HiCasino = (() => {
       }
     });
   }
-  // 離線回來：高額桌打烊過，桌上沒有客人、這局重來
+  // 離線回來：高額桌打烊過，桌上沒有客人、這局重來；算新的一次上線（累計與起算時間歸零）
   function afterOffline() {
     if (!on() || !st()) return;
-    list().forEach(t => { t.guests = []; t.timer = 0; t.rolled = false; t.raise = 1; t._last = null; });
+    list().forEach(t => { t.guests = []; t.timer = 0; t.rolled = false; t.raise = 1; t._last = null; t._sess = 0; });
+    X()._sessAt = st().clubAgeSec;
   }
 
   // ================= 存檔清洗（只看傳進來的 d、s，不能碰 Game.S：冷啟動讀檔時它還是 null）=================

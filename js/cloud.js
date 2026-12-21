@@ -12,7 +12,7 @@ const Cloud = (() => {
   // 為什麼不用真後端（空字串＝可以用）
   function realBlockedReason() {
     if (!cfgOk()) return '沒有 Firebase 設定';
-    if (/[?&]mock=1/.test(location.search)) return '網址有 ?mock=1';
+    if (/[?&]mock=1/.test(location.search) && (typeof Gate === 'undefined' || Gate.isDev())) return '網址有 ?mock=1';   // T0：線上不能用
     // file://（雙擊開檔）不能用 Firebase 的 Google 登入（不是授權網域、popup 回不來），匿名登入也會被拒
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return '用 file:// 開啟（要測真後端請用 http://localhost）';
     return '';
@@ -71,6 +71,8 @@ const Cloud = (() => {
     const setEdge = (db, a, b, v) => { (db.friends[a] = db.friends[a] || {})[b] = v; };
     const delEdge = (db, a, b) => { if (db.friends[a]) delete db.friends[a][b]; };
     const deny = why => { throw err('permission-denied', why); };
+    // T0（和 firestore.rules 的 saves 一樣）：新的 v 不能比原本小；原本那份沒有 v → 當作 0
+    const verShrinks = old => !!old && A.saveVersion < (old.v == null ? 0 : old.v);
 
     // ---- P12b 踢館：raidbox／raidtix／raidshield／raidweek 的規則（和 firestore.rules 同樣的檢查）----
     // 模擬後端的派遣票 key 用「uid|day|n」（模擬帳號 uid 有底線；真後端文件 ID 是 {uid}_{day}_{n}）
@@ -222,13 +224,17 @@ const Cloud = (() => {
         return op(db => {
           const d = db.saves[uid];
           if (!d) return null;
+          if (docNewer(d.v)) return { newer: true, v: d.v };
           return { data: JSON.parse(d.data), simServerTime: d.simServerTime, updatedAt: d.updatedAt, v: d.v };
         });
       },
       async save(uid, dataStr, simServerTime, allow) {
         return op(db => {
           if (!db.users[uid]) throw err('permission-denied', '帳號不存在');
-          if (allow && !canOverwrite(db.saves[uid] && db.saves[uid].data, allow)) throw err('conflict', '雲端有別台裝置的新進度');
+          const old = db.saves[uid];
+          if (allow && old && docNewer(old.v)) throw newerErr();
+          if (verShrinks(old)) deny('存檔版本不能變小');
+          if (allow && !canOverwrite(old && old.data, allow)) throw err('conflict', '雲端有別台裝置的新進度');
           const now = Date.now();
           db.saves[uid] = { data: dataStr, simServerTime, updatedAt: now, v: A.saveVersion };
           return now;
@@ -238,7 +244,7 @@ const Cloud = (() => {
       saveNow(uid, dataStr, simServerTime) {
         if (isOff()) return;
         const db = readDb();
-        if (!db.users[uid]) return;
+        if (!db.users[uid] || verShrinks(db.saves[uid])) return;   // 規則會拒絕
         db.saves[uid] = { data: dataStr, simServerTime, updatedAt: Date.now(), v: A.saveVersion };
         writeDb(db);
       },
@@ -539,6 +545,10 @@ const Cloud = (() => {
     return ok ? '' : '荷官資料不對';
   }
 
+  // T0：雲端那份是比較新的遊戲版本存的（不能讀來用、也不能蓋掉）
+  const docNewer = v => Number.isInteger(v) && v > A.saveVersion;
+  const newerErr = () => err('newer', '雲端存檔比這個網頁新');
+
   // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡
   function canOverwrite(dataStr, allow) {
     if (!dataStr) return true;
@@ -605,6 +615,7 @@ const Cloud = (() => {
         const snap = await withTimeout(db.collection('saves').doc(uid).get({ source: 'server' }));
         if (!snap.exists) return null;
         const d = snap.data();
+        if (docNewer(d.v)) return { newer: true, v: d.v };
         return { data: JSON.parse(d.data), simServerTime: d.simServerTime, updatedAt: d.updatedAt ? d.updatedAt.toMillis() : 0, v: d.v };
       },
       // 有 allow → 用交易（transaction）：讀雲端那份、確認可以蓋掉才寫入，兩步一起成功或一起失敗。
@@ -615,6 +626,7 @@ const Cloud = (() => {
         if (!allow) { await withTimeout(ref.set(doc())); return Date.now(); }
         await withTimeout(db.runTransaction(async tx => {
           const snap = await tx.get(ref);
+          if (snap.exists && docNewer(snap.get('v'))) throw newerErr();
           if (snap.exists && !canOverwrite(snap.get('data'), allow)) throw err('conflict', '雲端有別台裝置的新進度');
           tx.set(ref, doc());
         }));
@@ -622,7 +634,7 @@ const Cloud = (() => {
       },
       // 盡力送出：不等結果（Firestore 會在背景送）
       saveNow(uid, dataStr, simServerTime) {
-        try { db.collection('saves').doc(uid).set({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion }); } catch (e) { /* 忽略 */ }
+        try { db.collection('saves').doc(uid).set({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion }).catch(() => {}); } catch (e) { /* 忽略 */ }
       },
       // 伺服器時間：寫一個 serverTimestamp 到 clock/{uid}，再從伺服器讀回來
       async serverNow(uid) {
@@ -872,10 +884,13 @@ const Cloud = (() => {
   }
   async function linkGoogle() { const r = await be.linkGoogle(user); if (r.user) user = r.user; return r; }
   async function signInGoogle() { const r = await be.signInGoogle(); if (r.user) user = r.user; return r; }
-  const load = () => be.load(user.uid);
+  // T0 擋門後：任何雲端動作都不再送出（存檔、公開資料、收件匣…），免得舊網頁領了東西卻存不進去
+  let halted = false;
+  const ok = () => { if (halted) throw newerErr(); };
+  const load = async () => { ok(); return be.load(user.uid); };
   // allow：可以蓋掉的雲端 saveId 名單（null＝不檢查，直接蓋）
-  const save = (data, simServerTime, allow) => be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null);
-  function saveNow(data, simServerTime) { if (be && user) be.saveNow(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime); }
+  const save = async (data, simServerTime, allow) => { ok(); return be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null); };
+  function saveNow(data, simServerTime) { if (be && user && !halted) be.saveNow(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime); }
   // 向伺服器要現在時間（記下當時的 performance.now()，之後用經過時間推算，不受裝置時間影響）
   async function serverNow() {
     const t = await be.serverNow(user.uid);
@@ -891,7 +906,7 @@ const Cloud = (() => {
     await be.deleteData(user);
   }
   // ---- P7 ----
-  const needUid = () => { if (!user) throw err('no-user', '還沒登入'); return user.uid; };
+  const needUid = () => { ok(); if (!user) throw err('no-user', '還沒登入'); return user.uid; };
   const social = {
     getMyId: () => be.getMyId(needUid()),
     claimId: (gen, tries) => be.claimId(needUid(), gen, tries),
@@ -936,6 +951,7 @@ const Cloud = (() => {
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
     needsReauth, reauth, deleteData, deleteUser, social, raid, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
+    halt: () => { halted = true; },
     get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),
     debugPut: (data, sst) => be.debugPut(user.uid, JSON.stringify(data), sst),

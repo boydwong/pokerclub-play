@@ -403,6 +403,7 @@ const P4UI = (() => {
   }
   const npcCell = cid => { const c = st().codexNpc && st().codexNpc[cid]; return c || { seen: 0, got: false, isNew: false }; };
   const npcState = cid => { const c = npcCell(cid); return c.got ? 'got' : c.seen > 0 ? 'seen' : 'sil'; };
+  const npcBadge = cid => typeof Jackpot !== 'undefined' && Jackpot.hasNpcBadge(cid);   // 壞牌傳奇徽章（同一格的人共用；和常客一樣收錄後才顯示）
   function npcSheetHtml() {
     const X = CONFIG_NPC.codex, n = Npc.gotCount(), total = X.cells.length, nx = Npc.nextSet(), tt = Npc.title();
     const goal = nx ? nx.n : total;
@@ -412,7 +413,7 @@ const P4UI = (() => {
       if (m === 'got') sub = `<div class="story">「${esc(cc.story)}」</div>`;
       else if (m === 'seen') sub = `<div class="cnt num">見過 ${c.seen} / ${X.need} 次</div><div class="mini"><i style="width:${Math.min(100, c.seen / X.need * 100)}%"></i></div>`;
       else sub = `<div class="sub">${esc(cc.hint)}</div>`;
-      return `<div class="cell px npcc ${m}" data-act="dexNpc" data-cid="${cc.id}">${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}<span class="dexpic" data-npcpic="${cc.id}" data-mode="${m}"></span>
+      return `<div class="cell px npcc ${m}" data-act="dexNpc" data-cid="${cc.id}">${m === 'got' && c.isNew ? '<span class="new">新收錄</span>' : ''}${m === 'got' && npcBadge(cc.id) ? '<span class="bbjl" title="壞牌傳奇">壞牌傳奇</span>' : ''}<span class="dexpic" data-npcpic="${cc.id}" data-mode="${m}"></span>
         <div class="nm">${m === 'sil' ? '？？？' : esc(cc.name)}</div>${sub}</div>`;
     };
     return `<div class="page-head">
@@ -449,7 +450,7 @@ const P4UI = (() => {
     const m = npcState(cid), c = npcCell(cid);
     const names = [...new Set(CONFIG_NPC.bases.filter(b => b.cell === cid).map(b => b.pairNames ? b.pairNames.join('、') : b.name))].join('、');
     let body;
-    if (m === 'got') body = `<div class="quote">「${esc(cc.story)}」</div><div class="kv num"><div><span>店裡叫他們</span><span>${esc(names)}</span></div><div><span>常出現</span><span>${esc(cc.hint)}</span></div><div><span>來店紀錄</span><span>見過 ${c.seen} 次</span></div></div>`;
+    if (m === 'got') body = `<div class="quote">「${esc(cc.story)}」</div><div class="kv num"><div><span>店裡叫他們</span><span>${esc(names)}</span></div><div><span>常出現</span><span>${esc(cc.hint)}</span></div><div><span>來店紀錄</span><span>見過 ${c.seen} 次</span></div>${npcBadge(cid) ? '<div><span>徽章</span><span style="color:var(--gold)">壞牌傳奇</span></div>' : ''}</div>`;
     else if (m === 'seen') body = `<div class="kv num"><div><span>來店紀錄</span><span>見過 ${c.seen} / ${X.need} 次</span></div><div><span>收錄後</span><span>看得到一句小介紹</span></div></div>`;
     else body = `<div class="kv"><div><span>提示</span><span>${esc(cc.hint)}</span></div></div>`;
     const d = $('#p4Detail');

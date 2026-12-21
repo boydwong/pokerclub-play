@@ -32,7 +32,7 @@ const CasinoUI = (() => {
         <div class="bars-x"><span>10 分鐘前</span><span>每 1 分鐘一格</span><span>現在</span></div>
         <div class="pl-sub" data-k="cRounds"></div>
         <div class="pl-row"><span>最近 1 小時</span><b data-k="cH1"></b></div>
-        <div class="pl-row"><span>這次上線</span><b data-k="cSess"></b></div>
+        <div class="pl-row"><span data-k="cSessT"></span><b data-k="cSess"></b></div>
         <div class="pl-row"><span>客人大贏（幫你宣傳）</span><b class="heat"><canvas data-icon="flame" width="8" height="8"></canvas><span data-k="cBig"></span></b></div>
       </div>
       <div class="longrun"><canvas data-icon="chips" width="16" height="16"></canvas><div>${longRun(k)}<small>${CONFIG_CASINO.hints.swingNote}</small></div></div>
@@ -86,6 +86,7 @@ const CasinoUI = (() => {
     setHTML(q('cBars'), S.bars.map(v => `<i><b class="${v >= 0 ? 'u' : 'd'}" style="height:${v === 0 ? 0 : Math.max(2, Math.round(Math.abs(v) / mx * 21))}px"></b></i>`).join(''));
     setText(q('cRounds'), `店贏 ${S.w} 局・輸 ${S.l} 局・${k === 'bj' ? '平手' : '和局'} ${S.p} 局`);
     const h1 = q('cH1'); setText(h1, money(S.h1)); h1.className = S.h1 < 0 ? 'dn-c' : 'up-c';
+    setText(q('cSessT'), `這次上線（${Fmt.duration(S.sessSec)}）`);   // 寫出範圍：和「最近 1 小時」是不同的範圍，可以一正一負
     const se = q('cSess'); setText(se, money(S.sess)); se.className = S.sess < 0 ? 'dn-c' : 'up-c';
     setText(q('cBig'), `${S.bigWins} 次・熱度 +${S.bigHeat}`);
 

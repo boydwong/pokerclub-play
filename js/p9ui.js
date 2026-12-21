@@ -113,6 +113,9 @@ const P9UI = (() => {
     if (hi >= 0) return 30000 + hi;
     return 40000;   // 其他不認得的位置：放在桌子後面、替補前面
   }
+  // 在名單裡升級後先不重排（同星級照等級排，馬上換位置的話連點會升到別人）；換排序、換分頁、換桌後才照新等級排
+  let hold = null;
+  const rowKey = r => (r.sub != null ? 'sub:' + r.sub : r.d.id);
   // 名單列（正式荷官＋代班荷官的位置）排好順序
   // 代班荷官沒有星級：桌位排序時插在自己的桌位；星級排序時排在正式荷官後面（照桌位）
   function rosterRows() {
@@ -135,12 +138,13 @@ const P9UI = (() => {
       const dir = sortBy === 'starAsc' ? -1 : 1;   // 星級↑：星級低→高，但同星級內等級仍是高的在前（老闆 12/19）
       return dir * (b.star - a.star) || (b.lv - a.lv) || byPlace(a, b);
     });
+    if (hold) { const at = r => { const i = hold.indexOf(rowKey(r)); return i < 0 ? 1e9 : i; }; rows.sort((a, b) => at(a) - at(b)); }
     return rows;
   }
   function sortBarHtml() {
     return `<div class="seg ros-sort" role="group" aria-label="排序">${SORTS.map(([v, t]) => `<button class="sg ${sortBy === v ? 'on' : ''}" data-act="mkSort" data-v="${v}" aria-pressed="${sortBy === v}">${t}</button>`).join('')}</div>`;
   }
-  function open(v) { tab = v === 'mine' ? 'mine' : 'hire'; pick = null; UI.openSheetKind('market'); }
+  function open(v) { tab = v === 'mine' ? 'mine' : 'hire'; pick = null; hold = null; UI.openSheetKind('market'); }
   function places() {
     const out = st().tables.map((t, i) => i);
     if (typeof Casino !== 'undefined' && Casino.on() && st().casino) Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) out.push(k); });
@@ -149,7 +153,7 @@ const P9UI = (() => {
   }
   function key() {
     const s = st(), m = s.market || {};
-    return ['mk', tab, sortBy, JSON.stringify(pick), JSON.stringify(s.dealers), typeof Help !== 'undefined' ? Help.lentDealerId() + Help.fmtLeft(Help.lendLeftMs()) : '', JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
+    return ['mk', tab, sortBy, JSON.stringify(pick), JSON.stringify(s.dealers), typeof Help !== 'undefined' ? Help.lentDealerId() : '', JSON.stringify(m.slots), m.bonus ? m.bonus.id : '', places().join(), Dealers.isFull(), s.manager, JSON.stringify(s.staffNick), Food && Food.built ? Food.built('bar') + '' + Food.built('kitchen') : ''].join('|');
   }
   function build() {
     const s = st();
@@ -202,6 +206,22 @@ const P9UI = (() => {
     opts.push(`<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="bench" ${d && d.at == null ? 'disabled' : ''}>替補</button>`);
     return `<div class="picker">${opts.join('')}</div>`;
   }
+  // 升級列（朋友回饋 2026-12-21）：上桌、娛樂桌、替補都能在這裡升級；價格照 Dealers.costOf（撲克桌照那桌盲注，娛樂桌、替補照店裡最高盲注）
+  // 秒數用荷官本人的速度算（客座荷官代班中也不會寫成客座的秒數）；按鈕狀態在 update 更新，不重建
+  function upText(d) {
+    const x = xpT(d.at), cas = typeof d.at === 'string' && !x;
+    const base = cas ? Casino.cfg(d.at).roundSec : CONFIG.time.baseHandSec * (x ? XPoker.V(x).handSecMult : 1);
+    const sec = base * Dealers.speedMult(d), what = (d.at == null ? '撲克桌' : '') + (cas ? '每局 ' : '每手 ');
+    if (d.lv >= Dealers.maxLv(d)) return `${what}${secTxt(sec)} 秒（最快）`;
+    return `${what}${secTxt(sec)} → <b>${secTxt(sec * CONFIG.upgrades.dealer.handTimeMult)} 秒</b>`;
+  }
+  function upRowHtml(d) {
+    const full = d.lv >= Dealers.maxLv(d), xp = !full && typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0;
+    const note = Dealers.isLent(d) ? '外借中，回來後才能升級' : full ? '' : (d.at == null ? '替補的價格照店裡最高盲注算' : typeof d.at === 'string' && !xpT(d.at) ? '娛樂桌的價格照店裡最高盲注算' : '');
+    return `<div class="ros-up"><div class="ru-t"><div class="ru-lv num">荷官升級 Lv.${d.lv} / ${Dealers.maxLv(d)}${xp > 0 ? `<span>經驗 −${Math.round(xp * 100)}%</span>` : ''}</div>
+        <div class="ru-ef num">${upText(d)}</div>${note ? `<div class="ru-nt">${note}</div>` : ''}</div>
+      <button class="btn px" data-act="mkUp" data-id="${d.id}"></button></div>`;
+  }
   // 開除鈕（老闆 2026-12-16）：淡紅文字鈕（同「刪除好友」.fc-del 的低調樣式，不用金色）；不能開除＝灰字＋原因
   const FIRE_WHY = { lent: '借出中，回來後才能開除', last: '店裡至少要留一位荷官' };
   function fireBtn(d) {
@@ -232,14 +252,14 @@ const P9UI = (() => {
       if (lent) {
         h += `<div class="ros px lent${rarCls(d)}"><span class="lent-rb">外借中</span><div class="ic">${portrait(d, d.at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
-          <div class="rn-at lent-at">${esc(placeLine(d))}・借給 <span data-k="lentTo"></span></div>${fireBtn(d)}</div>
-        <button class="btn btn-off px" disabled>外借中</button></div>`;
+          <div class="rn-at lent-at"><span data-k="lentT">${esc(placeLine(d))}</span>・借給 <span data-k="lentTo"></span></div>${fireBtn(d)}</div>
+        <button class="btn btn-off px" disabled>外借中</button>${upRowHtml(d)}</div>`;
         return;
       }
       h += `<div class="ros px${rarCls(d)}"><div class="ic">${portrait(d, d.at)}</div>
         <div class="rn"><div class="rn-nm">${esc(Dealers.nameOf(d))}${rarChip(d)} <em>Lv.${d.lv} ${stars(Dealers.starOf(d))} ${esc(Dealers.specName(Dealers.spOf(d)))}</em>${pen(`data-act="rnDealer" data-id="${d.id}"`)}</div>
           <div class="rn-at">${esc(placeLine(d))}</div>${fireBtn(d)}</div>
-        <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button></div>`;
+        <button class="btn ${d.at == null ? 'btn-gold' : 'btn-ghost'} px" data-act="mkPick" data-id="${d.id}">${d.at == null ? '上桌' : '換桌'}</button>${upRowHtml(d)}</div>`;
       if (pick && pick.id === d.id) h += pickerHtml(d.id);
     });
     h += '</div>';
@@ -268,6 +288,13 @@ const P9UI = (() => {
     const m = st().market;
     const tm = sh.querySelector('[data-k="mkTimer"]');
     if (tm) setT(tm, Dealers.marketUnlocked() && m.nextRefreshAt != null ? '免費換一批：還有 ' + hms(m.nextRefreshAt - st().clubAgeSec) : '');
+    // 我的荷官：升級鈕（金幣變動就更新）、外借剩餘時間
+    sh.querySelectorAll('[data-act="mkUp"]').forEach(b => {
+      const d = Dealers.byId(b.dataset.id);
+      if (d) UI.btnState(b, d.lv >= Dealers.maxLv(d) ? { disabledText: '已滿級' } : Dealers.isLent(d) ? { disabledText: '不能升級', sub: '外借中' } : { cost: Dealers.costOf(d), label: '升級', col: true });
+    });
+    const lt = sh.querySelector('[data-k="lentT"]'), ld = lt && typeof Help !== 'undefined' ? Dealers.byId(Help.lentDealerId()) : null;
+    if (ld) setT(lt, placeLine(ld));
     if (!m) return;
     m.slots.forEach((x, i) => {
       const b = sh.querySelector(`[data-k="hire${i}"]`);
@@ -501,20 +528,26 @@ const P9UI = (() => {
     switch (act) {
       case 'market': open(b.dataset.v); return true;
       case 'mkBack': UI.closeSheet(); return true;
-      case 'mkTab': tab = b.dataset.v === 'mine' ? 'mine' : 'hire'; pick = null; return 'render';
+      case 'mkTab': tab = b.dataset.v === 'mine' ? 'mine' : 'hire'; pick = null; hold = null; return 'render';
       case 'mkHire': {
         const slot = b.dataset.slot === 'bonus' ? 'bonus' : Number(b.dataset.slot);
         const d = Dealers.hire(slot);
         if (d) { Game.save(); UI.toast(Dealers.nameOf(d) + ' 加入了！' + (d.at == null ? '（替補）' : '（' + Dealers.placeName(d.at) + '）')); }
         return 'render';
       }
-      case 'mkSort': setSort(b.dataset.v); pick = null; return 'render';
+      case 'mkSort': setSort(b.dataset.v); pick = null; hold = null; return 'render';
       case 'mkPick': pick = pick && pick.id === b.dataset.id ? null : { id: b.dataset.id }; return 'render';
       case 'mkFor': pick = pick && pick.at === b.dataset.at ? null : { at: b.dataset.at }; return 'render';
       case 'mkPlace': {
         const v = b.dataset.at;
         const at = v === 'bench' ? null : /^\d+$/.test(v) ? Number(v) : v;
-        if (Dealers.assign(b.dataset.id, at)) { Game.save(); pick = null; if (typeof Scene !== 'undefined' && Scene.render) Scene.render(); }
+        if (Dealers.assign(b.dataset.id, at)) { Game.save(); pick = null; hold = null; if (typeof Scene !== 'undefined' && Scene.render) Scene.render(); }
+        return 'render';
+      }
+      case 'mkUp': {
+        const d = Dealers.byId(b.dataset.id), order = rosterRows().map(rowKey);
+        if (d && Dealers.buyLevel(d)) { hold = order; Game.save(); }
+        else if (d) UI.toast(d.lv >= Dealers.maxLv(d) ? '已滿級' : Dealers.isLent(d) ? '外借中，回來後才能升級' : '金幣不夠');
         return 'render';
       }
       case 'rnDealer': openRename({ dealer: b.dataset.id }); return true;

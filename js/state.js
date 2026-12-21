@@ -10,11 +10,95 @@ const Bus = {
   emit(name, data) { (this.handlers[name] || []).forEach(fn => { try { fn(data); } catch (e) { console.warn(e); } }); },
 };
 
+// ---- 擋門（T0，docs/測試後台與存檔帶上架.md B5）----
+// 1. isDev()：是不是在自己電腦上開發（除錯面板、?mock=1、裝置時間偏移只有這時候有效；線上網域加什麼參數都打不開）
+// 2. 舊網頁讀到「比自己新的存檔」（本機的 fmt 或雲端的 v 大於 CONFIG.account.saveVersion）→ stop()：
+//    不清洗、不存檔、不上傳、遊戲停住，蓋上「有新版本」畫面請玩家重新整理
+const Gate = (() => {
+  const TRIED_KEY = 'pokerclub_gate_tried';   // sessionStorage：上次按「重新整理」的時間
+  const TRIED_MS = 15 * 60 * 1000;            // 這段時間內又被擋 → 拿到的還是舊網頁，改顯示「等一下再試」
+  const VER_MAX = 100;                        // 和 firestore.rules 的上限一樣；超過當作壞資料
+  let halted = false;
+
+  // 網址的主機名稱（獨立一個函式，測試可以換掉）
+  const api = { host: () => location.hostname, protocol: () => location.protocol };
+  const isDev = () => api.protocol() === 'file:' || ['localhost', '127.0.0.1', '[::1]', '::1'].includes(api.host());
+
+  const mine = () => (CONFIG.account && CONFIG.account.saveVersion) || 1;
+  // 這份存檔是用哪個版本存的（沒有 fmt＝擋門版之前存的，算第 1 版）
+  const verOf = d => (d && Number.isInteger(d.fmt) && d.fmt >= 1 && d.fmt <= VER_MAX ? d.fmt : 1);
+  // 存檔字串比這個網頁新嗎（每次存檔都會問：先用文字找，真的有比較大的數字才整份解析確認）
+  function rawNewer(raw) {
+    if (typeof raw !== 'string') return false;
+    if (!(raw.match(/"fmt":\s*\d+/g) || []).some(x => Number(x.replace(/\D/g, '')) > mine())) return false;
+    try { return verOf(JSON.parse(raw)) > mine(); } catch (e) { return false; }
+  }
+  // 這台裝置上的存檔比較新（可能是另一個分頁已經換成新版）
+  function localNewer() { try { return rawNewer(localStorage.getItem(CONFIG.save.key)); } catch (e) { return false; } }
+
+  function stop() {
+    if (halted) return;
+    halted = true;
+    Game.disableSave();
+    if (typeof Cloud !== 'undefined' && Cloud.halt) Cloud.halt();
+    show();
+  }
+
+  function triedBefore() {
+    try { return Date.now() - (Number(sessionStorage.getItem(TRIED_KEY)) || 0) < TRIED_MS; } catch (e) { return /[?&]r=/.test(location.search); }
+  }
+  function show() {
+    const again = triedBefore();
+    const app = document.getElementById('app');
+    if (app) app.inert = true;                // 底下的遊戲不能再點
+    const el = document.createElement('div');
+    el.id = 'gate';
+    el.className = 'gate';
+    el.innerHTML = `<div class="modal px" role="alertdialog" aria-labelledby="gateT">
+      <div class="ribbon px" id="gateT">有新版本了</div>
+      <div class="away">${again
+        ? '還是拿到舊的網頁。新版可能剛送出，請<b>等 5～10 分鐘</b>再按一次，或把這個分頁關掉重新打開。'
+        : '你的進度是用<b>比較新的版本</b>存的，<br>現在開的是舊網頁。<br>請重新整理，換成新版再繼續玩。'}
+        <br><small>為了不弄丟東西，遊戲先停在這裡，你的進度都還在。</small></div>
+      <div class="note warn hidden" id="gateErr">連不上網路，請連線後再按一次。</div>
+      <button class="btn btn-gold px" id="gateBtn">重新整理</button></div>`;
+    document.body.appendChild(el);
+    const btn = document.getElementById('gateBtn');
+    btn.addEventListener('click', () => refresh(btn));
+    btn.focus();
+  }
+  // 重新整理：先叫瀏覽器重新下載首頁（蓋掉留著的舊檔），再用沒用過的網址打開，才不會又拿到舊網頁
+  async function refresh(btn) {
+    const err = document.getElementById('gateErr');
+    btn.disabled = true; btn.textContent = '重新整理中…'; err.classList.add('hidden');
+    if (api.protocol() !== 'file:') {
+      try { await Promise.race([fetch(location.pathname, { cache: 'reload' }), new Promise(r => setTimeout(r, 5000))]); }
+      catch (e) {                             // 沒網路：不要離開，不然會變成瀏覽器的錯誤頁
+        btn.disabled = false; btn.textContent = '重新整理'; err.classList.remove('hidden');
+        return;
+      }
+    }
+    try { sessionStorage.setItem(TRIED_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+    const u = new URL(location.href);
+    u.searchParams.set('r', Date.now().toString(36));
+    location.replace(u.href);
+  }
+  // 正常開起來後，把網址上的 r 拿掉（免得玩家存成書籤）
+  function cleanUrl() {
+    if (!/[?&]r=/.test(location.search)) return;
+    try { const u = new URL(location.href); u.searchParams.delete('r'); history.replaceState(null, '', u.href); } catch (e) { /* file:// 可能不准：不影響 */ }
+  }
+
+  Object.assign(api, { isDev, mine, verOf, rawNewer, localNewer, stop, cleanUrl });
+  Object.defineProperty(api, 'halted', { get: () => halted });
+  return api;
+})();
+
 // ---- 裝置時間：只用來顯示（最後遊玩時間）與存檔紀錄，不拿來算離線收益（離線收益用伺服器時間，見 sync.js）----
 // 除錯面板可以設定「裝置時間偏移」，模擬玩家把手機時間往後調
 const DeviceClock = {
   offsetKey: 'pokerclub_debug_device_offset',
-  offset() { try { return Number(localStorage.getItem(this.offsetKey)) || 0; } catch (e) { return 0; } },
+  offset() { if (!Gate.isDev()) return 0; try { return Number(localStorage.getItem(this.offsetKey)) || 0; } catch (e) { return 0; } },
   now() { return Date.now() + this.offset(); },
 };
 
@@ -388,12 +472,15 @@ const Game = (() => {
       });
     });
     delete copy.isNew;
+    copy.fmt = Gate.mine();                       // T0：用哪個版本存的（舊網頁靠這個知道存檔比自己新）
+    if (copy.baseFmt == null) delete copy.baseFmt;
     return copy;
   }
   let saveOff = false; // 重置存檔時關掉，避免關頁前又把舊進度存回去
   // 存到本機（localStorage 當快取）。離線收益不看 lastSaveTime（裝置時間），看 simServerTime（伺服器時間）。
   function save() {
     if (saveOff) return false;
+    if (Gate.localNewer()) { Gate.stop(); return false; }   // T0：另一個分頁已經用新版存過 → 不能蓋掉
     try {
       S.lastSaveTime = DeviceClock.now();
       S.rev = (S.rev || 0) + 1;
@@ -474,6 +561,9 @@ const Game = (() => {
     const now = DeviceClock.now();
     s.rev = int(d.rev, 0, 0);
     s.syncedRev = int(d.syncedRev, 0, 0);
+    // T0：這份進度最舊被哪一版存過（比現在舊才記；跟雲端比對完就清掉）。雲端比它新 → 可能被舊網頁洗掉過東西，比對時不能直接用本機
+    const base = Math.min(Gate.verOf(d), d.baseFmt == null ? Infinity : Gate.verOf({ fmt: d.baseFmt }));
+    s.baseFmt = base < Gate.mine() ? base : null;
     s.ownerUid = typeof d.ownerUid === 'string' && d.ownerUid ? d.ownerUid.slice(0, 128) : null;
     const sid = v => typeof v === 'string' && v ? v.slice(0, 40) : null;
     const ids = v => (Array.isArray(v) ? v : []).map(sid).filter(Boolean).slice(0, CONFIG.account ? CONFIG.account.lineageMax : 20);
@@ -615,6 +705,7 @@ const Game = (() => {
   }
   // 壞存檔先備份到另一個位置（之後要救資料還找得到），再清掉
   function backupBroken(raw) {
+    if (Gate.localNewer()) return;                // T0：不是壞掉，是比這個網頁新 → 留著不動（重新整理後會被擋門畫面接住）
     try {
       if (raw) localStorage.setItem(BACKUP_KEY(), raw);
       localStorage.removeItem(CONFIG.save.key);

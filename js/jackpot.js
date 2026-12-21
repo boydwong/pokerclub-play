@@ -18,7 +18,8 @@ const Jackpot = (() => {
       hits: 0,                  // 開出次數
       best: 0,                  // 最高一次金額
       hist: [],                 // 紀錄（新的在前，最多 histMax 筆）
-      legends: [],              // 得過「壞牌傳奇」徽章的客人種類（圖鑑卡上的裝飾）
+      legends: [],              // 得過「壞牌傳奇」徽章的常客（客人種類 id；圖鑑卡上的裝飾）
+      npcLegends: [],           // 得過「壞牌傳奇」徽章的街坊格（格 id，例 'office'；同一格的人共用）
       dealt: 0,                 // 累計真的發過幾手（統計用）
     };
   }
@@ -165,6 +166,21 @@ const Jackpot = (() => {
       : { loser: amount * sp.loser, winner: amount * sp.winner, table: 0, seed: amount * sp.seed + tbl, back: tbl };
   }
 
+  // ================= 「壞牌傳奇」徽章（只給輸家）=================
+  // 常客記在 legends（客人種類 id）；路人記在 npcLegends（所屬的街坊格，情侶兩人都是 'couple'）
+  // 無名大戶（anon:）、沒有種類的散客沒有圖鑑卡 → 回傳 null＝不給徽章（中獎視窗也不寫）
+  function badgeSlot(typeId) {
+    if (!typeId) return null;
+    if (typeof Npc !== 'undefined' && Npc.isAnon(typeId)) return null;
+    if (typeof Npc !== 'undefined' && Npc.isId(typeId)) { const cid = Npc.cellOf(typeId); return cid ? { list: 'npcLegends', id: cid } : null; }
+    return typeof CONFIG_P4 !== 'undefined' && CONFIG_P4.guests.types.some(x => x.id === typeId) ? { list: 'legends', id: typeId } : null;
+  }
+  function giveBadge(b, typeId) {
+    const g = badgeSlot(typeId);
+    if (g && !b[g.list].includes(g.id)) b[g.list].push(g.id);
+  }
+  const hasNpcBadge = cid => { const b = st() && st().bbj; return !!(b && Array.isArray(b.npcLegends) && b.npcLegends.includes(cid)); };
+
   // 開出：分配、店的好處、圖鑑、紀錄
   function doHit(o) {
     const b = B(), H = C().onHit;
@@ -180,7 +196,7 @@ const Jackpot = (() => {
       if (o.lType) P4.seeType(o.lType, H.sightBonus, o.ti, o.lGuest || null);
       if (o.wType) P4.seeType(o.wType, H.sightBonus, o.ti, o.wGuest || null);
     }
-    if (o.lType && !(typeof Npc !== 'undefined' && Npc.noName(o.lType)) && !b.legends.includes(o.lType)) b.legends.push(o.lType);   // 壞牌傳奇徽章只給圖鑑客人（路人輸家照樣 +5 進街坊）
+    giveBadge(b, o.lType);   // 壞牌傳奇徽章只給輸家：常客記自己、路人記街坊格
     const c = o.cards;
     const rec = {
       at: o.at, date: o.date || DeviceClock.now(), table: o.t ? o.t.id : (o.tableId || 1), amount, others,
@@ -285,6 +301,12 @@ const Jackpot = (() => {
       n.hist = (Array.isArray(src.hist) ? src.hist : []).slice(0, P().histMax).map(sanitizeRec).filter(Boolean);
       const ids = typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.guests.types.map(x => x.id) : [];
       n.legends = (Array.isArray(src.legends) ? src.legends : []).filter(x => ids.includes(x)).filter((x, i, a) => a.indexOf(x) === i);
+      // 街坊格的徽章：只收 CONFIG_NPC 裡有的格 id
+      if (typeof Npc !== 'undefined') {
+        n.npcLegends = (Array.isArray(src.npcLegends) ? src.npcLegends : []).filter(x => typeof x === 'string' && !!Npc.cellCfg(x)).filter((x, i, a) => a.indexOf(x) === i);
+        // 補發：舊版路人輸家沒拿到徽章 → 用還留著的中獎紀錄補（重複讀檔不會多給）
+        n.hist.forEach(r => { if (Npc.isId(r.lType)) giveBadge(n, r.lType); });
+      }
       n.dealt = Math.round(num(src.dealt, 0, 0, 1e15));
     }
     if (s.tables.length >= C().unlockAtTables) n.unlocked = true;   // 舊存檔已經有 4 張桌：直接解鎖
@@ -299,7 +321,7 @@ const Jackpot = (() => {
 
   return {
     newState, unlocked, running, ruleOf, ruleChangeOk, topBB, attractMult, stayMult, avgAttractOf,
-    onHand, onHandOmaha, offlineMinuteOmaha, omRule, omRuleKey, doHit, pairFix, offlineStart, offlineMinute, offlineSummary, setDrop, setRule, sanitize, sanitizeRec, nameOf, debug,
+    onHand, onHandOmaha, offlineMinuteOmaha, omRule, omRuleKey, doHit, pairFix, offlineStart, offlineMinute, offlineSummary, setDrop, setRule, sanitize, sanitizeRec, nameOf, badgeSlot, hasNpcBadge, debug,
     get S() { return B(); }, on,
   };
 })();

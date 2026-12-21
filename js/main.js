@@ -35,6 +35,9 @@
   }
 
   function start() {
+    // T0：本機存檔比這個網頁新 → 不讀、不洗、不存，請玩家重新整理
+    if (Gate.localNewer()) { Gate.stop(); return; }
+    Gate.cleanUrl();
     // 離線收益不在這裡算：要等 sync.js 拿到伺服器時間才結算（不用裝置時間給錢）
     const s = Game.load();
     const loadedRev = s ? s.rev : null;
@@ -136,6 +139,7 @@
   }
 
   function frame() {
+    if (Gate.halted) return;          // T0：擋門畫面出現後遊戲停住（之後的進度存不了，不讓玩家白玩）
     const now = performance.now();
     const dtMs = Math.min(now - last, 1000);
     last = now;
@@ -169,8 +173,10 @@
   window.addEventListener('pagehide', onLeave);
   window.addEventListener('beforeunload', onLeave);
   window.addEventListener('pageshow', e => { if (e.persisted) leaving = false; });  // 從上一頁快取回來：繼續存檔
+  // T0：同一台裝置的另一個分頁換成新版、存了新格式 → 這個分頁馬上停住
+  window.addEventListener('storage', e => { if (booted && !resetting && e.key === CONFIG.save.key && Gate.rawNewer(e.newValue)) Gate.stop(); });
   document.addEventListener('visibilitychange', () => {
-    if (!booted || resetting || leaving) return;
+    if (!booted || resetting || leaving || Gate.halted) return;
     if (document.hidden) {
       saveNow();
       Sync.onHidden();

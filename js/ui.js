@@ -688,7 +688,7 @@ const UI = (() => {
 
   // ================= 進度衝突：本機與雲端各有一份，讓玩家選 =================
   // L、R：{coins, tables, fame, when}；rec：建議的那份（'local'／'cloud'）。回傳 Promise<'local'|'cloud'>
-  function showConflict(L, R, rec) {
+  function showConflict(L, R, rec, note) {
     return new Promise(resolve => {
       const when = t => {
         if (!t) return '—';
@@ -706,6 +706,7 @@ const UI = (() => {
       $('#modal').innerHTML = `
         <div class="ribbon px">找到兩份進度</div>
         <div class="away">這台裝置和雲端上的進度不一樣，要留哪一份？<br><small>沒選的那份會被蓋掉。</small></div>
+        ${note ? `<div class="note warn">${note}</div>` : ''}
         <div class="picks">${card('local', '這台裝置', L)}${card('cloud', '雲端（帳號）', R)}</div>`;
       $('#modalScrim').classList.remove('hidden');
       $('#modal').classList.remove('hidden');

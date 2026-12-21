@@ -1,10 +1,11 @@
-// 除錯面板：網址加 ?debug=1 才會出現（給 Hulk 測試用）
+// 除錯面板：網址加 ?debug=1 才會出現（給 Hulk 測試用）。T0：只有在自己電腦（file://、localhost）有效，線上網域加了也沒用
 // 功能：時間加速、加金幣、模擬離線 N 小時、重置存檔、立即存檔；雲端：斷線、衝突、換裝置、改裝置時間
 const Debug = (() => {
-  const on = /[?&]debug=1\b/.test(location.search);
+  const on = Gate.isDev() && /[?&]debug=1\b/.test(location.search);
   let speed = 1;
 
   function init(hooks) {
+    if (!Gate.isDev()) return;   // T0：線上不放測試用的 window.PC
     // 主控台也能用：window.PC.Game.S 看存檔狀態
     window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock, CONFIG_P4, P4, P4UI };
     // P6 娛樂桌（測試頁沒載入時略過）

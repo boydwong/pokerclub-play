@@ -338,7 +338,7 @@ const Casino = (() => {
   function advance(t, m) {
     const N = RING();
     if (t.plMin == null || m - t.plMin >= N || m < t.plMin) {
-      if (t.plMin != null && (m - t.plMin >= N || m < t.plMin)) ['pl', 'wc', 'lc', 'pc'].forEach(a => t[a].fill(0));
+      ['pl', 'wc', 'lc', 'pc'].forEach(a => t[a].fill(0));   // plMin 壞掉（null）時舊格子不知道是哪一分鐘，也一起清掉
       t.plMin = m; return;
     }
     while (t.plMin < m) { t.plMin++; const i = t.plMin % N; t.pl[i] = 0; t.wc[i] = 0; t.lc[i] = 0; t.pc[i] = 0; }
@@ -353,6 +353,7 @@ const Casino = (() => {
     t.rounds++;
     if (amt > t.maxWin) t.maxWin = amt;
     if (-amt > t.maxLoss) t.maxLoss = -amt;
+    sessAt();
     t._sess = (t._sess || 0) + amt;          // 這次上線（不存檔）
     if (c.startMin == null) c.startMin = m;
     // 第一次某段 10 分鐘結算是負的：每過一分鐘檢查一次「剛結束的 10 分鐘」（兩張桌合計）
@@ -361,6 +362,8 @@ const Casino = (() => {
       if (sum < 0) c.lossDue = true;
     }
   }
+  // 這次上線從俱樂部第幾秒算起（不存檔；重開遊戲、離線結算回來都重新起算，和高額桌一樣）
+  function sessAt() { const c = S(); if (c._sessAt == null) c._sessAt = st().clubAgeSec; return c._sessAt; }
   // 到第 endMin 分鐘（含）為止、最近 mins 分鐘的合計（陣列 a：pl／wc／lc／pc）
   function windowSum(t, mins, endMin, a) {
     if (t.plMin == null) return 0;
@@ -369,14 +372,14 @@ const Casino = (() => {
     for (let j = 0; j < mins; j++) { const m = endMin - j; if (m > t.plMin || t.plMin - m >= N || m < 0) continue; s += arr[m % N]; }
     return s;
   }
-  // 面板用：{ m10, h1, sess, bars[10]（舊→新）, w, l, p }
+  // 面板用：{ m10, h1, sess, sessSec（這次上線幾秒）, bars[10]（舊→新）, w, l, p }
   function stats(k) {
     const t = T(k), m = curMin(), B = C().proto.barsMin;
     advance(t, m);
     const bars = [];
     for (let j = B - 1; j >= 0; j--) bars.push(windowSum(t, 1, m - j));
     return {
-      m10: windowSum(t, B, m), h1: windowSum(t, RING(), m), sess: t._sess || 0, bars,
+      m10: windowSum(t, B, m), h1: windowSum(t, RING(), m), sess: t._sess || 0, sessSec: Math.max(0, st().clubAgeSec - sessAt()), bars,
       w: windowSum(t, B, m, 'wc'), l: windowSum(t, B, m, 'lc'), p: windowSum(t, B, m, 'pc'),
       bigWins: t.bigWins, bigHeat: t.bigHeat, rounds: t.rounds,
     };
@@ -385,6 +388,7 @@ const Casino = (() => {
   // ================= 每一步（Sim.step 最後呼叫）=================
   function tick(dt) {
     if (!on()) return;
+    sessAt();
     KINDS.forEach(k => {
       const t = T(k);
       if (!t.open) return;
@@ -437,7 +441,8 @@ const Casino = (() => {
   function afterOffline(income) {
     if (!on()) return;
     const c = S();
-    KINDS.forEach(k => { const v = income[k] || 0; c.ev += v; T(k).ev += v; });
+    KINDS.forEach(k => { const v = income[k] || 0; c.ev += v; T(k).ev += v; T(k)._sess = 0; });
+    c._sessAt = st().clubAgeSec;   // 離線回來＝新的一次上線
     repopulate();
   }
   // 離線回來：每張開著的娛樂桌直接擺上對照表人數的客人

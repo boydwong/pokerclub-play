@@ -164,7 +164,7 @@ const P8UI = (() => {
       <div class="sp-head">彩池分配</div>
       <div class="sp-total num">$${Fmt.num(rec.amount)}</div>
       ${splitBar(rec)}
-      <div class="sp-row" data-r="lose"><div class="sp-mid"><div class="sp-nm"><span class="who lose">輸家</span>${esc(rec.lName)}</div><div class="sp-why">${esc(rec.loserHand)} 還輸了・得到「壞牌傳奇」徽章</div></div><div class="sp-amt num" style="color:var(--gold)">+${Fmt.num(rec.shares.loser)}</div></div>
+      <div class="sp-row" data-r="lose"><div class="sp-mid"><div class="sp-nm"><span class="who lose">輸家</span>${esc(rec.lName)}</div><div class="sp-why">${esc(rec.loserHand)} 還輸了${Jackpot.badgeSlot(rec.lType) ? '・得到「壞牌傳奇」徽章' : ''}</div></div><div class="sp-amt num" style="color:var(--gold)">+${Fmt.num(rec.shares.loser)}</div></div>
       <div class="sp-row" data-r="win"><div class="sp-mid"><div class="sp-nm"><span class="who win">贏家</span>${esc(rec.wName)}</div><div class="sp-why">${esc(rec.winnerHand)} 贏了這手</div></div><div class="sp-amt num" style="color:var(--ok)">+${Fmt.num(rec.shares.winner)}</div></div>
       ${rec.others
         ? `<div class="sp-row" data-r="tbl"><div class="sp-mid"><div class="sp-nm"><span class="who tbl">同桌</span>其他 ${rec.others} 人平分</div><div class="sp-why">坐在同一桌就有份</div></div><div class="sp-amt num" style="color:var(--cold)">各 +${Fmt.num(rec.each)}</div></div>`

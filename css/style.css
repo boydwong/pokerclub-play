@@ -785,6 +785,16 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 .ros .rn em{font-size:11px;color:var(--brass-light);font-style:normal}
 .ros .rn-at{font-size:11.5px;color:var(--cream-2);font-weight:800}
 .ros .btn{margin-left:auto;min-height:44px;flex:none}
+/* 我的荷官：每列下面的升級列（整行寬，不和「換桌」「開除」擠） */
+.ros{flex-wrap:wrap}
+.ros .ros-up{flex:0 0 100%;display:flex;align-items:center;gap:8px;border-top:2px dotted var(--panel-3);padding-top:4px;min-width:0}
+.ros-up .ru-t{flex:1;min-width:0;line-height:1.35}
+.ros-up .ru-lv{font-size:12px;font-weight:900;color:var(--brass-light)}
+.ros-up .ru-lv span{color:var(--ok);margin-left:6px;font-size:11px}
+.ros-up .ru-ef{font-size:12px;font-weight:800;color:var(--cream-2)}
+.ros-up .ru-ef b{color:var(--ok)}
+.ros-up .ru-nt{font-size:11px;font-weight:800;color:var(--muted)}
+.ros-up .btn{min-width:104px}
 .ros.sub{background:#3A1E05;box-shadow:inset 0 0 0 2px var(--wait)}
 .picker{display:flex;flex-wrap:wrap;gap:5px;padding:4px 0 6px 20px}
 .picker .pk-opt{min-height:44px;font-size:13px}
@@ -1090,6 +1100,9 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 .rar-chip{display:inline-block;margin-left:6px;vertical-align:2px}
 .rar-legendary .rar-tag,.rar-legendary .rar-chip{box-shadow:inset 0 -2px 0 var(--rd),inset 0 1px 0 var(--rl)}
 /* P11c 刪除好友的確認視窗從好友小卡（z-index 10）上打開 → 要蓋在小卡上面 */
+/* T0 擋門畫面：蓋住整個遊戲（不透明，免得看到底下還沒讀檔的「0 金幣」） */
+.gate{position:fixed;inset:0;z-index:1000;background:var(--wood-800);display:flex;align-items:center;justify-content:center;padding:12px}
+.gate .btn{margin-top:14px}
 .modal.del{z-index:12}
 #modalScrim.del{z-index:11}
 
@@ -1560,6 +1573,12 @@ canvas.ttl[data-ricon=shield]{height:18px}
 .hpl-big{font-size:30px !important;font-weight:900;line-height:1.1}
 .hpl-big.pos{color:#7EE07A}.hpl-big.neg{color:#FF5A4A}   /* 不要用 .up（和升級列 .up 撞名）*/
 .hline{display:block;width:100%;height:70px;margin:6px 0 2px}
+.hl-wrap{display:flex;align-items:center;gap:4px}
+.hl-wrap .hl0{width:10px;flex:none;text-align:right;font-size:11px;font-weight:900;color:var(--muted)}   /* 虛線＝0 */
+.hl-wrap .hl-box{flex:1;min-width:0}
+.bars-x.hl-x{padding-left:14px}
+.hl-sess b{font-size:13px}
+.hl-sess .up-c{color:#7EE07A}.hl-sess .dn-c{color:#FF6A5A}
 .pl-row .up-c{color:#7EE07A}.pl-row .dn-c.hi{color:#FF6A5A}
 .hi-reserve{display:flex;gap:10px;align-items:flex-start;background:var(--outline);padding:9px 12px;margin-top:8px;box-shadow:inset 3px 0 0 #FFC23D,inset 0 0 0 2px var(--panel-2);font-size:13px;line-height:1.45;color:var(--cream-2)}
 .hi-reserve b{color:#FFD66B}
