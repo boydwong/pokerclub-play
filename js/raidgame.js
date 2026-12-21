@@ -76,6 +76,10 @@ const RaidGame = (() => {
       prize: int(v.prize, 0, 0), fee: int(v.fee, 0, 0), rv: v.rv === true, at: num(v.at, 0, 0),
       style: C().styles.includes(v.style) ? v.style : 'bac',   // P13b：紀錄顯示遊戲小圖示（舊紀錄沒有＝百家樂）
     }));
+    // P13h：保護時間 6 → 3 小時。存檔裡的 shieldUntil 可能是用舊的小時數算的 → 照紀錄裡最後一次被踢成功的時間重新封頂，
+    //   不然會顯示比實際久的「保護中」（紀錄裡找不到就最多從現在算 3 小時）。P15 保全技能加時數時，這裡要一起加
+    const lastLoss = r.log.reduce((m, v) => (v.win ? Math.max(m, v.at) : m), 0);
+    r.shieldUntil = Math.min(r.shieldUntil, (lastLoss || now()) + C().limits.shieldHours * 3600000);
     const w = x.week && typeof x.week === 'object' ? x.week : {};
     r.week = { w: Number.isInteger(w.w) && w.w >= 0 ? w.w : null, rw: int(w.rw, 0, 0), rb: int(w.rb, 0, 0, 1e6) };
     const t = x.titles && typeof x.titles === 'object' ? x.titles : {};
@@ -502,7 +506,7 @@ const RaidGame = (() => {
 
   // ---- 被踢館紀錄：復仇按鈕的狀態（美術規範 16-9 四種）----
   // 回傳 null（不放按鈕：擋下、被復仇）｜{ k:'ok'|'full'|'vault'|'noCasino'|'done'|'over', left }
-  // P12 補充 2（老闆）：復仇不管對方的 6 小時保護（沒有 'shield' 狀態了）；一天 4 次、保險箱照樣擋
+  // P12 補充 2（老闆）：復仇不管對方的保護時間（沒有 'shield' 狀態了）；一天 4 次、保險箱照樣擋
   function rvState(e) {
     if (!e || !e.win || e.rv) return null;
     if (R().rvUsed.some(x => x.id === e.id)) return { k: 'done' };

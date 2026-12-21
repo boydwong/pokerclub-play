@@ -1328,7 +1328,7 @@ const CONFIG_RAID = {
   limits: {
     perDay: 5,                  // 踢館的人每天最多派幾次（復仇不算）
     perTargetPerDay: 1,         // 同一間店一天幾次（復仇不算）
-    shieldHours: 6,             // 被踢成功後保護
+    shieldHours: 3,             // 被踢成功後保護
     maxLossesPerDay: 4,         // 一天最多被踢成功幾次
     // 換日：CONFIG_SOCIAL.dayResetHour（05:00）＋ helpProto.twOffsetHours（台灣時間），和 firestore.rules twDay() 一致
   },
@@ -1338,7 +1338,7 @@ const CONFIG_RAID = {
   revenge: {
     windowHours: 24,            // 被踢成功後幾小時內可以復仇
     feeMult: 0.5,               // 出場費半價
-    obeyShield: false,          // P12 補充 2（老闆）：復仇不管對方的 6 小時保護；但照樣遵守一天最多被踢成功 4 次、保險箱
+    obeyShield: false,          // P12 補充 2（老闆）：復仇不管對方的保護時間；但照樣遵守一天最多被踢成功 4 次、保險箱
     revengeOnRevenge: false,    // 復仇成功不再給對方復仇機會
   },
 
@@ -1413,7 +1413,7 @@ CONFIG_RAID.text = {
   failUsed: '今天 5 次用完了，這次沒有出發，出場費沒有扣。',
   failHit: '今天已經踢過這間店了，這次沒有出發，出場費沒有扣。',   // P12c：本機紀錄被清掉、從今天的派遣票認出來
   hit: '{club} 派了{who}來踢館，打{game}贏走了 {took}。',
-  hitShield: '接下來 6 小時你的店受到保護。',
+  hitShield: '接下來 {h} 小時你的店受到保護。',
   hitVault: '大部分錢在保險箱裡，原本要被拿走 {prize}，實際只被拿走 {took}。',
   blockAce: '{club} 派了{who}來踢館，被你的王牌荷官{ace}擊退！反殺拿到 {gain}。',
   blockGuard: '{club} 派了{who}來踢館，被保全{guard}擋在門外！反殺拿到 {gain}。',

@@ -165,7 +165,7 @@ const Raid = (() => {
     if ((o.tierLv || 0) < need) return { why: 'newbie' };
     if (!openStyles(o.casino).length) return { why: 'noCasino' };   // P12 修正（老闆）：對方娛樂桌都沒開＝不能踢
     const sh = o.shield;
-    // P12 補充 2（老闆）：復仇不管對方的 6 小時保護（一天 4 次、保險箱照樣擋）
+    // P12 補充 2（老闆）：復仇不管對方的保護時間（一天 4 次、保險箱照樣擋）
     if (!o.rv && sh && isNum(sh.last)) {
       const left = sh.last + L.shieldHours * HOUR - o.now;
       if (left > 0) return { why: 'shield', left };

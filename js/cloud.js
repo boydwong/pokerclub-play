@@ -131,7 +131,7 @@ const Cloud = (() => {
           if (!Raid.styleOpen(cf ? Number(cf[1]) : 0, d.style)) return '對方沒開這種娛樂桌';
           if (!Raid.feeOk(d.prize, d.fee, d.kind, d.t === 'rv')) return '出場費不對';
           const sb = db.rshield[to];
-          // P12 補充 2（老闆）：6 小時保護只擋一般踢館；復仇只看一天 4 次（規則 notShielded／underDailyCap）
+          // P12 補充 2（老闆）：保護時間（shieldHours）只擋一般踢館；復仇只看一天 4 次（規則 notShielded／underDailyCap）
           if (d.t === 'raid' && sb && sb.last > now - L.shieldHours * HOUR) return '對方保護中';
           if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) return '對方今天被踢滿了';
           if (d.t === 'raid') {
@@ -158,7 +158,7 @@ const Cloud = (() => {
           if (d.wins !== want || d.wins > L.maxLossesPerDay) return '被踢次數不對';
           const b = inBatch(o.uid, d.ref);
           if (!b || b.d.from !== me || b.d.win !== true) return '保護要配一筆踢館成功';
-          // P12 補充 2（老闆）：配到的是復仇成功（t＝'rv'）就不檢查「舊的保護要過 6 小時」
+          // P12 補充 2（老闆）：配到的是復仇成功（t＝'rv'）就不檢查「舊的保護要過了 shieldHours 小時」
           if (b.d.t !== 'rv' && sb && sb.last > now - L.shieldHours * HOUR) return '保護還沒過';
         } else if (o.k === 'week') {
           if (o.w !== Raid.weekOf(now)) return '週編號不對';

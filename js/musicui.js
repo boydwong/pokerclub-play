@@ -27,13 +27,14 @@ const MusicUI = (() => {
   function saveSet() { try { localStorage.setItem(KEY(), JSON.stringify({ on: set.on, track: set.track, vol: set.vol })); } catch (e) { /* 忽略 */ } }
 
   // ---- 播放控制 ----
+  let halted = false;       // 擋門畫面出現後：不再放任何音樂（重新整理才恢復）
   let started = false;      // 這次開遊戲已經開始放過，而且聲音真的出來了（之後點畫面不會再觸發）
   let cycleTimer = null, cycleStart = 0, cycleId = null;
   const safe = f => { try { return f(); } catch (e) { return null; } };
   function nextOf(id) { const a = ids(); return a[(a.indexOf(id) + 1) % a.length]; }
   function trackToPlay() { return set.track === 'cycle' ? (cycleId || ids()[0]) : set.track; }
   function playNow(id) {
-    const M = E(); if (!M || !AC_OK) return;
+    const M = E(); if (halted || !M || !AC_OK) return;
     safe(() => {
       M.setVolume(set.vol);
       const pr = M.play(id);
@@ -75,6 +76,14 @@ const MusicUI = (() => {
   }
   function hook() { GESTURES.forEach(ev => document.addEventListener(ev, onFirstGesture, true)); }
   function unhook() { GESTURES.forEach(ev => document.removeEventListener(ev, onFirstGesture, true)); }
+
+  // 擋門畫面（state.js 的 Gate.stop）：停掉音樂、點畫面不再觸發；不改玩家的開關設定，重新整理後照舊
+  function halt() {
+    if (halted) return;
+    halted = true;
+    safe(unhook);
+    safe(stopNow);
+  }
 
   // ---- 對外操作 ----
   function toggle() {
@@ -181,5 +190,5 @@ const MusicUI = (() => {
   }
   try { init(); } catch (e) { /* 音樂出錯不影響遊戲 */ }
 
-  return { clubHtml, updateClub, onAct, toggle, pick, settings: () => Object.assign({}, set), started: () => started };
+  return { clubHtml, updateClub, onAct, toggle, pick, halt, settings: () => Object.assign({}, set), started: () => started };
 })();

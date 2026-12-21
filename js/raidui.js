@@ -534,7 +534,7 @@ const RaidUI = (() => {
     c.appendChild(sc);
     const p = el('p'); p.appendChild(hitText(e)); c.appendChild(p);
     if (e.win && e.took < e.prize) c.appendChild(el('div', 'note', fillT(T().hitVault, { prize: Fmt.num(e.prize), took: Fmt.num(e.took) })));
-    if (e.win) { const s = el('div', 'shl'); s.appendChild(ricon('shield', 14, 16, 8, 9)); s.appendChild(document.createTextNode(T().hitShield)); c.appendChild(s); }
+    if (e.win) { const s = el('div', 'shl'); s.appendChild(ricon('shield', 14, 16, 8, 9)); s.appendChild(document.createTextNode(fillT(T().hitShield, { h: C().limits.shieldHours }))); c.appendChild(s); }
     const row = el('div', 'row2');
     const rs = RaidGame.rvState(e);
     if (rs && rs.k === 'ok') { const b = el('button', 'btn btn-raid px', '復仇（半價）', { 'data-x': 'rv' }); b.appendChild(el('small', null, '還剩 ' + hm(rs.left))); row.appendChild(b); }
@@ -570,7 +570,7 @@ const RaidUI = (() => {
     });
     if (list.length > 5) rows.appendChild(el('div', 'more', '…還有 ' + (list.length - 5) + ' 筆'));
     c.appendChild(rows);
-    if (b.length) { const s = el('div', 'shl'); s.appendChild(ricon('shield', 14, 16, 8, 9)); s.appendChild(document.createTextNode(T().hitShield)); c.appendChild(s); }
+    if (b.length) { const s = el('div', 'shl'); s.appendChild(ricon('shield', 14, 16, 8, 9)); s.appendChild(document.createTextNode(fillT(T().hitShield, { h: C().limits.shieldHours }))); c.appendChild(s); }
     const row = el('div', 'row2');
     row.appendChild(el('button', 'btn btn-felt px', '看紀錄', { 'data-x': 'log' }));
     row.appendChild(el('button', 'btn btn-ghost px', '知道了', { 'data-x': 'ok' }));

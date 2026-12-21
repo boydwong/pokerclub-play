@@ -42,6 +42,7 @@ const Gate = (() => {
     Game.disableSave();
     if (typeof Cloud !== 'undefined' && Cloud.halt) Cloud.halt();
     show();
+    if (typeof MusicUI !== 'undefined') MusicUI.halt();   // 背景音樂也停，之後點畫面不會再開始
   }
 
   function triedBefore() {
