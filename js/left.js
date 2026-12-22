@@ -1,7 +1,7 @@
 // P13a 左側擴建的規則：兩期擴建工程、咖啡甜點櫃、休息沙發區、舊存檔解鎖佇列、離線、存檔清洗
 // 規格：docs/企劃/9_左側擴建.md 第 78～82、90～92 節；數字全部在 CONFIG_LEFT（js/config.js）
 // 畫面：場景在 js/leftpx.js＋js/scene.js，面板、左右滑把手在 js/leftui.js
-// 三公、妞妞（P13b）：桌子本身在 js/casino.js（Casino.KINDS 的 'sg'、'nn'），這裡只管開放提示；奧馬哈、短牌（P13c）先顯示「即將開放」
+// 三公、妞妞（P13b）：桌子本身在 js/casino.js（Casino.KINDS 的 'sg'、'nn'），這裡只管開放提示；奧馬哈、短牌（P13c）與 2 號桌（P13h）在 js/xpoker.js
 // 會發出的 Bus 事件：leftBuildStart {phase}、leftBuilt {phase}、leftFac {kind}（蓋好咖啡／沙發）、leftUp {kind, lv}、
 //                    coffeeSold {kind（'bj'／'bac'）, amt, guest}、leftNotice {id}、sofaChange {}
 const Left = (() => {
@@ -177,6 +177,9 @@ const Left = (() => {
     // P13c 奧馬哈、短牌；奧馬哈桌牌桌等級到了 Lv15／Lv25 → 5 張／6 張可以買
     { id: 'leftPlo', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('plo') },
     { id: 'leftSd', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('sd') },
+    // P13h 奧馬哈 2 號、短牌 2 號（條件在 CONFIG_LEFT.column.unlock；手數早就夠的舊玩家也是一則一則來，間隔 60 秒）
+    { id: 'leftPlo2', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('plo2') },
+    { id: 'leftSd2', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('sd2') },
     { id: 'leftPlo5', when: () => xpOn() && XPoker.canBuy(5) },
     { id: 'leftPlo6', when: () => xpOn() && XPoker.canBuy(6) },
   ];
@@ -298,8 +301,23 @@ const Left = (() => {
     sellCasino,
   };
 
+  // ================= 撲克段格子（企劃 16 第 124 節）=================
+  // 由上往下要畫哪幾張桌：已開的桌＋下一張（可開桌或鎖牌）；回傳桌的代號，第幾個就是第幾格
+  // 唯一例外：第 1 張還沒開時，第 2 張一起顯示。程式還沒做的桌（不在 XPoker.KEYS）跳過
+  function column() {
+    if (!on() || !xpOn()) return [];
+    const C2 = CONFIG_LEFT.column, ks = C2.order.filter(XPoker.isKey).slice(0, C2.slotMax);
+    let waiting = 0;   // 前面有幾張還沒開
+    return ks.filter((k, i) => {
+      if (XPoker.isOpen(k)) return true;
+      const show = waiting === 0 || i === 1;
+      waiting++;
+      return show;
+    });
+  }
+
   return {
-    on, newState, wingShown, phase, building, bjOpenSec, p1Conds, p2Conds, condsOf, ready, buildCost, startBuild, buildProgress, buildLeftSec,
+    on, newState, column, wingShown, phase, building, bjOpenSec, p1Conds, p2Conds, condsOf, ready, buildCost, startBuild, buildProgress, buildLeftSec,
     facUnlocked, foodOk, coffeeOn, sofaOn, facCost, upCost, maxLv, buildFac, upgradeFac,
     coffeeMenu, coffeePriceBB, coffeeAvgBB, teaTime, teaMult, pokerRate, casinoCapScale, casinoEvPerGuestMin, returnRate, sofaPatience,
     casinoWait, sofaFree, noteSale, noticeShown, NOTICE_IDS,

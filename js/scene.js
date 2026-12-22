@@ -446,7 +446,7 @@ const Scene = (() => {
     glows.forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
     Px.drawGlow(ctx, SS, sg.x + sg.w * .78, sg.y + 3 - cam, 18, .3);   // 招牌上的小燈
     if (ANNEX()) [[30, 14, 26, .3], [177, 16, 22, .15], [52, 50, 40, .18], [140, 70, 34, .22], [92, ANNEX() + 16, 22, .3]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
-    if (lw) { ctx.translate(-lw * SS, 0); LeftPx.glows(wingGeom(H)).forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a)); }
+    if (lw) { ctx.translate(-lw * SS, 0); ctx.beginPath(); ctx.rect(0, 0, lw * SS, ch); ctx.clip(); LeftPx.glows(wingGeom(H)).forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a)); }   // 裁在左欄內，光不漏到主店
     ctx.restore();
     ctx.globalCompositeOperation = 'source-over';
     const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
@@ -1012,15 +1012,17 @@ const Scene = (() => {
   // P13c 奧馬哈、短牌（LeftPx.drawSpecial）：開著＝照真的客人；可以開＝黃銅虛線空位；還不能開＝null（蓋布）
   let xpHl = null;
   const xpOn = () => typeof XPoker !== 'undefined';
-  const XP_SLOT = { plo: 0, sd: 1 };
+  // 撲克段第幾格（Left.column() 決定顯示哪幾張、順序照 CONFIG_LEFT.column.order）
+  // 不在左欄上的桌（還沒輪到）回傳 null，呼叫的地方要先確認
+  const xpCy = k => { const i = Left.column().indexOf(k); return i < 0 ? null : slotCy(i); };
   function xpView(k) {
     if (!xpOn()) return null;
     const t = XPoker.T(k);
     if (!t) return XPoker.canOpen(k) ? { state: 'empty' } : null;
     const d = typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atTable(k) : null;
-    const v = { state: t.state === 'playing' ? 'run' : 'wait', game: k === 'plo' ? 'omaha' : 'short', hole: XPoker.holeOf(t), seatSet: XPoker.seatSet(t),
-      seated: [], guests: {}, patience: {}, leaving: {}, dealer: d ? Px.dealerLook(d.id) : Px.tempDealerLook(k === 'plo' ? 1 : 2),
-      plaque: k === 'plo' ? String(t.variant) : '6+', hl: xpHl === k };
+    const v = { state: t.state === 'playing' ? 'run' : 'wait', game: t.kind === 'plo' ? 'omaha' : 'short', hole: XPoker.holeOf(t), seatSet: XPoker.seatSet(t),
+      seated: [], guests: {}, patience: {}, leaving: {}, dealer: d ? Px.dealerLook(d.id) : Px.tempDealerLook(t.kind === 'plo' ? 1 : 2),
+      plaque: t.kind === 'plo' ? String(t.variant) : '6+', hl: xpHl === k };
     const full = CONFIG.guest.patienceSec * Game.patienceBonus(t);
     t.guests.forEach(g => {
       if (g.phase === 'walkIn') return;
@@ -1032,29 +1034,32 @@ const Scene = (() => {
     return v;
   }
   function focusXp(k, panelPx) {
+    const cy = xpCy(k);
+    if (cy == null) return;
     xpHl = k; highlight = -1; casHighlight = null;
     if (LW() && !atLeft()) snapX('left');
     const visible = (viewHpx - panelPx) / S;
-    const target = slotCy(XP_SLOT[k] || 0) - Math.max(50, visible * 0.5);
+    const target = cy - Math.max(50, visible * 0.5);
     camExtra = Math.max(0, target - Math.max(0, sceneH() - viewH()));
     animateCam(Math.max(0, target), 220);
   }
   // 左欄撲克段的跳字（抽水、底池翻倍）：座標＝左欄 x − LW
-  function xpFloat(k, text, cls) { const i = XP_SLOT[k] || 0; floatText(LeftPx.LCX + (cls === 'big' ? 0 : 26) - LW(), slotCy(i) - (cls === 'big' ? 10 : 30), text, cls); }
+  function xpFloat(k, text, cls) { const cy = xpCy(k); if (cy != null) floatText(LeftPx.LCX + (cls === 'big' ? 0 : 26) - LW(), cy - (cls === 'big' ? 10 : 30), text, cls); }
   function wingGeom(H) {
     const l = Left.S, b = Left.building();
     const ph = Left.phase();
     return {
-      plo: ph >= 2 ? xpView('plo') : null, sd: ph >= 2 ? xpView('sd') : null,
+      // 撲克段每格：{ k 桌的代號（位置）, kind 種類（地毯顏色）, cy, v 畫面資料（null＝還不能開，蓋布）}
+      slots: Left.column().map((k, i) => ({ k, kind: XPoker.kindOf(k), cy: slotCy(i), v: ph >= 2 ? xpView(k) : null })),
       sg: ph >= 1 ? leftCasView('sg') : null, nn: ph >= 1 ? leftCasView('nn') : null, hl: casHighlight === 'sg' || casHighlight === 'nn' ? casHighlight : null,
       H, AH: ANNEX(), BT: BAND(), CB: BAND_H(), HY: OY(), phase: Left.phase(), vphase: b ? Math.max(b.phase, Left.phase()) : Left.phase(), building: b ? b.phase : 0, prog: Left.buildProgress(),
-      coffee: l.coffee.built, sofa: l.sofa.built, flash: performance.now() < wingFlashUntil, slots: [0, 1, 2].map(slotCy),
+      coffee: l.coffee.built, sofa: l.sofa.built, flash: performance.now() < wingFlashUntil,
       cam: camY, vh: viewH(), lw: LW(), at: xo > LW() / 2 ? 'left' : 'main',
     };
   }
   function drawWingNow(c, H) {
     const o = wingGeom(off.height), lw = LW();
-    const key = [o.H, o.AH, o.BT, o.CB, o.HY, o.vphase, lw].join('|');
+    const key = [o.H, o.AH, o.BT, o.CB, o.HY, o.vphase, lw, o.slots.map(s => s.k).join()].join('|');
     if (key !== wingBgKey || !wingBg) {
       wingBgKey = key;
       wingBg = document.createElement('canvas'); wingBg.width = lw; wingBg.height = o.H;
@@ -1162,8 +1167,8 @@ const Scene = (() => {
     if (Left.phase() < 1) return null;
     // P13b 三公、妞妞桌（含荷官、客人背影的範圍）
     for (const k of ['sg', 'nn']) { const top = leftCasTop(k); if (wx >= 18 && wx <= 150 && wy >= top - 14 && wy <= top + 50) return k; }
-    // P13c 奧馬哈（第 1 格）、短牌（第 2 格）：範圍同主店撲克桌
-    if (Left.phase() >= 2) for (const k of ['plo', 'sd']) { const cy = slotCy(XP_SLOT[k]); if (Math.abs(wx - LeftPx.LCX) <= 78 && wy >= cy - 46 && wy <= cy + 38) return k; }
+    // 撲克段每一格：範圍同主店撲克桌（牆和後巷不能點）
+    if (Left.phase() >= 2) for (const k of Left.column()) { const cy = xpCy(k); if (Math.abs(wx - LeftPx.LCX) <= 78 && wy >= cy - 46 && wy <= cy + 38) return k; }
     if (!ANNEX()) return null;
     if (wx >= 4 && wx <= 104 && wy >= 28 && wy <= 66) return 'coffee';
     if (wx >= 4 && wx <= 132 && wy >= 68 && wy <= 114) return 'sofa';
@@ -1174,7 +1179,7 @@ const Scene = (() => {
     if (k === 'coffee') return { x: 52 - lw + xo, y: 34, y2: 66 };
     if (k === 'sofa') return { x: 66 - lw + xo, y: 72, y2: 114 };
     if (k === 'sg' || k === 'nn') return { x: 84 - lw + xo, y: leftCasTop(k) - 14, y2: leftCasTop(k) + 50 };
-    if (k === 'plo' || k === 'sd') { const cy = slotCy(XP_SLOT[k]); return { x: 84 - lw + xo, y: cy - 46, y2: cy + 38 }; }
+    if (xpOn() && XPoker.isKey(k) && xpCy(k) != null) { const cy = xpCy(k); return { x: 84 - lw + xo, y: cy - 46, y2: cy + 38 }; }
     return { x: 84 - lw + xo, y: 60, y2: 120 };
   };
 

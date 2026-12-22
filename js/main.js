@@ -38,6 +38,7 @@
     // T0：本機存檔比這個網頁新 → 不讀、不洗、不存，請玩家重新整理
     if (Gate.localNewer()) { Gate.stop(); return; }
     Gate.cleanUrl();
+    Tab.claim();                      // T11：最後打開的分頁負責存檔
     // 離線收益不在這裡算：要等 sync.js 拿到伺服器時間才結算（不用裝置時間給錢）
     const s = Game.load();
     const loadedRev = s ? s.rev : null;
@@ -52,7 +53,7 @@
     // 遊戲事件 → 畫面效果
     Bus.on('hand', e => { if (!e.bigPot) Scene.rakeFloat(e.index, e.rake); });   // 大底池另外有大字動畫（js/p4ui.js）
     Bus.on('full', () => Scene.fullFloat());
-    Bus.on('milestone', e => { const i = Game.S.tables.indexOf(e.table); if (i >= 0) Scene.bigText(i, '底池翻倍！'); else if (e.table && e.table.kind && Scene.xpFloat) Scene.xpFloat(e.table.kind, '底池翻倍！', 'big'); });   // P13c 奧馬哈、短牌在左欄
+    Bus.on('milestone', e => { const i = Game.S.tables.indexOf(e.table); if (i >= 0) Scene.bigText(i, '底池翻倍！'); else if (e.table && e.table.kind && Scene.xpFloat) Scene.xpFloat(e.table.id, '底池翻倍！', 'big'); });   // P13c 奧馬哈、短牌在左欄
     Bus.on('buyTable', () => { Scene.render(); });
 
     Scene.init({
@@ -140,6 +141,7 @@
 
   function frame() {
     if (Gate.halted) return;          // T0：擋門畫面出現後遊戲停住（之後的進度存不了，不讓玩家白玩）
+    if (Tab.idle) { last = performance.now(); return; }   // T11：輪到別的分頁 → 這個分頁停住，切回來或點一下才繼續
     const now = performance.now();
     const dtMs = Math.min(now - last, 1000);
     last = now;
@@ -172,7 +174,8 @@
   setInterval(() => { if (!document.hidden) saveNow(); }, CONFIG.save.intervalSec * 1000);
   window.addEventListener('pagehide', onLeave);
   window.addEventListener('beforeunload', onLeave);
-  window.addEventListener('pageshow', e => { if (e.persisted) leaving = false; });  // 從上一頁快取回來：繼續存檔
+  window.addEventListener('pageshow', e => { if (e.persisted) { leaving = false; if (booted && !resetting) Tab.resume(); } });  // 從上一頁快取回來：繼續存檔
+  // T11：兩個視窗並排時，停住的那個蓋著「遊戲在另一個分頁進行中」，點一下才接手（js/state.js Tab）
   // T0：同一台裝置的另一個分頁換成新版、存了新格式 → 這個分頁馬上停住
   window.addEventListener('storage', e => { if (booted && !resetting && e.key === CONFIG.save.key && Gate.rawNewer(e.newValue)) Gate.stop(); });
   document.addEventListener('visibilitychange', () => {
@@ -182,6 +185,7 @@
       Sync.onHidden();
     } else {
       last = performance.now();
+      if (Tab.resume()) return;   // T11：別的分頁玩過 → 重新整理接著玩
       Sync.onVisible();     // 重新對時，結算在背景的時間
     }
   });

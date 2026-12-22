@@ -56,10 +56,11 @@ const CONFIG = {
       costMult: 1,            // 費用 = levelBase × costMult × costGrowth^(目前等級-1)
       costGrowth: 1.15,
     },
-    dealer: {                 // 荷官熟練度：發牌變快
+    // 荷官熟練度：發牌變快。現在的升級價在 CONFIG_P5.dealers.upCostByStar；這裡的 costMult、costGrowth 只剩舊存檔退費在用，不能刪
+    dealer: {
       max: 10,
       handTimeMult: 0.92,     // 每級發牌秒數 ×0.92
-      costMult: 5,            // 費用 = levelBase × 5 × 2.2^(目前等級)
+      costMult: 5,            // 舊價（P9 以前）= levelBase × 5 × 2.2^(目前等級)
       costGrowth: 2.2,
     },
     service: {                // 桌邊服務：客人坐更久、更有耐心
@@ -188,12 +189,16 @@ CONFIG.account = {
   retrySec: 15,               // 沒網路／登入失敗時，每幾秒重試一次
   timeoutSec: 10,             // 一次雲端動作最多等幾秒，超過當作沒網路
   progressMinLifetime: 1000,  // 本機累計收入到這個數字（或有 2 張以上桌子）才算「有進度」，換裝置時才會問要留哪份
-  // 存檔格式版本（雲端文件的 v、存檔裡的 fmt）。存檔多了「舊版不認得的欄位」就加 1（例如新桌那一版改成 2）：
+  // 存檔格式版本（雲端文件的 v、存檔裡的 fmt）。存檔多了「舊版不認得的欄位」就加 1：
   //   舊網頁讀到比自己新的存檔會停住、請玩家重新整理（js/state.js 的 Gate），firestore.rules 也不讓 v 變小。只能變大，退版也不能改回小的
-  saveVersion: 1,
+  // 2＝P13h 多了 S.xt.plo2、S.xt.sd2（奧馬哈 2 號、短牌 2 號）
+  saveVersion: 2,
   recheckHiddenSec: 10,       // 切到背景超過幾秒，回來時先重新讀雲端比對（別台裝置可能已經玩過）
   lineageMax: 20,             // 存檔記住最近幾個「上傳過的版本代號」／「從哪幾份接過來」（判斷雲端那份是不是自己的延續）
   smallForkSec: 180,          // 雲端是從這台「最後同步那一刻」接著玩下去的另一支，而這台之後只多玩了幾秒（例如關分頁時沒送出去的那一點）→ 直接用雲端、不問
+                              // （T11：這台有、雲端沒有的桌子或擴建時，不管幾秒都一定問）
+  buySaveSec: 2,              // T11：開桌、擴建、升盲、請荷官、升荷官後，幾秒內上傳一次（連續買會合併成一次）
+  buySaveGapSec: 15,          // T11：這種上傳兩次之間至少隔幾秒（省雲端額度）
   recentLoginSec: 240,        // Google 帳號登入超過幾秒，刪除帳號前要先重新驗證（Firebase 規定 5 分鐘，留一點餘裕）
   sdkVersion: '10.14.1',      // Firebase 官方 SDK 版本（compat 版，一般 <script> 載入）
   sdkBase: 'https://www.gstatic.com/firebasejs/',
@@ -799,7 +804,14 @@ Object.assign(CONFIG_P5, {
   dealers: {
     starter: 'd_rain',           // 1 號桌起始荷官：小雨
     maxLvByStar: { 1: 6, 2: 8, 3: 10 },
-    // 每級發牌時間 ×0.92、升級費用公式照 CONFIG.upgrades.dealer
+    // 荷官升級價（企劃 19）：只看星級和目前等級，和在哪張桌無關。第 n 個數字＝Lv(n−1) → Lv n
+    // 每個星級的數字個數要等於 maxLvByStar；以後加 4★、5★ 就加一列
+    upCostByStar: {
+      1: [500, 3000, 20000, 160000, 1600000, 16000000],
+      2: [60000, 240000, 1000000, 4000000, 16000000, 80000000, 400000000, 2400000000],
+      3: [400000, 1600000, 6000000, 24000000, 100000000, 500000000, 2400000000, 12000000000, 60000000000, 240000000000],
+    },
+    // 每級發牌時間 ×0.92 照 CONFIG.upgrades.dealer；升級價看 upCostByStar
     tempDealerHandSec: 12,       // 代班荷官：每手固定 12 秒、不能升級
     market: {
       unlockAtTables: 2,
@@ -987,7 +999,6 @@ CONFIG_CHARS.banner = { showSec: 3.2, gapSec: 0.4 };
 // ---- 企劃 4 第 31-3、31-4 節：娛樂桌荷官、事件卡 #19 ----
 Object.assign(CONFIG_CASINO, {
   dealer: {
-    useTopTierLevelBase: true,   // 荷官升級費用用「店內最高盲注」那級的基準價（避免在娛樂桌便宜練等）
     countInRoster: true,         // 「荷官上限 = 桌數 + 2」的桌數包含娛樂桌
   },
   eventCard: {
@@ -1731,7 +1742,27 @@ const CONFIG_LEFT = {
     feltSd: { name: '短牌', felt: '#5A3A8A', hi: '#6E4AA4', line: '#9A7AD0', dim: '#3A2A5A', dimLine: '#4A3A6A', hole: 0, tag: '#B89AE8' },
   },
 
-  lockedTeaser: '更多特殊桌・之後的版本',   // 左欄撲克段第 3 格上鎖牌（保留）；最下面不放雪茄酒吧／VIP 預告（老闆選 A）
+  // ===== 左欄撲克段格子（企劃 16 第 124 節）=====
+  // 由上往下照 order 排；只顯示「已開的桌＋下一張」，最後一格下面直接是牆（Left.column()）
+  // order 裡程式還沒做的桌自動跳過、不顯示；之後加新桌＝桌子做好（XPoker.KEYS）＋地毯顏色（LeftPx 的 RUGS，照種類）＋在 order 補代號
+  column: {
+    slotMax: 8,                                // 最多 8 格
+    order: ['plo', 'sd', 'plo2', 'sd2'],
+    // 2 號桌的開放條件（企劃 124-3）。鎖牌一次只寫最前面還沒達成的那個，順序：名氣段位 → 累計手數 → 前一張
+    unlock: {
+      // fameLv＝名氣段位（主要門檻；P4 關閉時不看）；totalHands＝全店累計手數；needOpen＝前一張要先開
+      plo2: { fameLv: 6, totalHands: 350000, needOpen: 'sd' },
+      sd2:  { fameLv: 6, totalHands: 420000, needOpen: 'plo2' },
+    },
+  },
+  // ===== 奧馬哈 2 號、短牌 2 號（企劃 16 第 125 節；其他數字照 omaha／shortdeck）=====
+  second: {
+    plo2: { name: '奧馬哈 2 號', firstName: '奧馬哈 1 號', kind: 'plo', costU: 400 },   // firstName＝開了 2 號之後，原本那張改叫什麼
+    sd2:  { name: '短牌 2 號',   firstName: '短牌 1 號',   kind: 'sd',  costU: 600 },
+    startTierOffset: -1,                       // 開桌盲注＝店內最高盲注的前一級，最低第 1 級
+    arrivalMult: 0.85,                         // 來客倍率：只乘在 2 號，線上、離線都算；1 號不變
+    shareVariants: true,                       // 5、6 張買一次，兩張奧馬哈桌共用
+  },
   // 三公、妞妞桌色（老闆選 A：古銅、梅紫；美術規範 17-4）
   felt: { sg: { felt: '#6E4A1A', hi: '#8A5E24', line: '#FFC23D', tag: '#D9A441' }, nn: { felt: '#5E2450', hi: '#7A3068', line: '#FFC23D', tag: '#D07AC0' } },
   comingSoon: '即將開放',                    // 奧馬哈、短牌的位置先寫這個（P13c 才開；三公、妞妞 P13b 已開）
@@ -1749,6 +1780,16 @@ const CONFIG_LEFT = {
     ploNote: '<b>4 張</b>：客人多時坐滿 9 人最賺｜<b>5 張</b>：8 人桌，中間｜<b>6 張</b>：3 人就能開，壞牌彩池最常開',
     sdOpen: '短牌桌：拿掉 2 到 5，同花比葫蘆大。六人桌、只下前注，節奏最快。',
     sdLock: '擁有第 8 張撲克桌開放',
+    // ---- P13h 奧馬哈 2 號、短牌 2 號（企劃 16 第 124-3、130-2 節；購買面板小字照設計稿 mockup-left2）----
+    fameLock: '名氣段位 {n} 開放（現在 {m}）', handsLock: '累計 {n} 萬手開放（現在 {k} 萬）', openLock: '先開{name}',
+    plo2Open: '奧馬哈的客人坐不下了，再開一張吧！兩桌可以各選 4、5、6 張。',
+    sd2Open: '短牌桌天天滿座，可以開第二張了。',
+    plo2OpenLock: '條件都達成後，可以再開第二張奧馬哈桌。兩桌可以各選 4、5、6 張。',
+    sd2OpenLock: '條件都達成後，可以再開第二張短牌桌。',
+    ploShared: '{v}買過了，兩張奧馬哈桌都能用。',   // {v}＝「5 張」「6 張」「5 張、6 張」
+    plo2Facts: [['張數', '1 號買過的 5、6 張，這桌直接能用'], ['客人', '不會搶走 1 號桌的客人']],
+    sd2Facts: [['座位', '6 人'], ['客人', '不會搶走 1 號桌的客人']],
+    fameNext: '之後累計 {list}手，左欄再開新桌',      // 名氣面板段位 6 的小字；{list}＝「35 萬、42 萬」（照 column.unlock）
     bbjOmahaLine: '奧馬哈桌：4 張四條 4 以上、5 張四條 8 以上、6 張四條 J 以上被打敗就開（四條要用手上的對子，至少 4 人）。',
     ploFacts: [['座位', '9 人（之後可改 5 張 8 人、6 張 6 人）'], ['每手', '15 秒・底池比德州大'], ['不算桌數', '開新桌價格、保險箱都不變']],
     sdFacts: [['座位', '6 人・3 人就開'], ['每手', '10 秒・只下前注'], ['不參加', '壞牌彩池（不提撥）']],

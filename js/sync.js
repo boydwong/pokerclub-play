@@ -10,6 +10,8 @@
 //   - 本機送出後沒有新進度（rev＝sentRev），而且本機的 saveId 在雲端的 hist／roots 裡 → 別台從本機接著玩過 → 用雲端
 //   - 其他 → 兩邊都有新進度，讓玩家選
 //   上傳時也只在「雲端那份還是本機的前身」時才寫入（有條件上傳），不然就重新比對，不會無聲蓋掉別台的進度。
+//   關頁、切背景也一樣（T11）：來不及送完沒關係，進度和代號都已經存在本機，下次開這台會接上或詢問。
+// 桌子不會默默變少（T11）：不管哪條規則說「直接用某一份」，只要會少掉桌子或擴建，一定先問玩家（lostIn）
 const Sync = (() => {
   const A = CONFIG.account;
   const st = () => Game.S;
@@ -62,7 +64,65 @@ const Sync = (() => {
       coins: d.coins || 0, tables: d.tables ? d.tables.length : 0,
       fame: Game.fameLevel(d.totalHands || 0), fameMult: Game.fameMult(d.totalHands || 0), life: d.lifetimeEarned || 0, when: when || 0,
       // P4：顯示名氣段位名稱（美術規範 11-1：一律顯示段位名）
+      names: namesOf(d),
       tier: Game.p4On() ? CONFIG_P4.fameTiers[Math.max(1, Math.min(CONFIG_P4.fameTiers.length, Number.isInteger(d.fameTierLv) ? d.fameTierLv : Game.qualifiedTier(d.tables ? d.tables.length : 0, d.totalHands || 0))) - 1].name : null,
+    };
+  }
+
+  // ---- 這份進度有哪些桌子、擴建（存檔原始資料，本機雲端都能看；店裡不能賣桌，正常只會變多）----
+  // 回傳 { poker 張數, left 擴建進度（0.5＝一期施工中、1＝一期、1.5、2）, casino／special／hi／fac：[代號] }
+  function owned(d) {
+    const x = d || {}, o = v => (v && typeof v === 'object' ? v : {});
+    const c = o(x.casino), xt = o(x.xt), hs = o(x.hs), l = o(x.left), f = o(x.food);
+    return {
+      poker: Array.isArray(x.tables) ? x.tables.length : 0,
+      casino: typeof Casino !== 'undefined' ? Casino.KINDS.filter(k => o(c[k]).open === true) : [],
+      special: typeof XPoker !== 'undefined' ? XPoker.KEYS.filter(k => xt[k] && typeof xt[k] === 'object') : [],
+      hi: typeof HiCasino !== 'undefined' ? HiCasino.KEYS.filter(k => hs[k] && typeof hs[k] === 'object') : [],
+      left: (Number(l.phase) || 0) + (l.build && typeof l.build === 'object' ? 0.5 : 0),
+      fac: ['sofa', 'coffee'].filter(k => o(l[k]).built === true).concat(['bar', 'kitchen'].filter(k => o(f[k]).built === true)),
+    };
+  }
+  const nameOf = (g, k) => g === 'casino' ? Casino.cfg(k).name : g === 'special' ? XPoker.nameOf(k) : g === 'hi' ? HiCasino.cfgOf(k).name
+    : k === 'sofa' ? CONFIG_LEFT.sofa.name : k === 'coffee' ? CONFIG_LEFT.coffee.name : CONFIG_P5.food[k].name;
+  const leftName = v => v ? '左側擴建' + (v >= 1.5 ? '二期' : '一期') + (v % 1 ? '（施工中）' : '') : '';
+  // 改用 to 的話，from 有的東西會少哪些（白話名稱；空的＝不會少）。施工中算已經買了，一邊蓋好一邊還在蓋不算少
+  function lostIn(from, to) {
+    const a = owned(from), b = owned(to), out = [];
+    if (a.poker > b.poker) out.push((a.poker - b.poker) + ' 張撲克桌');
+    ['casino', 'special', 'hi'].forEach(g => a[g].forEach(k => { if (!b[g].includes(k)) out.push(nameOf(g, k)); }));
+    if (Math.ceil(a.left) > Math.ceil(b.left)) out.push(leftName(a.left));
+    a.fac.forEach(k => { if (!b.fac.includes(k)) out.push(nameOf('fac', k)); });
+    return out;
+  }
+
+  // 比較小的東西：荷官少了幾位、荷官等級、撲克桌盲注變低。只在「兩邊各自玩過」（分岔）時比：
+  // 一路接著玩的話，荷官變少是玩家自己開除的，不能問。開除過的（firedIds）也不算少
+  function lostSoft(from, to) {
+    const out = [], list = d => (d && Array.isArray(d.dealers) ? d.dealers.filter(x => x && typeof x.id === 'string') : []);
+    const short = a => a.slice(0, 3).join('、') + (a.length > 3 ? '等 ' + a.length + ' 位' : '');
+    const nm = x => { const r = typeof Dealers !== 'undefined' && Dealers.roster().find(y => y.id === x.id); return r ? r.name : '荷官'; };
+    const fired = arr(to && to.firedIds), T = list(to), gone = [], low = [];
+    list(from).forEach(x => {
+      const y = T.find(z => z.id === x.id);
+      if (!y) { if (!fired.includes(x.id)) gone.push(nm(x)); }
+      else if ((Number(x.lv) || 0) > (Number(y.lv) || 0)) low.push(nm(x) + ' Lv' + x.lv + ' 變 Lv' + (Number(y.lv) || 0));
+    });
+    if (gone.length) out.push('荷官' + short(gone));
+    if (low.length) out.push('荷官等級（' + short(low) + '）');
+    const tb = d => (d && Array.isArray(d.tables) ? d.tables : []), b = tb(to);
+    const n = tb(from).filter((t, i) => b[i] && (Number(t.tierId) || 1) > (Number(b[i].tierId) || 1)).length;
+    if (n) out.push(n + ' 張撲克桌的盲注等級');
+    return out;
+  }
+
+  // 選擇視窗用的桌名：娛樂桌（含高額桌）、特殊桌、擴建
+  function namesOf(d) {
+    const o = owned(d);
+    return {
+      casino: o.casino.map(k => nameOf('casino', k)).concat(o.hi.map(k => nameOf('hi', k))),
+      special: o.special.map(k => nameOf('special', k)),
+      build: (o.left ? [leftName(o.left)] : []).concat(o.fac.map(k => nameOf('fac', k))),
     };
   }
 
@@ -70,19 +130,42 @@ const Sync = (() => {
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const arr = v => Array.isArray(v) ? v.filter(x => typeof x === 'string' && x) : [];
   const cap = a => a.slice(0, A.lineageMax);
-  const lineage = d => arr(d.hist).concat(arr(d.roots));
+  // 加上「最後確定同步成功」的代號：斷線很久、代號多到擠掉舊的（lineageMax），還是認得雲端那份是自己的前身
+  const lineage = d => arr(d.hist).concat(arr(d.roots), arr([d.syncedId]));
   const isClean = s => !!s.saveId && s.rev === s.sentRev;     // 上次送出後沒有新進度
   // 準備送出：有新進度就換一個新代號；rev 會 +1（存本機），sentRev 記成同一個數字
   function markSent(s) {
-    if (!isClean(s)) { const id = newId(); s.saveId = id; s.hist = cap([id].concat(arr(s.hist))); }
+    let undo = null;
+    if (!isClean(s)) {
+      const id = newId(), old = s.saveId, oldRev = s.sentRev;
+      s.saveId = id; s.hist = cap([id].concat(arr(s.hist)));
+      // 確定沒送到雲端時把代號收回：斷線時每分鐘失敗一次，才不會把真正送到過的代號擠掉
+      undo = () => { if (s.saveId === id) { s.saveId = old; s.sentRev = oldRev; } s.hist = arr(s.hist).filter(x => x !== id); };
+    }
     s.sentRev = (s.rev || 0) + 1;
     Game.save();
     s.sentRev = s.rev;
+    return undo;
+  }
+
+  // ---- 被放棄的那份留一份在本機（只有一份，之後後台救回用；不會上傳，刪帳號、登出、重置時一起清）----
+  // why：'pick' 玩家在視窗選的、'auto' 沒問就換的。自動換的不蓋掉 7 天內玩家選掉的那份（那份比較可能要救）
+  function keepPrev(data, from, why) {
+    const key = Game.prevKey();
+    try {
+      if (why === 'auto') {
+        const old = JSON.parse(localStorage.getItem(key) || 'null');
+        if (old && old.why === 'pick' && Date.now() - old.at < 7 * 86400000) return;
+      }
+    } catch (e) { /* 舊的壞了：直接換掉 */ }
+    try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), uid: (data && data.ownerUid) || null, from, why, data })); } catch (e) { /* 存不下就算了 */ }
   }
 
   // ---- 把雲端那份放進本機，重新整理載入 ----
-  function adoptCloud(doc) {
+  // why：本機這份有還沒上傳的進度、要被放棄（'pick'／'auto'）→ 先留一份
+  function adoptCloud(doc, why) {
     if (Gate.localNewer()) { Gate.stop(); return; }   // T0：另一個分頁已經用新版存過本機 → 不能蓋掉
+    if (Tab.check() && Tab.resume()) return;          // T11：輪到別的分頁了 → 不能蓋掉它的進度
     reconciled = false;                      // 重新整理前不要再上傳
     const d = Object.assign({}, doc.data);
     delete d.baseFmt;                        // T0：這份就是雲端的，不用再跟雲端比版本
@@ -98,7 +181,9 @@ const Sync = (() => {
     d.roots = cap([d.saveId].concat(arr(d.roots).filter(x => x !== d.saveId)));  // 記下「從這份接過來」
     d.simServerTime = doc.simServerTime || d.simServerTime || null;
     Game.disableSave();
+    const mine = why && hasProgress(st()) ? Game.snapshot() : null;
     try { localStorage.setItem(CONFIG.save.key, JSON.stringify(d)); } catch (e) { /* 忽略 */ }
+    if (mine) keepPrev(mine, 'local', why);   // 正式存檔先寫好，再用剩下的空間留備份
     location.reload();
   }
 
@@ -119,13 +204,15 @@ const Sync = (() => {
     const cid = typeof C.saveId === 'string' ? C.saveId : null;
     // T0：本機被比雲端舊的網頁存過（B5-5）→ 本機雖然是接著雲端玩的，但可能少了新東西，不能直接蓋掉雲端
     const washed = s.baseFmt != null && (doc.v || 1) > s.baseFmt;
+    const localMore = lostIn(s, C), cloudMore = lostIn(C, s);   // 用雲端會少的、用本機會少的（T11：有就一定問）
+    const localSoft = lostSoft(s, C), cloudSoft = lostSoft(C, s);   // 荷官、荷官等級、盲注：只在分岔時才因此問
     if (s.ownerUid === uid) {
-      if (!washed && (!cid || lineage(s).includes(cid))) { s.baseFmt = null; reconciled = true; return uploadNow(); }   // 雲端是本機的前身（或舊格式）→ 用本機
-      if (isClean(s) && lineage(C).includes(s.saveId)) return adoptCloud(doc);           // 別台從本機這份接著玩過、本機沒新進度 → 用雲端
+      if (!washed && !cloudMore.length && (!cid || lineage(s).includes(cid))) { s.baseFmt = null; reconciled = true; return uploadNow(); }   // 雲端是本機的前身（或舊格式）→ 用本機
+      if (!localMore.length && isClean(s) && lineage(C).includes(s.saveId)) return adoptCloud(doc);           // 別台從本機這份接著玩過、本機沒新進度 → 用雲端
       // 雲端是從本機「最後確定同步」那份接著玩下去的另一支（常見：電腦直接關分頁，最後一點進度沒送出去，手機接著玩）
       if (washed || (s.syncedId && lineage(C).includes(s.syncedId))) {
         fork = true;
-        if ((s.playSec || 0) - (s.syncedPlaySec || 0) <= A.smallForkSec) return adoptCloud(doc);   // 本機之後只多玩幾秒 → 直接用雲端
+        if (!localMore.length && !localSoft.length && (s.playSec || 0) - (s.syncedPlaySec || 0) <= A.smallForkSec) return adoptCloud(doc, 'auto');   // 本機之後只多玩幾秒、沒買什麼 → 直接用雲端
       }
     } else if (!hasProgress(s)) {
       return adoptCloud(doc);                // 本機沒什麼進度（例如新裝置剛開）→ 直接用雲端
@@ -134,25 +221,62 @@ const Sync = (() => {
     // 最後遊玩時間：用「模擬跑到的伺服器時間」（兩邊同一個時鐘，先後才比得準）；沒有才用裝置存檔時間
     const L = summary(s, s.simServerTime || s.lastSaveTime), R = summary(C, doc.simServerTime || C.simServerTime || doc.updatedAt);
     Game.save();
-    // 建議：雲端是從本機同步點接著玩的 → 雲端（比較新）；兩條不相干的進度 → 累計收入多的那份
-    const pick = await UI.showConflict(L, R, fork ? 'cloud' : (L.life >= R.life ? 'local' : 'cloud'), washed && s.ownerUid === uid ? '這台裝置的進度用舊網頁玩過，可能少了新開的桌子。' : '');
-    if (pick === 'cloud') return adoptCloud(doc);
-    s.ownerUid = uid;
+    // 建議（空的＝兩份都不標）：
+    //   只有一邊會少桌子 → 桌子比較多的那份；但它的累計收入不到另一份的一半（很舊）→ 不建議，讓玩家自己看
+    //   桌子一樣（或各有多的）→ 用舊網頁玩過的建議雲端（雲端沒有多的桌子、累計收入又不到本機一半 → 建議本機）；其他建議累計收入多的那份（一樣多：雲端是接著玩的就用雲端）；
+    //   累計收入差不到 1%、只有一邊會少荷官或盲注 → 建議荷官、盲注比較好的那份
+    const close = Math.abs(L.life - R.life) <= Math.max(L.life, R.life) * 0.01;
+    const richer = close && localSoft.length && !cloudSoft.length ? 'local' : close && cloudSoft.length && !localSoft.length ? 'cloud' : L.life > R.life ? 'local' : R.life > L.life ? 'cloud' : fork ? 'cloud' : 'local';
+    const more = localMore.length && !cloudMore.length ? 'local' : cloudMore.length && !localMore.length ? 'cloud' : '';
+    const mlife = more === 'local' ? L.life : R.life, olife = more === 'local' ? R.life : L.life;
+    const rec = more ? (mlife < olife * 0.5 ? '' : more) : washed && s.ownerUid === uid ? (!cloudMore.length && R.life < L.life * 0.5 ? 'local' : 'cloud') : richer;
+    // 會少什麼：兩邊都寫；累計收入差不到 1% 不寫（兩張卡上都有數字）
+    const lessLife = (a, b) => (a.life - b.life > a.life * 0.01 ? ['累計收入 ' + Fmt.num(a.life - b.life)] : []);
+    const loseL = localMore.concat(localSoft, lessLife(L, R)), loseR = cloudMore.concat(cloudSoft, lessLife(R, L));
+    const note = [washed && s.ownerUid === uid ? '這台裝置的進度用舊網頁玩過，可能少了新開的桌子。' : '',
+      loseR.length ? '選「這台裝置」會少：' + loseR.join('、') + '。' : '', loseL.length ? '選「雲端」會少：' + loseL.join('、') + '。' : '',
+      rec ? '' : '兩份各有對方沒有的，請看清楚再選。'].filter(Boolean).join('<br>');
+    const pick = await UI.showConflict(L, R, rec, note);
+    // 玩家看視窗的時候，另一台可能還在玩、又上傳了：重讀一次。只是同一份接著玩（桌子沒變）→ 照玩家選的，不要再問一次
+    let cur = doc, ids = [cid];
+    try {
+      const d2 = await Cloud.load();
+      if (d2 && d2.newer) { Gate.stop(); return; }
+      const c2 = d2 && d2.data, id2 = c2 && c2.saveId;
+      if (id2 && id2 !== cid && lineage(c2).includes(cid) && !lostIn(c2, C).length && !lostIn(C, c2).length) { cur = d2; ids = [id2, cid]; }
+    } catch (e) { /* 讀不到：照剛才那份，上傳時會再檢查 */ }
+    if (pick === 'cloud') return adoptCloud(cur, 'pick');
+    return keepLocal(cur, ids, 'pick');
+  }
+  // 用本機這份：被蓋掉的雲端那份留一份；雲端那份算被本機取代（之後可以蓋掉）
+  function keepLocal(doc, ids, why) {
+    const s = st();
+    keepPrev(doc.data, 'cloud', why);
+    s.ownerUid = Cloud.user.uid;
     s.baseFmt = null;
-    if (cid) s.roots = cap([cid].concat(arr(s.roots).filter(x => x !== cid)));   // 玩家選了本機：雲端那份算被本機取代（之後可以蓋掉）
+    ids = ids.filter(Boolean);
+    s.roots = cap(ids.concat(arr(s.roots).filter(x => !ids.includes(x))));
     reconciled = true;
     return uploadNow();
   }
 
   // ---- 上傳（有條件：雲端那份要是本機的前身才寫入）----
-  async function uploadNow() {
-    if (!reconciled || deleting || !Cloud.user || Game.saveDisabled()) return false;   // 本機存檔關掉了（要重新整理／重置）：不送，免得雲端跟本機的進度線對不上
+  // 一次只送一份：上一份還在送就排隊，送完再送最新的（好幾次會合併成一次）
+  let sending = null, queued = null;
+  function uploadNow() {
+    if (!sending) return track(upload());
+    if (!queued) queued = sending.then(() => { queued = null; return track(upload()); });
+    return queued;
+  }
+  function track(p) { sending = p; p.then(() => { if (sending === p) sending = null; }); return p; }   // upload() 自己接住錯誤，不會丟出來
+  async function upload() {
+    if (!reconciled || deleting || !Cloud.user || Game.saveDisabled() || Tab.check()) return false;   // 本機存檔關掉了（要重新整理／重置）：不送，免得雲端跟本機的進度線對不上
     const u = Cloud.user;
     lastCloudTry = Date.now();
     const s = st();
     s.ownerUid = u.uid;
     const allow = lineage(s);                // 可以蓋掉的雲端版本：本機這條線上的
-    markSent(s);
+    const undo = markSent(s);
     if (Gate.halted) return false;           // T0：存本機時發現別的分頁已經換成新版
     const snap = Game.snapshot();
     try {
@@ -165,6 +289,7 @@ const Sync = (() => {
       return true;
     } catch (e) {
       cloudError = e.code || e.message || '上傳失敗';
+      if (e.notSent && undo) undo();
       if (e.code === 'newer' && Cloud.user === u) { reconciled = false; Gate.stop(); return false; }   // T0：別台裝置已經用新版存過雲端
       if (e.code === 'conflict' && Cloud.user === u && reconciled && !deleting) {
         reconciled = false;                  // 雲端被別台改過：不蓋掉，重新比對（會讓玩家選）
@@ -173,19 +298,32 @@ const Sync = (() => {
       return false;
     }
   }
-  // 關頁：盡力送出，不等結果（來不及做有條件上傳）
+  // 關頁：照樣用有條件上傳（T11：以前不檢查就送，會蓋掉別台裝置的新進度）。
+  // 瀏覽器關掉時常常來不及送完：沒關係，本機已經存好，下次開這台會接上；先開了別台，回來時會比對、會少桌子就問
   function uploadBeacon() {
-    if (!reconciled || deleting || !Cloud.user || Game.saveDisabled()) return;
     const s = st();
-    if (isClean(s) && s.syncedId === s.saveId) return;   // 雲端已經是最新這份：不送（免得蓋掉別台之後的進度）
-    s.ownerUid = Cloud.user.uid;
-    markSent(s);
-    Cloud.saveNow(Game.snapshot(), s.simServerTime);
+    if (!s || (isClean(s) && (s.syncedId === s.saveId || sending))) return;   // 雲端已經是最新這份，或切背景時那次正在送
+    uploadNow();
+  }
+  // 大筆花費（開桌、擴建、升盲、請荷官…）：本機馬上存，雲端約 2 秒後上傳；連續買合併、兩次至少隔 buySaveGapSec
+  let buyTimer = null, lastBuyUp = -1e9, boughtAt = 0;
+  function bigBuy() {
+    boughtAt = Date.now();
+    queueMicrotask(() => Game.save());       // 等這次購買整個做完再存
+    if (buyTimer) return;
+    const wait = Math.max(A.buySaveSec * 1000, lastBuyUp + A.buySaveGapSec * 1000 - performance.now());
+    buyTimer = setTimeout(() => {
+      buyTimer = null;
+      if (!reconciled || document.hidden) return;                                  // 切背景時已經送過；還沒比對完的話，比對完會送
+      if (lastCloudTry > boughtAt && lastCloudSave >= lastCloudTry) return;        // 買完之後剛好輪到每分鐘那次、已經送到了
+      lastBuyUp = performance.now();
+      uploadNow();
+    }, wait);
   }
 
   // ---- 一輪連線流程：登入 → 伺服器時間 → 比對 → 結算；失敗就等下次重試 ----
   async function step() {
-    if (busy || deleting || Gate.halted) return;
+    if (busy || deleting || Gate.halted || Tab.check()) return;
     busy = true;
     try {
       await Cloud.ensureUser();
@@ -209,8 +347,9 @@ const Sync = (() => {
     const s = st();
     if (loadedRev != null && s.saveId && s.sentRev === loadedRev) s.sentRev = s.rev;
     step();
+    ['buyTable', 'tierUp', 'casinoOpen', 'hiOpen', 'xpOpen', 'xpBuy', 'leftBuildStart', 'leftBuilt', 'leftFac', 'foodBuild', 'dealerHire', 'dealerUp', 'managerHire'].forEach(n => Bus.on(n, bigBuy));
     retryTimer = setInterval(() => {
-      if (document.hidden || deleting) return;
+      if (document.hidden || deleting || Tab.idle) return;
       if (!reconciled || !Cloud.synced) step();
       else if (Date.now() - lastCloudTry >= A.cloudSaveSec * 1000) uploadNow();
     }, A.retrySec * 1000);
@@ -297,7 +436,7 @@ const Sync = (() => {
     if (!tryLock()) return;
     let pr;
     try { pr = Cloud.signInGoogle(); } catch (e) { pr = Promise.reject(e); }
-    if (Cloud.user && !Cloud.user.isAnonymous) uploadNow();   // 舊帳號最後一次上傳：不等（上傳時帳號已記下，不會傳錯人）
+    if (Cloud.user && !Cloud.user.isAnonymous) upload();   // 舊帳號最後一次上傳：不等（上傳時帳號已記下，不會傳錯人）；用 upload 不排隊，免得等到換帳號之後才送
     (async () => {
       try {
         const r = await pr;

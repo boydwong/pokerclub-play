@@ -12,7 +12,7 @@ const MusicUI = (() => {
   const validTrack = v => v === 'cycle' || ids().indexOf(v) >= 0;
 
   // ---- 設定（跟裝置走）----
-  const set = (() => {
+  const readSet = () => {
     const d = { on: C.defaultOn !== false, track: C.defaultTrack || 'jazz', vol: C.defaultVolume == null ? 0.6 : C.defaultVolume };
     try {
       const o = JSON.parse(localStorage.getItem(KEY()) || 'null');
@@ -23,18 +23,21 @@ const MusicUI = (() => {
       }
     } catch (e) { /* 忽略：用預設 */ }
     return d;
-  })();
+  };
+  const set = readSet();
   function saveSet() { try { localStorage.setItem(KEY(), JSON.stringify({ on: set.on, track: set.track, vol: set.vol })); } catch (e) { /* 忽略 */ } }
 
   // ---- 播放控制 ----
   let halted = false;       // 擋門畫面出現後：不再放任何音樂（重新整理才恢復）
+  let paused = false;       // 這個分頁停住中（輪到別的分頁，js/state.js Tab）
+  let resumeId = null;      // 停住前正在放哪一首（null＝沒在放）
   let started = false;      // 這次開遊戲已經開始放過，而且聲音真的出來了（之後點畫面不會再觸發）
   let cycleTimer = null, cycleStart = 0, cycleId = null;
   const safe = f => { try { return f(); } catch (e) { return null; } };
   function nextOf(id) { const a = ids(); return a[(a.indexOf(id) + 1) % a.length]; }
   function trackToPlay() { return set.track === 'cycle' ? (cycleId || ids()[0]) : set.track; }
   function playNow(id) {
-    const M = E(); if (halted || !M || !AC_OK) return;
+    const M = E(); if (halted || paused || !M || !AC_OK) return;
     safe(() => {
       M.setVolume(set.vol);
       const pr = M.play(id);
@@ -83,6 +86,18 @@ const MusicUI = (() => {
     halted = true;
     safe(unhook);
     safe(stopNow);
+  }
+
+  // 分頁停住（true）：停音樂，不改玩家的開關。接手（false）：設定重讀一次（可能在另一個分頁改過），
+  // 開著、而且停住前有在放才接著放；還沒點過畫面的不硬播，照舊等第一次點擊（iOS 規定）
+  function pause(v) {
+    if (halted || paused === v) return;
+    if (v) { const M = E(); resumeId = M ? safe(() => M.current()) : null; paused = true; safe(stopNow); return; }
+    paused = false;
+    Object.assign(set, readSet());
+    const id = resumeId; resumeId = null;
+    started = false; safe(hook);             // 萬一瀏覽器擋住聲音，下次點畫面再解鎖
+    if (set.on && id) playNow(set.track === 'cycle' ? id : set.track); else refresh();
   }
 
   // ---- 對外操作 ----
@@ -190,5 +205,5 @@ const MusicUI = (() => {
   }
   try { init(); } catch (e) { /* 音樂出錯不影響遊戲 */ }
 
-  return { clubHtml, updateClub, onAct, toggle, pick, halt, settings: () => Object.assign({}, set), started: () => started };
+  return { clubHtml, updateClub, onAct, toggle, pick, halt, pause, settings: () => Object.assign({}, set), started: () => started };
 })();

@@ -96,7 +96,7 @@ const Jackpot = (() => {
   function omHit(t, seated, v, hit) {
     pairFix(seated, hit, Math.min(HandEval.maxPlayers(v), seated.length));
     const L = seated[hit.li], W = seated[hit.wi];
-    return doHit({ t: null, ti: t.kind, xk: omKind(v), xr: omRuleKey(v), tableName: CONFIG_LEFT.omaha.name, n: seated.length,
+    return doHit({ t: null, ti: t.id, xk: omKind(v), xr: omRuleKey(v), n: seated.length,
       lType: L.typeId, wType: hit.wNoName ? null : W.typeId, lWhale: L.kind === 'whale', wWhale: !hit.wNoName && W.kind === 'whale', lGuest: L, wGuest: W, cards: hit, at: st().clubAgeSec, offline: false, xt: t });
   }
   function onHandOmaha(t, seated, v) {
@@ -105,7 +105,7 @@ const Jackpot = (() => {
     const drop = Game.tierOf(t).bb * b.dropBB;
     b.pool += drop;
     b.dealt++;
-    Bus.emit('bbjDrop', { ti: t.kind, amount: drop });
+    Bus.emit('bbjDrop', { ti: t.id, amount: drop });
     const n = Math.min(HandEval.maxPlayers(v), seated.length);
     if (n < OM().minSeated) { forcedO = false; return null; }   // 3 人不會開（企劃 88-2）
     let hit = null;
@@ -142,7 +142,7 @@ const Jackpot = (() => {
     for (let i = 0; i < 8 && wType && wType === lType; i++) wType = pick();   // 輸家贏家不要同一位（老闆 12/18）
     if (wType && wType === lType) wType = null;
     const date = offEndAge != null ? DeviceClock.now() - Math.max(0, offEndAge - age) * 1000 : DeviceClock.now();
-    offHits.push(doHit({ t: null, ti: t.kind, xk: omKind(v), xr: omRuleKey(v), tableName: CONFIG_LEFT.omaha.name, n: k, lType, wType, cards: sc, at: age, offline: true, date, xt: t }));
+    offHits.push(doHit({ t: null, ti: t.id, xk: omKind(v), xr: omRuleKey(v), n: k, lType, wType, cards: sc, at: age, offline: true, date, xt: t }));
   }
 
   const nameOf = (typeId, whale) => (typeId && Game.p4On() && typeof P4 !== 'undefined') ? P4.typeName(typeId) : (whale ? '大戶' : '散客');
@@ -206,7 +206,7 @@ const Jackpot = (() => {
       lType: o.lType || null, wType: o.wType || null, lName: nameOf(o.lType, o.lWhale), wName: nameOf(o.wType, o.wWhale),
       offline: !!o.offline, rule: o.xr || b.rule,
     };
-    if (o.xk) { rec.x = o.xk; rec.table = 0; }   // P13c 奧馬哈桌：x＝'plo4'／'plo5'／'plo6'（table 0＝不是撲克桌編號）
+    if (o.xk) { rec.x = o.xk; rec.table = 0; if (o.xt && o.xt.id !== 'plo') rec.xt = o.xt.id; }   // P13c 奧馬哈桌：x＝'plo4'／'plo5'／'plo6'（table 0＝不是撲克桌編號）；P13h xt＝哪張奧馬哈桌（沒寫＝1 號）
     b.hist.unshift(rec);
     if (b.hist.length > P().histMax) b.hist.length = P().histMax;
     b.hits++;
@@ -285,7 +285,7 @@ const Jackpot = (() => {
       lType: tOk(r.lType) ? r.lType : null, wType: tOk(r.wType) ? r.wType : null,
       lName: str(r.lName, 20) || '散客', wName: str(r.wName, 20) || '散客', offline: r.offline === true,
       rule: xk ? omRuleKey(h) : C().rules[r.rule] ? r.rule : C().defaultRule,
-      ...(xk ? { x: xk, table: 0 } : {}),
+      ...(xk ? { x: xk, table: 0 } : {}), ...(xk && r.xt === 'plo2' ? { xt: r.xt } : {}),
     };
   }
   function sanitize(d, s) {

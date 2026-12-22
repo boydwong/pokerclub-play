@@ -58,12 +58,11 @@ const Dealers = (() => {
   const atCasino = k => list().find(d => d.at === k) || null;
   const CAS_NAME = { bj: '21 點桌', bac: '百家樂桌', sg: '三公桌', nn: '妞妞桌' };   // P13b 加三公、妞妞
   const isCas = at => typeof at === 'string' && !!CAS_NAME[at];
-  // P13c 特殊撲克桌（奧馬哈、短牌；js/xpoker.js）：位置用 'plo'／'sd'，發牌速度、升級費用照撲克桌
-  const XP_NAME = { plo: '奧馬哈桌', sd: '短牌桌' };
-  const isXp = at => typeof at === 'string' && !!XP_NAME[at];
+  // P13c 特殊撲克桌（奧馬哈、短牌；js/xpoker.js）：位置用桌的 id：'plo'／'sd'／'plo2'／'sd2'（種類是 t.kind，不能拿來當位置），發牌速度、升級費用照撲克桌
+  const isXp = at => typeof at === 'string' && typeof XPoker !== 'undefined' && XPoker.isKey(at);
   const xpT = at => (typeof XPoker !== 'undefined' ? XPoker.T(at) : null);
-  const placeName = at => at == null ? '替補' : isCas(at) ? CAS_NAME[at] : isXp(at) ? XP_NAME[at] : (at + 1) + ' 號桌';
-  const tiOf = t => (t && isXp(t.kind)) ? t.kind : st().tables.indexOf(t);
+  const placeName = at => at == null ? '替補' : isCas(at) ? CAS_NAME[at] : isXp(at) ? XPoker.nameOf(at) : (at + 1) + ' 號桌';
+  const tiOf = t => (t && isXp(t.id)) ? t.id : st().tables.indexOf(t);
   const dealerOf = t => atTable(tiOf(t));
   // P10b 好友互助：借來的客座荷官代替那桌的荷官上桌（效果、發牌速度照客座荷官）；升級、改名還是那桌自己的荷官
   const guestAt = ti => (typeof Help !== 'undefined' ? Help.guestDealerAt(ti) : null);
@@ -93,12 +92,14 @@ const Dealers = (() => {
   }
 
   // ================= 升級費用 =================
-  const topTier = () => CONFIG.tiers[st().tables.reduce((m, t) => Math.max(m, t.tierId), 1) - 1];
-  // 撲克桌上：那桌盲注的基準價；娛樂桌、替補：店內最高盲注的基準價（企劃 31-3，避免在便宜的地方練等）
-  const levelBaseOf = d => (typeof d.at === 'number' && st().tables[d.at]) ? Game.tierOf(st().tables[d.at]).levelBase : (isXp(d.at) && xpT(d.at)) ? Game.tierOf(xpT(d.at)).levelBase : topTier().levelBase;
   // P10a 省錢日；P10b 借給好友拿到的帶桌經驗：下次升級便宜（升級一次就用掉）
   const xpOff = d => (typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0);
-  const costOf = d => levelBaseOf(d) * U().costMult * Math.pow(U().costGrowth, d.lv) * (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1) * (1 - xpOff(d));
+  // 固定價格表（企劃 19）：只看星級和目前等級，在哪張桌、有沒有上桌都一樣；滿級或查不到＝Infinity（不能升）
+  function costOf(d) {
+    const base = (C().upCostByStar[starOf(d)] || [])[d.lv];
+    if (!base || d.lv >= maxLv(d)) return Infinity;
+    return base * (typeof Policy !== 'undefined' ? Policy.mult('upgradeCost') : 1) * (1 - xpOff(d));
+  }
   function buyLevel(d) {
     if (!d || d.lv >= maxLv(d) || isLent(d)) return false;
     if (!Game.spend(costOf(d))) return false;
@@ -517,7 +518,7 @@ const Dealers = (() => {
 
   return {
     on, roster, R, list, byId, effAt, isLent, isXp, tiOf, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
-    speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel, levelBaseOf,
+    speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace, pickCandidate,
     managerUnlocked, managerCost, hireManager, managerPick, fireManager, canFire, fireInfo, fire,

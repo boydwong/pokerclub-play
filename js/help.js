@@ -260,12 +260,13 @@ const Help = (() => {
   let inboxBusy = false, lastRead = 0, readOnce = false;
   async function readInbox() {
     if (!on() || !bound() || inboxBusy) return false;
-    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled())) return false;
+    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled() || Tab.check())) return false;   // T11：停住的分頁存不了檔，不能收（收了又刪掉就弄丟）
     inboxBusy = true;
     const uid = Cloud.user.uid;
     try {
       const raw = await Cloud.social.listInbox();
       if (!Cloud.user || Cloud.user.uid !== uid) return false;
+      if (Tab.check() || Game.saveDisabled()) return false;   // 等待中輪到別的分頁：留給它收
       lastRead = Date.now(); readOnce = true;
       const del = processItems(raw);
       // 處理完就刪掉（失敗沒關係：done 記著，下次讀到直接刪）

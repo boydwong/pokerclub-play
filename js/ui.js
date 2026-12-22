@@ -695,11 +695,17 @@ const UI = (() => {
         const d = new Date(t);
         return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + Fmt.clock(d.getHours() * 60 + d.getMinutes());
       };
-      const card = (key, title, x) => `
+      // 桌子清單：這份有、另一份沒有的用金色標出來
+      const esc1 = v => String(v).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+      const tags = (a, b) => a.length ? a.map(n => `<i${b.includes(n) ? '' : ' class="only"'}>${esc1(n)}</i>`).join('、') : '沒有';
+      const list = (label, x, y, k) => x[k].length || y[k].length || k === 'casino' ? `<div class="pick-l ls"><span>${label}</span><b>${tags(x[k], y[k])}</b></div>` : '';
+      const card = (key, title, x, y) => `
         <button class="pick px ${rec === key ? 'rec' : ''}" data-pick="${key}">
           <div class="pick-t">${title}${rec === key ? '<span class="rec-tag">建議</span>' : ''}</div>
           <div class="pick-l"><span>金幣</span><b class="num">${Fmt.num(x.coins)}</b></div>
-          <div class="pick-l"><span>桌子</span><b class="num">${x.tables} 張</b></div>
+          <div class="pick-l"><span>累計收入</span><b class="num">${Fmt.num(x.life)}</b></div>
+          <div class="pick-l"><span>撲克桌</span><b class="num${x.tables > y.tables ? ' only' : ''}">${x.tables} 張</b></div>
+          ${list('娛樂桌', x.names, y.names, 'casino')}${list('特殊桌', x.names, y.names, 'special')}${list('擴建', x.names, y.names, 'build')}
           <div class="pick-l"><span>${x.tier ? '名氣' : '口碑'}</span><b class="num">${x.tier || '×' + (x.fameMult || 1).toFixed(2)}</b></div>
           <div class="pick-l"><span>最後遊玩</span><b class="num">${when(x.when)}</b></div>
         </button>`;
@@ -707,7 +713,7 @@ const UI = (() => {
         <div class="ribbon px">找到兩份進度</div>
         <div class="away">這台裝置和雲端上的進度不一樣，要留哪一份？<br><small>沒選的那份會被蓋掉。</small></div>
         ${note ? `<div class="note warn">${note}</div>` : ''}
-        <div class="picks">${card('local', '這台裝置', L)}${card('cloud', '雲端（帳號）', R)}</div>`;
+        <div class="picks">${card('local', '這台裝置', L, R)}${card('cloud', '雲端（帳號）', R, L)}</div>`;
       $('#modalScrim').classList.remove('hidden');
       $('#modal').classList.remove('hidden');
       closeHint(false);
@@ -838,7 +844,7 @@ const UI = (() => {
     // ---- P13e 花色貴客：第一次出現（企劃 95-7）、方塊先生今天額度用完 ----
     { id: 'suitIntro', suit: true, when: () => typeof Suits !== 'undefined' && Suits.on() && !!Suits.state && Suits.state.introHint, text: () => CONFIG_LEFT.suits.text.intro, target: () => ({ bottom: true }) },
     { id: 'diaCap', when: () => typeof Suits !== 'undefined' && Suits.on() && !!Suits.state && Suits.state.capHintDue, text: () => '♦ ' + CONFIG_LEFT.suits.text.diamondCap, target: () => ({ bottom: true }) },
-    ...['leftP1', 'leftP1Done', 'leftSg', 'leftNn', 'leftP2', 'leftP2Done', 'leftPlo', 'leftSd', 'leftPlo5', 'leftPlo6'].map(id => ({ id, when: () => typeof LeftUI !== 'undefined' && LeftUI.hintWhen(id), text: () => LeftUI.hintText(id), target: () => ({ bottom: true }) })),
+    ...['leftP1', 'leftP1Done', 'leftSg', 'leftNn', 'leftP2', 'leftP2Done', 'leftPlo', 'leftSd', 'leftPlo2', 'leftSd2', 'leftPlo5', 'leftPlo6'].map(id => ({ id, when: () => typeof LeftUI !== 'undefined' && LeftUI.hintWhen(id), text: () => LeftUI.hintText(id), target: () => ({ bottom: true }) })),
   ];
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
   const hiOn = () => typeof HiCasino !== 'undefined' && HiCasino.on() && !!st();

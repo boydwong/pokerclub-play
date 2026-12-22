@@ -162,7 +162,7 @@ const LeftPx = (() => {
   // 面板開著：黃銅虛線框（同主店娛樂桌）
   function drawSmallHl(c, x, y) { dashStadium(c, x - 6, y - 16, SG_W + 12, SG_H + 30, PAL.brassHi); }
 
-  // 奧馬哈／短牌／第 3 格的位置（P13a 還沒開：灰虛線橢圓＋深色蓋布）
+  // 撲克段還不能開的桌（灰虛線橢圓＋深色蓋布）
   function drawSpecialLocked(c, cx, cy) {
     const T = Px.T;
     Px.strokeEllipse(c, cx, cy, T.rx, T.ry, '#8A7A6A', true); Px.strokeEllipse(c, cx, cy + 1, T.rx, T.ry, OUT, true);
@@ -185,6 +185,165 @@ const LeftPx = (() => {
     const P = CONFIG_LEFT.xp.plaque;
     drawPlaque(c, tb.cx - 71, tb.cy - 36, tb.plaque, tb.game === 'omaha' ? P.plo : P.sd);
     if (tb.hl) Px.strokeEllipse(c, tb.cx, tb.cy + 2, T.rx + 16, T.ry + 18, PAL.brassHi, true);   // 面板開著：黃銅虛線框（同主店選取的桌）
+  }
+
+  // ---- 撲克段緊湊版面（美術規範 24-1，搬自設計稿 mockup-left2 的 Left2Px）----
+  const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  // 地毯：每格 86 高（＝桌距）、上下緊接；edge 邊、rug 底、inner 內線、dot 點
+  const RUG_H = 86;
+  const RUGS = {   // 照桌的種類（2 號桌和 1 號同色）
+    plo: { edge: '#3A74B0', rug: '#17324E', inner: '#0F2238', dot: '#8FC8FF' },
+    sd:  { edge: '#7A5AB0', rug: '#33214F', inner: '#22143A', dot: '#D8C0FF' },
+  };
+  function drawRugSeg(c, kind, cy, first, last) {
+    const K = RUGS[kind], y0 = cy - 43, x0 = 5, w = 158;
+    R(c, x0, y0, w, RUG_H, OUT); R(c, x0 + 1, y0, w - 2, RUG_H, K.edge); R(c, x0 + 3, y0, w - 6, RUG_H, K.rug);
+    R(c, x0 + 7, y0 + 18, w - 14, 1, K.inner); R(c, x0 + 7, y0 + RUG_H - 9, w - 14, 1, K.inner);
+    R(c, x0 + 7, y0 + 18, 1, RUG_H - 27, K.inner); R(c, x0 + w - 8, y0 + 18, 1, RUG_H - 27, K.inner);
+    for (let x = x0 + 12; x < x0 + w - 8; x += 8) { R(c, x, y0 + 14, 1, 1, K.dot); R(c, x + 4, y0 + RUG_H - 5, 1, 1, K.dot); }
+    if (first) { R(c, x0, y0, w, 1, OUT); R(c, x0 + 1, y0 + 1, w - 2, 2, K.edge); }
+    else { R(c, x0, y0 - 1, w, 3, OUT); R(c, x0 + 1, y0, w - 2, 1, PAL.brass); for (let x = x0 + 6; x < x0 + w - 4; x += 12) R(c, x, y0, 2, 1, PAL.brassHi); }   // 接縫：黃銅壓條
+    if (last) { R(c, x0 + 1, y0 + RUG_H - 2, w - 2, 2, K.edge); R(c, x0, y0 + RUG_H, w, 1, OUT); }
+  }
+  // 6 人桌兩個下角的小邊几：左茶杯、右籌碼
+  function drawSideTable(c, x, y, kind) {
+    R(c, x + 3, y + 5, 2, 5, OUT); R(c, x + 1, y + 10, 6, 1, OUT); box(c, x, y + 2, 8, 3, '#B07040', '#D08A48');
+    if (kind === 'chips') { CasinoPx.chipStack(c, x + 1, y + 1, '#8A4AD0', 3); CasinoPx.chipStack(c, x + 5, y + 1, '#FFC23D', 2); }
+    else { box(c, x + 1, y - 1, 2, 3, PAL.cup); R(c, x + 1, y - 1, 2, 1, PAL.tea); box(c, x + 5, y, 2, 2, '#F08A2E'); }
+  }
+  // 店外街區（美術規範 24-1）：由上往下一條街看下去，每段只出現一次；y＝後巷路面的下緣，畫面到哪裡就切到哪裡，最後的河可以一直接下去
+  // 視角同後巷：先看到屋頂、下面才是牆面。顏色壓暗，窗燈只用暗琥珀，不搶桌子
+  const NIGHT = { lit: '#8A6236', litHi: '#A87C46', off: '#1A1822', walk: '#2C2B36', walkHi: '#36353F', line: '#4A4636' };
+  // 一棟房子：屋頂 rh 高＋牆面 fh 高；win＝每扇窗 1 亮 0 暗
+  function drawBlock(c, x, y, w, rh, fh, roof, wall, win) {
+    R(c, x, y, w, rh + fh, OUT);
+    R(c, x + 1, y + 1, w - 2, rh - 1, roof[1]); R(c, x + 3, y + 3, w - 6, rh - 5, roof[0]);   // 女兒牆＋屋面
+    R(c, x + 1, y + rh + 1, w - 2, fh - 2, wall[0]); R(c, x + 1, y + rh + 1, w - 2, 1, wall[1]);
+    const n = win.length, gap = (w - n * 6) / (n + 1);
+    [...win].forEach((v, i) => { const wx = Math.round(x + gap + i * (6 + gap)), wy = y + rh + 5; R(c, wx - 1, wy - 1, 8, 8, OUT); R(c, wx, wy, 6, 6, v === '1' ? NIGHT.lit : NIGHT.off); if (v === '1') R(c, wx, wy, 6, 1, NIGHT.litHi); R(c, wx + 3, wy, 1, 6, OUT); });
+  }
+  function drawTree(c, x, y, r) {   // 俯視樹冠；r＝半徑
+    const disc = (cx, cy, q, col) => { for (let j = -q; j <= q; j++) { const h = Math.round(Math.sqrt(q * q + q * .6 - j * j)); R(c, cx - h, cy + j, h * 2 + 1, 1, col); } };
+    disc(x + 1, y + 2, r, '#10131A'); disc(x, y, r, OUT); disc(x, y, r - 1, '#1F3329'); disc(x - 1, y - 1, Math.max(1, r - 3), '#294236');
+    R(c, x - 2, y - r + 3, 2, 1, '#36543F'); R(c, x + 2, y + 1, 2, 1, '#182820');
+  }
+  function drawCarTop(c, x, y, col, hi) {   // 直停的小車（俯視，車頭朝上）
+    R(c, x + 1, y + 2, 13, 22, '#0E0F15'); R(c, x + 1, y, 10, 22, OUT); R(c, x, y + 2, 12, 18, OUT); R(c, x + 1, y + 1, 10, 20, col); R(c, x + 2, y + 1, 8, 1, hi);
+    R(c, x + 2, y + 6, 8, 3, '#2A3648'); R(c, x + 2, y + 9, 8, 6, hi); R(c, x + 3, y + 16, 6, 2, '#222C3A');
+  }
+  function drawLampPool(c, x, y) {   // 路燈＋地上一圈淡光（畫死的，不進燈光層）
+    [[15, 5], [11, 4], [6, 2]].forEach(([a, b]) => { c.fillStyle = 'rgba(200,144,74,.09)'; for (let j = -b; j <= b; j++) { const h = Math.round(a * Math.sqrt(1 - j * j / ((b + .5) * (b + .5)))); c.fillRect(x - h, y + j, h * 2 + 1, 1); } });
+    R(c, x - 1, y - 14, 3, 15, OUT); R(c, x, y - 13, 1, 13, '#565A66'); box(c, x - 2, y - 16, 5, 2, '#B08A50', '#D0A868');
+  }
+  function drawStreet(c, y, W, H) {
+    const at = (a, h) => y + a < H && h > 0;
+    // 1. 唯一的一條馬路（0～46）：人行道、斑馬線、中線、對街行道樹
+    R(c, 0, y, W, 6, NIGHT.walk); R(c, 0, y, W, 1, NIGHT.walkHi); for (let i = 9; i < W; i += 14) R(c, i, y + 1, 1, 4, '#22212B'); R(c, 0, y + 6, W, 1, OUT);
+    R(c, 0, y + 7, W, 32, '#171820'); for (let i = 0; i < 26; i++) R(c, (i * 47) % W, y + 9 + (i * 17) % 28, 3, 1, i % 2 ? '#1E2029' : '#12131A');
+    for (let i = 4; i < W; i += 22) if (i < 100 || i > 128) R(c, i, y + 22, 10, 1, NIGHT.line);
+    for (let j = 9; j < 37; j += 5) R(c, 106, y + j, 20, 2, '#3A3B44');
+    box(c, 52, y + 27, 6, 4, '#22242E'); R(c, 53, y + 29, 4, 1, '#14151C');
+    R(c, 0, y + 39, W, 1, OUT); R(c, 0, y + 40, W, 9, NIGHT.walk); R(c, 0, y + 40, W, 1, NIGHT.walkHi); for (let i = 3; i < W; i += 14) R(c, i, y + 41, 1, 8, '#22212B');
+    // 2. 對街一排樓（49～121）：天台水塔、曬衣天台、斜瓦小樓
+    if (at(49, 1)) {
+      const b = y + 49;
+      drawBlock(c, -2, b, 58, 48, 24, ['#24202C', '#383242'], ['#352A32', '#4A3C44'], '0110');
+      box(c, 9, b + 9, 16, 5, '#5A463C', '#705848'); box(c, 9, b + 15, 16, 12, '#46362F'); R(c, 9, b + 19, 16, 1, '#2C221E'); R(c, 14, b + 15, 1, 12, '#382B26'); R(c, 20, b + 15, 1, 12, '#382B26'); [10, 22].forEach(x => R(c, x, b + 28, 2, 6, OUT));   // 水塔
+      box(c, 34, b + 27, 14, 10, '#3E3C4A', '#504E5E'); R(c, 37, b + 30, 5, 5, '#22202C'); R(c, 36, b + 10, 8, 1, '#302A3A'); R(c, 14, b + 40, 12, 1, '#302A3A');
+      drawBlock(c, 55, b + 5, 50, 40, 27, ['#1E2630', '#303C48'], ['#28303A', '#3A4652'], '100');
+      R(c, 61, b + 13, 1, 12, '#5A5A64'); R(c, 97, b + 13, 1, 12, '#5A5A64'); R(c, 61, b + 14, 37, 1, '#44464F'); [['#5E4048', 65, 6], ['#4C5668', 73, 8], ['#5E5648', 81, 5], ['#3E5650', 88, 7]].forEach(([k, x, h]) => R(c, x, b + 15, 6, h, k));   // 曬衣繩
+      box(c, 64, b + 30, 13, 7, '#6E5030', '#8A6640'); R(c, 70, b + 30, 1, 7, OUT); R(c, 84, b + 31, 10, 1, '#28323E'); // 天窗
+      const g = b - 1; R(c, 104, g, 66, 73, OUT); for (let j = 0; j < 44; j += 4) { R(c, 105, g + 1 + j, 64, 3, j < 20 ? '#3C2A2C' : '#4A3230'); for (let i = 105 + (j / 4 % 2) * 3; i < W; i += 6) R(c, i, g + 1 + j, 1, 3, j < 20 ? '#2E2022' : '#382626'); } R(c, 104, g + 21, 64, 1, '#644440');   // 斜瓦、屋脊
+      box(c, 148, g + 7, 9, 10, '#52403C', '#6A544C'); R(c, 150, g + 9, 5, 4, OUT);
+      R(c, 107, g + 46, 61, 26, '#302A34'); R(c, 107, g + 46, 61, 1, '#443C48'); [[112, 1], [126, 0], [154, 1]].forEach(([x, v]) => { box(c, x, g + 51, 7, 8, v ? NIGHT.lit : NIGHT.off, v ? NIGHT.litHi : null); R(c, x + 3, g + 51, 1, 8, OUT); }); box(c, 140, g + 54, 8, 17, '#3E2E2A', '#54403A');
+    }
+    // 3. 小公園（121～203）：草地、彎步道、水池、長椅
+    if (at(121, 1)) {
+      const b = y + 121; R(c, 0, b, W, 82, '#18231F'); R(c, 0, b, W, 5, NIGHT.walk); R(c, 0, b + 5, W, 1, OUT);
+      for (let i = 0; i < 44; i++) R(c, (i * 61) % W, b + 8 + (i * 23) % 72, 2, 1, i % 3 ? '#20302A' : '#121B18');
+      for (let j = 6; j < 82; j++) { const x = Math.round(82 + Math.sin(j / 15) * 15); R(c, x - 1, b + j, 15, 1, '#14191B'); R(c, x, b + j, 13, 1, '#35323A'); if (j % 6 === 0) R(c, x + (j * 5) % 10, b + j, 3, 1, '#403D45'); }
+      [[18, 126, 32], [23, 121, 42], [26, 118, 48], [27, 117, 50], [27, 117, 50], [26, 118, 48], [23, 121, 42], [17, 127, 30]].forEach(([, x, w], j) => { R(c, x - 1, b + 28 + j * 3, w + 2, 3, '#3C3B46'); R(c, x + 1, b + 28 + j * 3, w - 2, 3, '#1B2A3C'); });   // 水池
+      R(c, 128, b + 33, 12, 1, '#2C4058'); R(c, 144, b + 38, 14, 1, '#2C4058'); R(c, 126, b + 44, 9, 1, '#2C4058'); R(c, 150, b + 45, 5, 2, '#2C4A3A'); R(c, 137, b + 41, 4, 2, '#2C4A3A');
+      drawLampPool(c, 71, b + 40);
+      box(c, 48, b + 36, 16, 3, '#5A4030', '#72543C'); R(c, 49, b + 40, 2, 2, OUT); R(c, 61, b + 40, 2, 2, OUT);
+      [[15, 21, 10], [38, 17, 7], [13, 47, 8], [33, 63, 10], [9, 70, 7], [58, 66, 6], [122, 16, 7], [148, 17, 9], [116, 68, 8], [139, 66, 6], [158, 65, 9]].forEach(t => drawTree(c, t[0], b + t[1], t[2]));
+    }
+    // 4. 第二排（203～279）：鋸齒屋頂舊倉庫、頂樓菜園
+    if (at(203, 1)) {
+      const b = y + 203; R(c, 0, b, W, 76, OUT);
+      R(c, 0, b + 1, 99, 50, '#2A2C36'); for (let i = 0; i < 6; i++) { const x = i * 17 - 3; R(c, x, b + 3, 10, 46, '#333642'); R(c, x + 10, b + 3, 4, 46, i === 2 || i === 4 ? '#5E4A34' : '#202A38'); for (let j = 10; j < 46; j += 9) R(c, x + 10, b + 3 + j, 4, 1, OUT); R(c, x + 14, b + 3, 1, 46, OUT); R(c, x, b + 3, 1, 46, '#454958'); }
+      R(c, 0, b + 52, 99, 23, '#33282A'); R(c, 0, b + 52, 99, 1, '#483A3A'); for (let j = 4; j < 22; j += 4) R(c, 0, b + 52 + j, 99, 1, '#292022');
+      box(c, 10, b + 58, 26, 16, '#3C424C', '#4C5460'); for (let j = 3; j < 16; j += 3) R(c, 10, b + 58 + j, 26, 1, '#2C313A'); box(c, 48, b + 60, 9, 14, '#3E2E2A', '#54403A'); box(c, 68, b + 58, 20, 6, NIGHT.off); [73, 78, 83].forEach(x => R(c, x, b + 58, 1, 6, OUT)); R(c, 51, b + 55, 4, 2, '#B08A50');
+      drawBlock(c, 100, b, 70, 51, 25, ['#2A2428', '#40363A'], ['#2C2E3A', '#404250'], '01011');
+      [[107, 8], [107, 21], [107, 34]].forEach(([x, j], n) => { box(c, x, b + j, 26, 7, '#3A2A20', '#4C3828'); for (let i = 2; i < 25; i += 4) R(c, x + i, b + j + 2 + (i / 2 % 2), 2, 3, n === 1 ? '#4A4030' : '#2C4636'); });   // 菜圃
+      box(c, 142, b + 9, 18, 14, '#2A3E40', '#3E5656'); R(c, 148, b + 9, 1, 14, '#3E5656'); R(c, 154, b + 9, 1, 14, '#3E5656'); box(c, 144, b + 31, 12, 11, '#3E3C4A', '#504E5E'); R(c, 147, b + 34, 6, 5, OUT);
+    }
+    // 5. 停車場（279～351）：車格、幾台沒有牌子的小車、收費亭
+    if (at(279, 1)) {
+      const b = y + 279; R(c, 0, b, W, 72, '#1D1E27'); R(c, 0, b, W, 5, NIGHT.walk); R(c, 0, b + 5, W, 1, OUT); for (let i = 0; i < 26; i++) R(c, (i * 43) % W, b + 9 + (i * 31) % 60, 3, 1, i % 2 ? '#24262F' : '#171820');
+      for (let i = 0; i < 8; i++) R(c, 8 + i * 18, b + 8, 1, 26, '#3E3F48'); R(c, 8, b + 8, 127, 1, '#3E3F48');
+      [[0, '#4A3436', '#5E4446'], [1, '#34404E', '#445262'], [3, '#46464E', '#5A5A62'], [6, '#34463E', '#46584E']].forEach(([i, k, h]) => drawCarTop(c, 11 + i * 18, b + 11, k, h));
+      box(c, 145, b + 13, 16, 9, '#4C3C34', '#64504A'); box(c, 145, b + 23, 16, 10, '#3A3038'); box(c, 148, b + 25, 9, 5, NIGHT.lit, NIGHT.litHi); R(c, 118, b + 40, 28, 2, OUT); for (let i = 118; i < 145; i += 6) R(c, i, b + 40, 3, 1, '#6A4440');
+      drawLampPool(c, 80, b + 58);
+      R(c, 0, b + 64, W, 1, OUT); R(c, 0, b + 65, W, 7, '#1F3329'); for (let i = 0; i < W; i += 7) { R(c, i, b + 65, 4, 2, '#294236'); R(c, i + 5, b + 68, 1, 3, '#182820'); }   // 樹籬
+    }
+    // 6. 河堤＋河（351 以下）：步道、欄杆、小碼頭；河面往下接多長都可以
+    if (at(351, 1)) {
+      const b = y + 351; R(c, 0, b, W, 28, '#2A2832'); for (let j = 0; j < 28; j += 7) { R(c, 0, b + j, W, 1, '#211F28'); for (let i = (j / 7 % 2) * 9; i < W; i += 18) R(c, i, b + j, 1, 7, '#211F28'); }
+      [[20, 11, 8], [146, 12, 9]].forEach(t => drawTree(c, t[0], b + t[1], t[2])); drawLampPool(c, 104, b + 19); box(c, 58, b + 9, 18, 3, '#5A4030', '#72543C'); R(c, 60, b + 13, 2, 2, OUT); R(c, 73, b + 13, 2, 2, OUT);
+      R(c, 0, b + 28, W, 7, '#1E1D26'); R(c, 0, b + 34, W, 1, OUT); R(c, 0, b + 24, W, 1, '#50505C'); for (let i = 2; i < W; i += 10) R(c, i, b + 24, 1, 5, '#50505C');
+      const q = b + 35; R(c, 0, q, W, Math.max(0, H - q), '#152030');
+      for (let j = 3, n = 0; q + j < H; j += 5, n++) for (let k = 0; k < 4; k++) R(c, (n * 67 + k * 43 + (n * n * 7) % 31) % W, q + j + k % 2, 6 + (n * 5 + k * 3) % 9, 1, (n + k) % 3 ? '#1D2C40' : '#24364C');
+      for (let j = 2; j < 34; j += 4) R(c, 101 + (j * 3) % 5, q + j, 7 - (j >> 3), 1, '#5E4A34');   // 路燈倒影
+      box(c, 30, q - 9, 12, 40, '#46362F', '#5A463C'); for (let j = -5; j < 31; j += 4) R(c, 30, q + j, 12, 1, '#2C221E'); [29, 42].forEach(x => R(c, x, q + 27, 2, 7, OUT));   // 小碼頭
+      R(c, 47, q + 7, 13, 22, OUT); R(c, 49, q + 4, 9, 27, OUT); R(c, 48, q + 8, 11, 20, '#54403A'); R(c, 50, q + 5, 7, 25, '#54403A'); R(c, 50, q + 9, 7, 18, '#2C2426'); R(c, 49, q + 13, 9, 2, '#6A544C'); R(c, 49, q + 21, 9, 2, '#6A544C'); R(c, 43, q + 10, 5, 1, '#6A6050');   // 小船
+    }
+  }
+  // 底牆＋店外夜晚後巷：y＝牆頂（最後一格 cy＋47），畫到 H。這裡只畫不會動的（存進 wingBg），會動的在 drawBackAnim
+  const WALL_TOP = 47;
+  const wallY = o => o.slots.length ? o.slots[o.slots.length - 1].cy + WALL_TOP : null;
+  function drawBack(c, y, W, H) {
+    if (y >= H) return;
+    c.save(); c.beginPath(); c.rect(0, y - 2, W, H - y + 2); c.clip();
+    // 牆頂（店內看到的切面）
+    R(c, 0, y - 1, W, 8, OUT); R(c, 0, y, W, 5, PAL.wall); R(c, 0, y, W, 1, PAL.trim); R(c, 0, y + 5, W, 1, PAL.brass);
+    // 外牆磚面（夜色）
+    const fy = y + 7; R(c, 0, fy, W, 34, '#3A2A2E');
+    for (let j = 0; j < 34; j += 4) { R(c, 0, fy + j, W, 1, '#2A1C22'); for (let i = (j / 4 % 2) * 4; i < W; i += 8) R(c, i, fy + j, 1, 4, '#2A1C22'); }
+    for (let i = 0; i < 22; i++) R(c, (i * 37) % W, fy + 1 + ((i * 5) % 8) * 4, 6, 2, '#4A383C');
+    // 透光窗（看得到店裡是亮的）
+    [[14, 22], [130, 22]].forEach(([x, w]) => { box(c, x, fy + 6, w, 13, '#C88A3A', '#FFD77A'); R(c, x + 1, fy + 8, w - 2, 5, '#E8A84A'); R(c, x + (w >> 1), fy + 6, 1, 13, OUT); R(c, x - 2, fy + 20, w + 4, 2, '#5A4448'); });
+    // 後門＋雨棚＋門燈
+    box(c, 76, fy + 9, 18, 25, '#4A3A30', '#6A5040'); R(c, 79, fy + 12, 12, 8, '#3A2C24'); R(c, 79, fy + 23, 12, 8, '#3A2C24'); R(c, 90, fy + 21, 2, 2, PAL.brassHi);
+    box(c, 72, fy + 3, 26, 4, '#7A2626', '#B5452E'); for (let i = 74; i < 98; i += 6) R(c, i, fy + 4, 3, 3, '#E8CFA6');
+    box(c, 102, fy + 9, 4, 5, '#FFE08A', '#FFF6C8'); R(c, 101, fy + 8, 6, 1, OUT);
+    // 冷氣機、水管
+    box(c, 44, fy + 13, 16, 11, '#8A8E98', '#B8BCC4'); R(c, 47, fy + 15, 7, 7, '#4A4E58');
+    R(c, 116, fy, 3, 34, OUT); R(c, 117, fy, 1, 34, '#7A6A6A'); R(c, 113, fy + 32, 5, 2, OUT);
+    // 巷子路面
+    const gy = fy + 34; R(c, 0, gy, W, H - gy, '#1C1E28'); R(c, 0, gy, W, 1, OUT); R(c, 0, gy + 1, W, 4, '#3A3C48'); R(c, 0, gy + 5, W, 1, OUT);
+    for (let i = 0; i < 40; i++) R(c, (i * 53) % W, gy + 8 + (i * 29) % 52, 2, 1, i % 3 ? '#262936' : '#14161E');
+    // 水窪映著門燈
+    R(c, 88, gy + 14, 26, 1, '#3A4058'); R(c, 84, gy + 15, 34, 3, '#2E3448'); R(c, 90, gy + 16, 14, 1, '#C8904A'); R(c, 88, gy + 18, 26, 1, '#262C3C');
+    // 送貨小卡車（沒有任何牌子）
+    const tx = 8, ty = gy + 13; R(c, tx + 2, ty + 25, 62, 3, 'rgba(0,0,0,.5)');
+    box(c, tx + 18, ty, 44, 20, '#8A94A8', '#B0BACC'); R(c, tx + 18, ty + 14, 44, 2, '#D98A1E'); for (let i = tx + 24; i < tx + 60; i += 8) R(c, i, ty + 2, 1, 11, '#76809A');
+    box(c, tx + 2, ty + 6, 16, 14, '#C86A3A', '#E08A5A'); box(c, tx + 4, ty + 8, 7, 5, '#BFE0F5', '#E8F4FF'); R(c, tx + 1, ty + 16, 2, 3, '#FFE08A');
+    [tx + 8, tx + 48].forEach(x => { box(c, x, ty + 19, 7, 6, '#1E1A22'); R(c, x + 2, ty + 21, 3, 2, '#8A8E98'); });
+    // 木箱、垃圾桶、貓
+    box(c, 124, gy + 9, 11, 10, '#9C6534', '#C08A50'); R(c, 124, gy + 13, 11, 1, '#5E3820'); R(c, 129, gy + 9, 1, 10, '#5E3820');
+    box(c, 140, gy + 8, 9, 12, '#3E5A4A', '#5A7A66'); box(c, 139, gy + 6, 11, 2, '#5A7A66');
+    R(c, 125, gy + 1, 9, 7, OUT); R(c, 126, gy + 3, 7, 5, '#C88A50'); R(c, 126, gy + 1, 2, 2, '#C88A50'); R(c, 130, gy + 1, 2, 2, '#C88A50'); R(c, 127, gy + 4, 1, 1, '#FFE08A'); R(c, 130, gy + 4, 1, 1, '#FFE08A');
+    // 路燈
+    R(c, 153, gy + 2, 3, 46, OUT); R(c, 154, gy + 2, 1, 46, '#6A6E78'); box(c, 148, gy, 10, 3, '#FFE08A', '#FFF6C8'); box(c, 151, gy + 47, 7, 3, '#4A4E58');
+    drawStreet(c, gy + 62, W, H);   // 後巷再往下的街區
+    c.restore();
+  }
+  // 後巷會動的：冷氣扇、貓尾巴（tt＝null 時停住）
+  function drawBackAnim(c, y, tt) {
+    const fy = y + 7, gy = fy + 34;
+    R(c, 48 + ((tt || 0) % 2) * 2, fy + 16, 2, 5, '#6A6E78');
+    R(c, 134, gy + (((tt || 0) >> 3) % 2 ? 1 : 3), 1, 5, '#C88A50');
   }
 
   // ---- 餐飲段上半：咖啡甜點櫃（y 0～66）----
@@ -261,11 +420,13 @@ const LeftPx = (() => {
         c.save(); c.beginPath(); c.rect(146, -2, 19, 36); c.clip(); Px.drawCarpet(c, 146, -2, 19, 36); c.restore();
         [143, 165].forEach(x => box(c, x, -4, 3, 38, PAL.brass, PAL.brassHi));
         c.restore();
+        o.slots.forEach((s, i) => drawRugSeg(c, s.kind, s.cy, i === 0, i === o.slots.length - 1));
+        const wy = wallY(o); if (wy != null) drawBack(c, wy, W, H);
       }
     }
   }
   // ---- 左欄整條（每格畫）----
-  // o：drawWingBg 的欄位＋{ prog（施工進度 0～1）, building（正在蓋第幾期，0＝沒有）, coffee, sofa（蓋好了沒）, lg（沙發 4 席）, cg（咖啡小桌兩位）, slots:[撲克段每格 cy] }
+  // o：drawWingBg 的欄位＋{ prog（施工進度 0～1）, building（正在蓋第幾期，0＝沒有）, coffee, sofa（蓋好了沒）, lg（沙發 4 席）, cg（咖啡小桌兩位）}；撲克段 o.slots＝[{ k, kind, cy, v }]（由上往下，見 Left.column()）
   function drawWing(c, t, o) {
     const W = LW(), H = o.H, tt = t == null ? null : t >> 1;
     if (o.vphase >= 1) {
@@ -282,8 +443,12 @@ const LeftPx = (() => {
       });
       if (o.vphase >= 2) {
         c.save(); c.translate(0, o.HY); drawCashWin(c, tt); c.restore();
-        // P13c：第 1 格奧馬哈、第 2 格短牌（o.plo／o.sd＝畫面資料；null＝還不能開，蓋布）；第 3 格一直是上鎖
-        o.slots.forEach((cy, i) => { const v = i === 0 ? o.plo : i === 1 ? o.sd : null; if (v) drawSpecial(c, Object.assign({ cx: LCX, cy }, v), tt); else drawSpecialLocked(c, LCX, cy); });
+        const wy = wallY(o); if (wy != null) drawBackAnim(c, wy, tt);
+        o.slots.forEach(({ cy, v }) => {
+          if (!v) { drawSpecialLocked(c, LCX, cy); return; }   // 還不能開：蓋布
+          drawSpecial(c, Object.assign({ cx: LCX, cy }, v), tt);
+          if (v.seatSet && v.seatSet.length === 6) { drawSideTable(c, 9, cy + 24, 'tea'); drawSideTable(c, 151, cy + 24, 'chips'); }
+        });
       }
     }
     // 施工圍板：一期前整條；一期後撲克段（施工中從左往右拆，後面露出蓋好的樣子）
@@ -300,6 +465,10 @@ const LeftPx = (() => {
       if (o.AH) out.push([30, 40, 30, o.coffee ? .25 : .1], [135, 74, 22, o.sofa ? .35 : .1]);
       out.push([LCX, o.BT + 50, 70, .12], [LCX, o.BT + 120, 70, .08]);
       if (o.vphase >= 2) out.push([10, o.HY + 10, 14, .25], [134, o.HY + 10, 14, .25], [74, o.HY + 16, 46, .35]);
+      if (o.phase >= 2) {   // 桌燈（開著的亮、鎖著或空位暗）、後門燈、路燈、窗戶
+        o.slots.forEach(({ cy, v }) => out.push([LCX, cy - 4, 78, v && v.state !== 'empty' ? .32 : .1]));
+        const wy = wallY(o); if (wy != null) out.push([104, wy + 18, 30, .5], [153, wy + 43, 34, .5], [25, wy + 18, 18, .3], [141, wy + 18, 18, .3]);
+      }
     }
     return out;
   }

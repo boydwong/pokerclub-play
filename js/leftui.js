@@ -61,10 +61,7 @@ const LeftUI = (() => {
     // ---- 撲克段 ----
     if (o.phase >= 2) {
       setTag('lfCash', X(74), o.HY - 3, 'tag cash', '<span class="dot" style="background:#FFC23D"></span>籌碼兌換');
-      xpTag(setTag, X, 'plo', o.slots[0]);   // P13c 奧馬哈（第 1 格）、短牌（第 2 格）
-      xpTag(setTag, X, 'sd', o.slots[1]);
-      const t = C().lockedTeaser.split('・');
-      setTag('lfMore', X(LCX), o.slots[2] - 8, 'tag locked stack', lockStack(t[0], t[1] || ''));
+      o.slots.forEach(s => xpTag(setTag, X, s.k, s.cy));
     } else {
       const y = Math.max(o.HY + 14, Math.min(o.H - 130, o.cam + 24));
       setTag('lfSign2', X(LCX), y, 'bsign', signHtml(2));
@@ -74,25 +71,28 @@ const LeftUI = (() => {
   // P13c 奧馬哈、短牌的地圖標籤（設計稿 c5）：營業中「奧馬哈 PLO5・荷官 周師傅 7/8」／空位開桌鈕／上鎖牌寫條件
   const xpOn = () => typeof XPoker !== 'undefined';
   const xpWho = k => { const d = typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atTable(k) : null; return d ? '荷官 ' + Dealers.nameOf(d) : CONFIG_P5.rename.tempDealer; };
-  const xpLabel = t => t.kind === 'plo' ? `奧馬哈 <b class="plo">PLO${t.variant}</b>` : '短牌 <b class="sd6">6+</b>';
+  const xpShort = k => XPoker.nameOf(k).replace(/桌$/, '');   // 標籤、標題用短的：「奧馬哈」「奧馬哈 2 號」
+  const xpLabel = t => xpShort(t.id) + (t.kind === 'plo' ? ` <b class="plo">PLO${t.variant}</b>` : ' <b class="sd6">6+</b>');
   const sdCond = () => `${C().text.sdLock}（現在 ${st().tables.length}／${C().unlock.shortdeck.pokerTables}）`;
+  // 鎖牌上的那一行：2 號桌＝最前面還沒達成的條件（段位 → 手數 → 前一張）
+  const xpLock = k => XPoker.isSecond(k) ? XPoker.lockText(k) : k === 'sd' ? sdCond() : C().comingSoon;
   function xpTag(setTag, X, k, cy) {
     const LCX = 84;
     if (!xpOn()) return;
     const t = XPoker.T(k);
     if (t) {
-      const dot = k === 'plo' ? Px.GAME.omaha.tag : Px.GAME.short.tag, n = t.guests.length;
+      const dot = t.kind === 'plo' ? Px.GAME.omaha.tag : Px.GAME.short.tag, n = t.guests.length;
       const html = t.state === 'playing'
         ? `<span class="dot" style="background:${dot}"></span>${xpLabel(t)}・${esc(xpWho(k))}<span class="seat num">${n}/${XPoker.seatsOf(t)}</span>`
         : `<span class="dot"></span>${xpLabel(t)}・等待開桌<span class="num">${XPoker.seatedOf(t).length}/${XPoker.minPlayers(t)}</span>`;
       setTag('lfX' + k, X(LCX), cy - 47, t.state === 'playing' ? 'tag' : 'tag wait', html);
     } else if (XPoker.canOpen(k)) {
-      const cost = XPoker.openCost(k), ok = st().coins >= cost, nm = k === 'plo' ? '開奧馬哈桌' : '開短牌桌';
+      const cost = XPoker.openCost(k), ok = st().coins >= cost, nm = '開' + XPoker.nameOf(k);
       const html = ok ? `${nm} ${coinIcon()}${Fmt.num(cost)}` : `<span>${nm} ${Fmt.num(cost)}</span><small>還差 ${Fmt.num(Math.ceil(cost - st().coins))}</small>`;
       const el = setTag('lfXB' + k, X(LCX), cy - 8, (ok ? 'btn btn-gold num px slot-btn' : 'btn btn-off btn-col num px slot-btn') + ' cas-btn', html, 'button');
       el.dataset.act = 'leftBuy'; el.dataset.v = k;
     } else {
-      setTag('lfXL' + k, X(LCX), cy - 8, 'tag locked stack', lockStack(XPoker.cfgOf(k).name, k === 'sd' ? sdCond() : C().comingSoon));
+      setTag('lfXL' + k, X(LCX), cy - 8, 'tag locked stack lk11', lockStack(XPoker.nameOf(k), xpLock(k)));
     }
   }
 
@@ -119,11 +119,11 @@ const LeftUI = (() => {
   const KINDS = ['coffee', 'sofa', 'leftBuy', 'xp'];
   let buyKind = 'coffee', xpKind = 'plo', xpMode = 1;
   const isCasK = k => k === 'sg' || k === 'nn';
-  const isXpK = k => k === 'plo' || k === 'sd';
+  const isXpK = k => xpOn() && XPoker.isKey(k);
   function sheetKey(kind) {
     const l = Left.S;
     if (kind === 'xp') return xpKey();
-    if (kind === 'leftBuy' && isXpK(buyKind)) return ['leftBuy', buyKind, XPoker.isOpen(buyKind), XPoker.canOpen(buyKind)].join('|');
+    if (kind === 'leftBuy' && isXpK(buyKind)) return ['leftBuy', buyKind, XPoker.isOpen(buyKind), XPoker.canOpen(buyKind), XPoker.condsOf(buyKind).map(c => c.ok + c.v).join()].join('|');
     if (kind === 'leftBuy') return ['leftBuy', buyKind, isCasK(buyKind) ? Casino.T(buyKind).open + '' + Casino.canOpen(buyKind) : l[buyKind].built].join('|');
     return [kind, l[kind].built, l[kind].lv].join('|');
   }
@@ -148,15 +148,17 @@ const LeftUI = (() => {
   }
   // P13c 奧馬哈、短牌的購買面板（同三公、妞妞的版型）
   function xpBuyBuild(k) {
-    const T = C().text, can = XPoker.canOpen(k), F = XPoker.cfgOf(k);
-    const desc = esc(k === 'plo' ? T.ploOpen : T.sdOpen);
-    const facts = k === 'plo' ? T.ploFacts : T.sdFacts;
-    const top = CONFIG.tiers[st().tables.reduce((m, t) => Math.max(m, t.tierId), 1) - 1];
+    const T = C().text, can = XPoker.canOpen(k), sec = XPoker.isSecond(k);
+    const desc = esc(sec && !can ? T[k + 'OpenLock'] : T[k + 'Open']), facts = T[k + 'Facts'];
+    const top = CONFIG.tiers[XPoker.startTierId(k) - 1];   // 開桌會從哪一級盲注開始
+    // 2 號桌鎖著：全部條件列出來，做到的打勾
+    const conds = () => `<div class="cndlist num">${XPoker.condsOf(k).map(c => `<div class="${c.ok ? 'ok' : ''}"><span class="ck">${c.ok ? '✓' : ''}</span>${esc(c.n)}${c.v ? `<span class="nv">現在 ${esc(c.v)}</span>` : ''}</div>`).join('')}</div>`;
     const go = can ? `<button class="btn buy-go" data-act="leftXpOpen" data-v="${k}" data-k="bGo"></button>`
+      : sec && Left.phase() >= 2 ? conds()
       : `<div class="lockbig">${LOCK.replace('pxicon lk', 'pxicon')}<div>${esc(k === 'sd' && Left.phase() >= 2 ? sdCond() : '左側擴建二期完成後開放')}</div></div>`;
-    return `${head('table', F.name, 'bSub', (can ? '空位' : '上鎖') + '・左欄 撲克段（' + (k === 'plo' ? '第 1 格' : '第 2 格') + '）')}
+    return `${head('table', XPoker.nameOf(k), 'bSub', (can ? '空位' : '上鎖') + '・左欄 撲克段（第 ' + (CONFIG_LEFT.column.order.indexOf(k) + 1) + ' 格）')}
       <div class="buy-desc">${desc}</div>
-      <div class="facts">${facts.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}<div><span>盲注</span><b>${esc(top.name)} ${Fmt.num(top.sb)}/${Fmt.num(top.bb)}（店裡最高）</b></div></div>${go}`;
+      <div class="facts">${facts.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(b)}</b></div>`).join('')}<div><span>盲注</span><b>${esc(top.name)} ${Fmt.num(top.sb)}/${Fmt.num(top.bb)}${sec ? ' 開始' : '（店裡最高）'}</b></div>${sec && !can ? `<div><span>開桌價</span><b class="num">${Fmt.num(XPoker.openCost(k))}</b></div>` : ''}</div>${go}`;
   }
   function buyBuild() {
     const k = buyKind, S = C().sofa, F = C().coffee;
@@ -175,7 +177,7 @@ const LeftUI = (() => {
     const k = buyKind, b = sh.querySelector('[data-k="bGo"]');
     if (!b) return;
     if (isCasK(k)) { UI.btnState(b, { cost: Casino.openCost(k), label: k === 'sg' ? '開三公桌' : '開妞妞桌', col: true }); b.classList.add('buy-go'); return; }
-    if (isXpK(k)) { UI.btnState(b, { cost: XPoker.openCost(k), label: k === 'plo' ? '開奧馬哈桌' : '開短牌桌', col: true }); b.classList.add('buy-go'); return; }
+    if (isXpK(k)) { UI.btnState(b, { cost: XPoker.openCost(k), label: '開' + XPoker.nameOf(k), col: true }); b.classList.add('buy-go'); return; }
     const cost = Left.facCost(k);
     if (!Left.facUnlocked()) UI.btnState(b, { disabledText: '還不能蓋', sub: C().text.needBar });
     else UI.btnState(b, { cost, label: '蓋好', col: true });
@@ -265,13 +267,13 @@ const LeftUI = (() => {
     if (v === t.variant) return 'on';
     if (t.pend === v) return 'pend';
     if (t.owned.includes(v)) return XPoker.coolLeft(t) > 0 ? 'cool' : 'free';
-    return XPoker.lvOk(v) ? 'buy' : 'lock';
+    return XPoker.lvOk(v, t.id) ? 'buy' : 'lock';
   }
   function xpKey() {
     const t = XPoker.T(xpKind);
     if (!t) return 'xp|none|' + xpKind;
     const hc = t.kind === 'plo' ? XPoker.VARIANTS.map(v => hcState(t, v)).join(',') : '';
-    return ['xp', xpKind, t.tierId, t.kind === 'plo' ? t.variant : '', hc, Game.dealerVisible(), Game.serviceVisible(), Game.tierUpVisible(), typeof Jackpot !== 'undefined' && Jackpot.running()].join('|');
+    return ['xp', xpKind, XPoker.nameOf(t), t.owned.join(''), t.tierId, t.kind === 'plo' ? t.variant : '', hc, Game.dealerVisible(), Game.serviceVisible(), Game.tierUpVisible(), typeof Jackpot !== 'undefined' && Jackpot.running()].join('|');
   }
   function hcBox(t) {
     const btn = v => {
@@ -288,17 +290,19 @@ const LeftUI = (() => {
     };
     return `<div class="hc3">${XPoker.VARIANTS.map(btn).join('')}</div>`;
   }
+  // 兩張奧馬哈桌都開了、而且買過 5／6 張：「5 張、6 張買過了，兩張奧馬哈桌都能用。」
+  const sharedTxt = vs => { const l = vs.filter(v => v > 4); return l.length && XPoker.omTables().length > 1 ? C().text.ploShared.replace('{v}', l.map(v => v + ' 張').join('、')) : ''; };
   function xpBuild() {
     const t = XPoker.T(xpKind);
-    if (!t) return `${head('table', XPoker.cfgOf(xpKind).name, 'xSub', '還沒開')}<p class="sheet-p">這張桌還沒開。</p>`;
+    if (!t) return `${head('table', XPoker.nameOf(xpKind), 'xSub', '還沒開')}<p class="sheet-p">這張桌還沒開。</p>`;
     const plo = t.kind === 'plo', T = C().text;
     const P9 = typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on();
-    const title = plo ? `${C().omaha.name} <span style="color:var(--plo)">PLO${t.variant}</span>` : `${C().shortdeck.name} <span style="color:var(--sd)">6+</span>`;
+    const title = plo ? `${XPoker.nameOf(t)} <span style="color:var(--plo)">PLO${t.variant}</span>` : `${XPoker.nameOf(t)} <span style="color:var(--sd)">6+</span>`;
     const jp = typeof Jackpot !== 'undefined' && Jackpot.running();
-    const bbj = plo ? `<div class="bbjline">壞牌彩池：${esc(T.bbjOmahaLine.replace(/^奧馬哈桌：/, ''))}現在 ${t.variant} 張＝${esc(XPoker.bbjName())}。${jp ? '' : '（彩池目前沒辦）'}</div>`
+    const bbj = plo ? `<div class="bbjline">壞牌彩池：${esc(T.bbjOmahaLine.replace(/^奧馬哈桌：/, ''))}現在 ${t.variant} 張＝${esc(XPoker.bbjName(t.id))}。${jp ? '' : '（彩池目前沒辦）'}</div>`
       : '<div class="bbjline off">短牌桌不參加壞牌彩池：不提撥、不會開出，客人也不會因為提撥坐得比較短。</div>';
     const hc = plo ? `<div class="sec row">手牌張數<span style="margin-left:auto;font-size:11px;color:var(--muted)">切換冷卻 ${Math.round(C().omaha.switchCooldownSec / 60)} 分鐘・這手打完才換</span></div>
-      ${hcBox(t)}<div data-k="hcBar"></div><div class="hc-note">${T.ploNote}</div>` : '';
+      ${hcBox(t)}<div data-k="hcBar"></div><div class="hc-note">${T.ploNote}${sharedTxt(t.owned) ? '<br>' + sharedTxt(t.owned) : ''}</div>` : '';
     const blind = Game.tierUpVisible() ? `<div class="blind px" data-row="xblind"><canvas class="pxicon" data-icon="chips" width="16" height="16" style="width:32px;height:32px"></canvas>
         <div><div class="lv" data-k="bdLv"></div><div class="bv num" data-k="bdV"></div><div class="bn" data-k="bdN"></div><div class="bn2" data-k="bdN2"></div></div>
         <button class="btn" data-act="xpTier" data-k="bdBtn" style="min-width:112px"></button><div class="need-row hidden" data-k="bdNeed"></div></div>` : '';
@@ -334,11 +338,11 @@ const LeftUI = (() => {
     const q = k => sh.querySelector(`[data-k="${k}"]`), btn = UI.btnState;
     const seated = XPoker.seatedOf(t), playing = t.state === 'playing', minP = XPoker.minPlayers(t), seats = XPoker.seatsOf(t);
     const tier = Game.tierOf(t);
-    setText(q('xSub'), (playing ? '營業中' : `等開桌（${seated.length}/${minP}）`) + `・${tier.name} ${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}・${xpWho(t.kind)}`);
+    setText(q('xSub'), (playing ? '營業中' : `等開桌（${seated.length}/${minP}）`) + `・${tier.name} ${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}・${xpWho(t.id)}`);
     setText(q('xSeat'), String(t.guests.length)); setText(q('xSeatMax'), ' / ' + seats);
     setText(q('xRpm'), playing ? Fmt.num(XPoker.rakeFor(t, seated.length, Sim.potAddOf(seated)) * 60 / XPoker.handSec(t)) : '0');
     setText(q('xSec'), (Math.round(XPoker.handSec(t) * 10) / 10).toFixed(1));
-    if (typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on()) { P9UI.updateTableCard(sh, t.kind); P9UI.dealerRowState(t, t.kind, q, btn); }
+    if (typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on()) { P9UI.updateTableCard(sh, t.id); P9UI.dealerRowState(t, t.id, q, btn); }
     // 手牌張數：等著換／冷卻中
     if (t.kind === 'plo') {
       const bar = q('hcBar'), cool = XPoker.coolLeft(t), wait = XPoker.waitFor(t);
@@ -352,7 +356,7 @@ const LeftUI = (() => {
     }
     // 牌桌等級（同撲克桌：×1／×10／最多；P13g 不超過這級盲注的上限，共用 UI.levelRow）
     sh.querySelectorAll('[data-act="xpMode"]').forEach(b => b.classList.toggle('on', String(xpMode) === b.dataset.v));
-    const nextV = t.kind === 'plo' ? XPoker.VARIANTS.find(v => !t.owned.includes(v) && t.tableLevel < (XPoker.vcfg(v).atTableLv || 0)) : null;
+    const nextV = t.kind === 'plo' ? XPoker.VARIANTS.find(v => !t.owned.includes(v) && !XPoker.lvOk(v, t.id)) : null;
     const extra = nextV ? `<br><span class="ms">Lv${XPoker.vcfg(nextV).atTableLv} 開放 ${nextV} 張手牌</span>` : '';
     UI.levelRow(sh, q, t, xpMode, 'xpLevel', extra);
     // 座椅舒適
@@ -369,7 +373,7 @@ const LeftUI = (() => {
     if (!xpOn()) return false;
     if (act === 'leftXpOpen') {
       const k = b.dataset.v;
-      if (XPoker.openTable(k)) { Game.save(); UI.toast(XPoker.cfgOf(k).name + '開張！'); open('xp', k); return true; }
+      if (XPoker.openTable(k)) { Game.save(); UI.toast(XPoker.nameOf(k) + '開張！'); open('xp', k); return true; }
       UI.toast(XPoker.canOpen(k) ? '金幣不夠' : '還不能開');
       return 'render';
     }
@@ -379,16 +383,16 @@ const LeftUI = (() => {
       case 'xpMode': xpMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); return 'render';
       case 'xpV': {
         const v = Number(b.dataset.v);
-        if (v === t.variant) { if (t.pend) { XPoker.cancelSwitch(); Game.save(); } return 'render'; }
+        if (v === t.variant) { if (t.pend) { XPoker.cancelSwitch(xpKind); Game.save(); } return 'render'; }
         if (XPoker.coolLeft(t) > 0) { UI.toast('剛換過，' + mmss(XPoker.coolLeft(t)) + ' 後才能再換'); return 'render'; }
-        if (XPoker.requestSwitch(v)) { Game.save(); if (t.pend) UI.toast(XPoker.waitFor(t) > 0 ? `等 ${XPoker.waitFor(t)} 位客人離開後換成 ${v} 張` : `這手打完後換成 ${v} 張`); else UI.toast('換成 ' + v + ' 張了'); }
+        if (XPoker.requestSwitch(v, xpKind)) { Game.save(); if (t.pend) UI.toast(XPoker.waitFor(t) > 0 ? `等 ${XPoker.waitFor(t)} 位客人離開後換成 ${v} 張` : `這手打完後換成 ${v} 張`); else UI.toast('換成 ' + v + ' 張了'); }
         return 'render';
       }
-      case 'xpCancel': if (XPoker.cancelSwitch()) { Game.save(); UI.toast('取消切換'); } return 'render';
+      case 'xpCancel': if (XPoker.cancelSwitch(xpKind)) { Game.save(); UI.toast('取消切換'); } return 'render';
       case 'xpBuyV': {
         const v = Number(b.dataset.v);
-        if (XPoker.buyVariant(v)) { Game.save(); UI.toast(`買好了！奧馬哈桌可以切換成 ${v} 張`); }
-        else UI.toast(XPoker.lvOk(v) ? '金幣不夠' : `牌桌等級 Lv${XPoker.vcfg(v).atTableLv} 才能買`);
+        if (XPoker.buyVariant(v, xpKind)) { Game.save(); UI.toast(sharedTxt([v]) || `買好了！奧馬哈桌可以切換成 ${v} 張`); }
+        else UI.toast(XPoker.lvOk(v, xpKind) ? '金幣不夠' : `牌桌等級 Lv${XPoker.vcfg(v).atTableLv} 才能買`);
         return 'render';
       }
       case 'xpLevel': if (Game.buyTableLevels(t, Number(b.dataset.n || 1))) Game.save(); else UI.toast(t.tableLevel >= Game.levelCap(t) ? '這級盲注已經升滿了' : '金幣不夠'); return 'render';
@@ -406,7 +410,7 @@ const LeftUI = (() => {
   }
   function update(kind, sh) { if (kind === 'xp') xpUpdate(sh); else if (kind === 'coffee') coffeeUpdate(sh); else if (kind === 'sofa') sofaUpdate(sh); else buyUpdate(sh); }
   function open(kind, k) {
-    if (kind === 'leftBuy') buyKind = k === 'sofa' || k === 'sg' || k === 'nn' || k === 'plo' || k === 'sd' ? k : 'coffee';
+    if (kind === 'leftBuy') buyKind = k === 'sofa' || k === 'sg' || k === 'nn' || isXpK(k) ? k : 'coffee';
     if (kind === 'xp') { xpKind = isXpK(k) ? k : 'plo'; xpMode = 1; }
     UI.openSheetKind(kind);
     if (kind === 'xp') { const sh = document.querySelector('#sheet'); Scene.focusXp(xpKind, sh ? sh.getBoundingClientRect().height : 300); }
@@ -447,7 +451,7 @@ const LeftUI = (() => {
   // 點左欄的咖啡櫃、沙發
   function onLeftTap(k) {
     if (isCasK(k)) { if (Casino.isOpen(k)) UI.openCasino(k); else open('leftBuy', k); return; }   // P13b 三公、妞妞
-    if (isXpK(k)) { if (!xpOn()) return; if (XPoker.isOpen(k)) open('xp', k); else if (XPoker.canOpen(k)) open('leftBuy', k); else UI.toast(k === 'sd' ? sdCond() : C().comingSoon); return; }   // P13c 奧馬哈、短牌
+    if (isXpK(k)) { if (!xpOn()) return; if (XPoker.isOpen(k)) open('xp', k); else if (XPoker.canOpen(k) || XPoker.isSecond(k)) open('leftBuy', k); else UI.toast(xpLock(k)); return; }   // P13c 奧馬哈、短牌
     if (Left.S[k] && Left.S[k].built) { open(k); return; }
     if (Left.facUnlocked()) open('leftBuy', k);
     else UI.toast(C().text.needBar);
@@ -457,12 +461,12 @@ const LeftUI = (() => {
   // 提示文字：施工條件達成、完工（js/left.js 的佇列放出來後才出，舊存檔一則一則來）
   const NOTICE_TEXT = { leftP1: () => C().text.p1Ready, leftP1Done: () => C().text.p1Done, leftP2: () => C().text.p2Ready, leftP2Done: () => C().text.p2Done,
     leftSg: () => C().text.sgOpen, leftNn: () => C().text.nnOpen,
-    leftPlo: () => C().text.ploOpen, leftSd: () => C().text.sdOpen, leftPlo5: () => C().text.plo56.replace('{n}', '5'), leftPlo6: () => C().text.plo56.replace('{n}', '6') };
+    leftPlo: () => C().text.ploOpen, leftSd: () => C().text.sdOpen, leftPlo2: () => C().text.plo2Open, leftSd2: () => C().text.sd2Open, leftPlo5: () => C().text.plo56.replace('{n}', '5'), leftPlo6: () => C().text.plo56.replace('{n}', '6') };
   const NOTICE_WHEN = {
     leftP1: () => Left.ready(1), leftP1Done: () => Left.phase() >= 1,
     leftSg: () => Left.phase() >= 1 && casOn() && Casino.canOpen('sg'), leftNn: () => Left.phase() >= 1 && casOn() && Casino.canOpen('nn'),
     leftP2: () => Left.ready(2), leftP2Done: () => Left.phase() >= 2,
-    leftPlo: () => xpOn() && XPoker.canOpen('plo'), leftSd: () => xpOn() && XPoker.canOpen('sd'), leftPlo5: () => xpOn() && XPoker.canBuy(5), leftPlo6: () => xpOn() && XPoker.canBuy(6),
+    leftPlo: () => xpOn() && XPoker.canOpen('plo'), leftSd: () => xpOn() && XPoker.canOpen('sd'), leftPlo2: () => xpOn() && XPoker.canOpen('plo2'), leftSd2: () => xpOn() && XPoker.canOpen('sd2'), leftPlo5: () => xpOn() && XPoker.canBuy(5), leftPlo6: () => xpOn() && XPoker.canBuy(6),
   };
   const hintWhen = id => on() && !!st() && !!NOTICE_WHEN[id] && Left.noticeShown(id) && NOTICE_WHEN[id]();
   const hintText = id => NOTICE_TEXT[id] ? NOTICE_TEXT[id]() : '';
@@ -473,12 +477,13 @@ const LeftUI = (() => {
     Bus.on('leftNotice', e => {
       if (e.id === 'leftP1' || e.id === 'leftP2') Scene.leftPing('可以擴建了', e.id === 'leftP1' ? Scene.OY() : Scene.OY() + 20);
       if (e.id === 'leftSg' || e.id === 'leftNn') { const k = e.id === 'leftSg' ? 'sg' : 'nn'; Scene.leftPing((k === 'sg' ? '三公桌' : '妞妞桌') + '開放', Scene.casinoPoint(k).y, '左欄娛樂段'); }
-      if (e.id === 'leftPlo' || e.id === 'leftSd') { const k = e.id === 'leftPlo' ? 'plo' : 'sd'; Scene.leftPing(XPoker.cfgOf(k).name + '開放', Scene.leftPoint(k).y + 30, '左欄撲克段'); }
+      const xk = { leftPlo: 'plo', leftSd: 'sd', leftPlo2: 'plo2', leftSd2: 'sd2' }[e.id];
+      if (xk) { const k = xk; Scene.leftPing(XPoker.nameOf(k) + '開放', Scene.leftPoint(k).y + 30, '左欄撲克段'); }
       if (e.id === 'leftPlo5' || e.id === 'leftPlo6') Scene.leftPing('奧馬哈 ' + e.id.slice(-1) + ' 張可以買了', Scene.leftPoint('plo').y + 30, '點奧馬哈桌');
     });
     // P13c 奧馬哈、短牌的抽水跳字（左欄）；大底池跳大字
     Bus.on('xpHand', e => { if (!Scene.xpFloat) return; if (e.bigPot) Scene.xpFloat(e.k, (e.bigPot === 'royal' ? '皇家同花順！' : '大底池！') + ' +' + Fmt.round(e.rake), 'big'); else if (e.rake > 0) Scene.xpFloat(e.k, '+' + Fmt.round(e.rake)); });
-    Bus.on('xpSwitch', e => { if (Scene.xpFloat) Scene.xpFloat('plo', '換成 ' + e.to + ' 張', 'big'); });
+    Bus.on('xpSwitch', e => { if (Scene.xpFloat) Scene.xpFloat(e.k, '換成 ' + e.to + ' 張', 'big'); });
     // P13b 三公、妞妞開出三公／牛牛、客人大贏：停在主店時左邊緣跳「◀ 三公！」小標（美術規範 17-2、設計稿 b4）；第一次開出時多一則說明
     Bus.on('casinoRound', e => {
       if (!isCasK(e.kind) || !on() || !st()) return;

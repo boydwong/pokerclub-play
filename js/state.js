@@ -95,6 +95,57 @@ const Gate = (() => {
   return api;
 })();
 
+// ---- 同一台裝置開了好幾個分頁（T11，docs/測試後台與存檔帶上架.md A6-0 丁）----
+// 所有分頁共用同一份本機存檔。最後打開（或最後點）的分頁才可以存檔、上傳；其他分頁停住，
+// 等玩家切回來、點它的時候，如果存檔已經被別的分頁更新過就重新整理，接著最新的玩。
+// 「輪到哪個分頁」記在另一個 localStorage 位置（不是存檔欄位）。讀寫不到時一律當作只有自己。
+const Tab = (() => {
+  const me = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  let mine = null;       // 這個分頁最後一次讀到或寫下的存檔字串
+  let idle = false;      // 已經輪到別的分頁
+  let el = null;         // 停住時蓋在整個畫面上的說明
+  const KEY = () => CONFIG.save.key + '_tab';
+  const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  // 停住 ↔ 繼續：蓋上／拿掉說明畫面。擋門畫面（#gate，層級更高）出現後不再動底下的遊戲
+  function setIdle(v) {
+    idle = v;
+    if (v && !el && document.body && !Gate.halted) {
+      el = document.createElement('button');
+      el.id = 'tabIdle'; el.className = 'tab-idle'; el.type = 'button';
+      el.innerHTML = '<span class="ti-box px"><b>遊戲在另一個分頁進行中</b><span>點一下在這裡繼續</span></span>';
+      el.addEventListener('click', e => { e.stopPropagation(); if (!Gate.halted && !resume()) setIdle(check()); });
+      document.body.appendChild(el);
+      if (typeof MusicUI !== 'undefined') MusicUI.pause(true);   // 停住的分頁不放音樂（不然兩頁一起響）
+      const app = document.getElementById('app'); if (app) app.inert = true;   // 底下（含選擇視窗）先不能點，也不能用鍵盤選到
+    } else if (!v && el) {
+      el.remove(); el = null;
+      if (typeof MusicUI !== 'undefined') MusicUI.pause(false);
+      const app = document.getElementById('app'); if (app && !Gate.halted) app.inert = false;
+    }
+    return v;
+  }
+  let solo = false;      // 記不下「輪到我」（儲存空間壞掉、滿了）：當作只有自己，不然會一直停住、沒辦法玩
+  const claim = () => {
+    setIdle(false);
+    try { localStorage.setItem(KEY(), me); } catch (e) { try { localStorage.removeItem(KEY()); } catch (e2) { /* 忽略 */ } }
+    solo = get(KEY()) !== null && get(KEY()) !== me;
+  };
+  // 現在輪到別的分頁嗎（每次存檔、上傳前都會問）
+  function check() { const o = get(KEY()); return setIdle(!solo && !!o && o !== me); }
+  // 玩家回到這個分頁：存檔被別的分頁更新過 → 重新整理（回傳 true，呼叫的地方不要再做事）；沒有就接手
+  //   這裡先不記「輪到我」：等重新整理完開機時才記，別的分頁切到背景時的最後一次存檔才寫得進去
+  function resume() {
+    if (!check()) return false;
+    const raw = get(CONFIG.save.key);
+    if (raw === mine) { claim(); return false; }
+    Game.disableSave();
+    location.reload();
+    return true;
+  }
+  window.addEventListener('storage', e => { if (e.key === KEY()) check(); });
+  return { claim, check, resume, note: raw => { mine = raw; }, get idle() { return idle; } };
+})();
+
 // ---- 裝置時間：只用來顯示（最後遊玩時間）與存檔紀錄，不拿來算離線收益（離線收益用伺服器時間，見 sync.js）----
 // 除錯面板可以設定「裝置時間偏移」，模擬玩家把手機時間往後調
 const DeviceClock = {
@@ -479,16 +530,27 @@ const Game = (() => {
   }
   let saveOff = false; // 重置存檔時關掉，避免關頁前又把舊進度存回去
   // 存到本機（localStorage 當快取）。離線收益不看 lastSaveTime（裝置時間），看 simServerTime（伺服器時間）。
+  // 換成雲端那份時，被放棄的那份放這裡（js/sync.js keepPrev；只留一份、不上傳）
+  const prevKey = () => CONFIG.save.key + '_prev';
+  const localStorageHas = k => { try { return localStorage.getItem(k) != null; } catch (e) { return false; } };
+  const dropPrev = () => { try { localStorage.removeItem(prevKey()); } catch (e) { /* 忽略 */ } };
+  let prevRoom = true;    // 丟過備份再存還是失敗 → 不要一直重試
   function save() {
     if (saveOff) return false;
     if (Gate.localNewer()) { Gate.stop(); return false; }   // T0：另一個分頁已經用新版存過 → 不能蓋掉
+    if (Tab.check()) return false;                          // T11：輪到別的分頁了 → 不能拿舊的蓋掉它
     try {
       S.lastSaveTime = DeviceClock.now();
       S.rev = (S.rev || 0) + 1;
-      localStorage.setItem(CONFIG.save.key, JSON.stringify(toSave()));
+      const raw = JSON.stringify(toSave());
+      localStorage.setItem(CONFIG.save.key, raw);
+      Tab.note(raw);
+      prevRoom = true;
       if (typeof Dealers !== 'undefined') Dealers.writeBackup(S);   // P9 版本保護：另外留一份荷官資料（見 DECISIONS P9 修正）
       return true;
     } catch (e) {
+      // 空間不夠：先把「被放棄的那份」備份丟掉再存一次（正常存檔最重要）
+      if (prevRoom && localStorageHas(prevKey())) { prevRoom = false; dropPrev(); return save(); }
       console.warn('存檔失敗（不影響遊戲）', e);
       return false;
     }
@@ -694,6 +756,7 @@ const Game = (() => {
     let raw = null;
     try {
       raw = localStorage.getItem(CONFIG.save.key);
+      Tab.note(raw);
       if (!raw) return null;
       const s = sanitize(JSON.parse(raw));
       if (!s) backupBroken(raw);
@@ -714,6 +777,7 @@ const Game = (() => {
   }
   function clearSave() {
     try { localStorage.removeItem(CONFIG.save.key); } catch (e) { /* 忽略 */ }
+    dropPrev();             // 被放棄的那份也一起清（刪帳號、登出、重置）
     if (typeof Dealers !== 'undefined') Dealers.clearBackup();
   }
 
@@ -725,6 +789,6 @@ const Game = (() => {
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, levelCap, seatCap, gateNeed, gateOn, dealerCost, serviceCost, newTableCost, canAddTable,
     dealerVisible, serviceVisible, tierUpVisible, heatVisible, eventsTeaser,
     earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
-    save, load, clearSave, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
+    save, load, clearSave, prevKey, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
   };
 })();

@@ -43,13 +43,20 @@ const Cloud = (() => {
     const isOff = () => { if (stuckOffline) return true; try { return sessionStorage.getItem(OFF_KEY) === '1'; } catch (e) { return false; } };
     // 每個雲端動作：先等一段假延遲；斷線時直接失敗
     async function op(fn) {
-      if (isOff()) throw err('unavailable', '沒有網路');
+      const off = () => Object.assign(err('unavailable', '沒有網路'), { notSent: true });
+      if (isOff()) throw off();
       await sleep(A.mockLatencyMs[0] + Math.random() * (A.mockLatencyMs[1] - A.mockLatencyMs[0]));
-      if (isOff()) throw err('unavailable', '沒有網路');
-      const db = readDb();
-      const r = fn(db);
-      writeDb(db);
-      return r;
+      if (isOff()) throw off();
+      // 好幾個分頁共用這個「假雲端」：讀、改、寫要排隊做完（navigator.locks），不然兩頁同時動會把對方剛寫的蓋回舊的。
+      // 內容沒變（只是讀）就不寫回去。只影響模擬後端（測試、沒網路時），真後端用 Firestore 的交易。
+      const run = () => {
+        const before = localStorage.getItem(A.mockCloudKey);
+        const db = readDb();
+        const r = fn(db);
+        if (JSON.stringify(db) !== before) writeDb(db);
+        return r;
+      };
+      return navigator.locks ? navigator.locks.request(A.mockCloudKey, run) : run();
     }
     const wrap = (db, uid) => {
       const u = db.users[uid];
@@ -239,14 +246,6 @@ const Cloud = (() => {
           db.saves[uid] = { data: dataStr, simServerTime, updatedAt: now, v: A.saveVersion };
           return now;
         });
-      },
-      // 盡力送出（關頁時用）：模擬後端直接同步寫入
-      saveNow(uid, dataStr, simServerTime) {
-        if (isOff()) return;
-        const db = readDb();
-        if (!db.users[uid] || verShrinks(db.saves[uid])) return;   // 規則會拒絕
-        db.saves[uid] = { data: dataStr, simServerTime, updatedAt: Date.now(), v: A.saveVersion };
-        writeDb(db);
       },
       // 伺服器時間：模擬後端用電腦本身的時鐘（不含除錯面板設定的「裝置時間偏移」）
       async serverNow() { return op(() => Date.now()); },
@@ -624,17 +623,23 @@ const Cloud = (() => {
         const ref = db.collection('saves').doc(uid);
         const doc = () => ({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion });
         if (!allow) { await withTimeout(ref.set(doc())); return Date.now(); }
-        await withTimeout(db.runTransaction(async tx => {
-          const snap = await tx.get(ref);
-          if (snap.exists && docNewer(snap.get('v'))) throw newerErr();
-          if (snap.exists && !canOverwrite(snap.get('data'), allow)) throw err('conflict', '雲端有別台裝置的新進度');
-          tx.set(ref, doc());
-        }));
+        let sent = false, dead = false;       // sent：送出過寫入（結果不明時，雲端可能收到了；SDK 自己重試也不能改回 false）；dead：等太久放棄了，之後不准再送
+        try {
+          await withTimeout(db.runTransaction(async tx => {
+            const snap = await tx.get(ref);
+            if (dead) throw err('timeout', '連線逾時');
+            if (snap.exists && docNewer(snap.get('v'))) throw newerErr();
+            if (snap.exists && !canOverwrite(snap.get('data'), allow)) throw err('conflict', '雲端有別台裝置的新進度');
+            tx.set(ref, doc());
+            sent = true;
+          }));
+        } catch (e) {
+          dead = true;
+          // 確定沒寫進去：還沒送到寫入那一步、或伺服器明確拒絕（額度用完、規則不准）
+          if (e && typeof e === 'object') { try { e.notSent = !sent || e.code === 'resource-exhausted' || e.code === 'permission-denied'; } catch (e2) { /* 忽略 */ } }
+          throw e;
+        }
         return Date.now();
-      },
-      // 盡力送出：不等結果（Firestore 會在背景送）
-      saveNow(uid, dataStr, simServerTime) {
-        try { db.collection('saves').doc(uid).set({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion }).catch(() => {}); } catch (e) { /* 忽略 */ }
       },
       // 伺服器時間：寫一個 serverTimestamp 到 clock/{uid}，再從伺服器讀回來
       async serverNow(uid) {
@@ -890,7 +895,6 @@ const Cloud = (() => {
   const load = async () => { ok(); return be.load(user.uid); };
   // allow：可以蓋掉的雲端 saveId 名單（null＝不檢查，直接蓋）
   const save = async (data, simServerTime, allow) => { ok(); return be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null); };
-  function saveNow(data, simServerTime) { if (be && user && !halted) be.saveNow(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime); }
   // 向伺服器要現在時間（記下當時的 performance.now()，之後用經過時間推算，不受裝置時間影響）
   async function serverNow() {
     const t = await be.serverNow(user.uid);
@@ -949,7 +953,7 @@ const Cloud = (() => {
   async function signOut() { await be.signOut(); user = null; }
 
   return {
-    init, ensureUser, linkGoogle, signInGoogle, load, save, saveNow, serverNow, serverEstimate, signOut,
+    init, ensureUser, linkGoogle, signInGoogle, load, save, serverNow, serverEstimate, signOut,
     needsReauth, reauth, deleteData, deleteUser, social, raid, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
     halt: () => { halted = true; },
     get backend() { return be; },   // 測試用（模擬多帳號）

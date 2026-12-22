@@ -46,6 +46,12 @@ const P4UI = (() => {
   if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；開分店（即將開放）；名人牆';
   // P13g 段位 6（企劃 96-3）：之後加段位 7 以上就在這裡補一列；沒寫的顯示空白
   TIER_UNLOCK[5] = 'VIP 高額廳開張（高額 21 點、高額百家樂）；花色貴客登場';
+  // P13h（企劃 124-3）：段位 6 下面一行小字，左欄的 2 號桌在這個段位裡用累計手數錯開；數字照 CONFIG_LEFT.column.unlock
+  function fameNext(lv) {
+    if (typeof XPoker === 'undefined' || !XPoker.on()) return '';
+    const U = Object.values(CONFIG_LEFT.column.unlock).filter(u => u.fameLv === lv);
+    return U.length ? `<br>${CONFIG_LEFT.text.fameNext.replace('{list}', U.map(u => u.totalHands / 10000 + ' 萬').join('、'))}` : '';
+  }
   const hallOn = () => typeof HiCasino !== 'undefined' && HiCasino.on();
 
   // ================= 資訊列第二列 =================
@@ -353,7 +359,7 @@ const P4UI = (() => {
       else if (n === lv + 1 && pr) right = `<span style="color:var(--wait)">下一段</span><div class="lv-need">手數 ${Fmt.num(pr.hands[0])} / ${Fmt.num(pr.hands[1])}<br>桌子 ${pr.tables[0]} / ${pr.tables[1]}</div><div class="meter"><i style="width:${(pr.ratio * 100).toFixed(1)}%"></i></div>`;
       else right = '<span style="color:#8A6E55">未開放</span>';
       return `<div class="lvrow px ${cls}"><canvas class="lvb" data-t="${i}" width="12" height="12"${n > lv + 1 ? ' style="filter:grayscale(1) brightness(.6)"' : ''}></canvas>
-        <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i] || ''}</div></div><div class="st num">${right}</div></div>`;
+        <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i] || ''}${fameNext(n)}</div></div><div class="st num">${right}</div></div>`;
     }).join('');
     return `<div class="grab"></div>
       <div class="sheet-head"><div><h2>名氣段位</h2><div class="sub num">大底池 ${s.bigPotCount} 次・皇家同花順 ${s.royalCount} 次・單手最高抽水 ${Fmt.num(s.bestHandRake)}</div></div>

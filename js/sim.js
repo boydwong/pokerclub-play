@@ -300,7 +300,7 @@ const Sim = (() => {
     let coffee = 0;
     // P13c 奧馬哈、短牌（照離線前最後選的張數；不算桌數，另外列在每桌明細後面）
     const hasXp = typeof XPoker !== 'undefined' && XPoker.openCount() > 0;
-    const xper = hasXp ? XPoker.list().map(t => ({ k: t.kind, name: XPoker.nameOf(t), income: 0, nSum: 0, min: XPoker.minPlayers(t), mins: 0 })) : [];
+    const xper = hasXp ? XPoker.list().map(t => ({ k: t.id, name: XPoker.nameOf(t), income: 0, nSum: 0, min: XPoker.minPlayers(t), mins: 0 })) : [];
     let remain = capSec;
     let age = st.clubAgeSec;
     const pol = typeof Policy !== 'undefined';

@@ -99,13 +99,13 @@ const P9UI = (() => {
     sortBy = v;
     try { localStorage.setItem(SORT_KEY(), v); } catch (e) { /* 忽略 */ }
   }
-  // 位置順序：1～N 號桌 → 奧馬哈、短牌 → 娛樂桌（照 Casino.KINDS：21 點、百家樂、三公、妞妞）→ 高額桌 → 替補 → 外借中
+  // 位置順序：1～N 號桌 → 奧馬哈、短牌（含 2 號，照左欄由上往下）→ 娛樂桌（照 Casino.KINDS：21 點、百家樂、三公、妞妞）→ 高額桌 → 替補 → 外借中
   const HI_ORDER = ['hbj', 'hbac'];   // 高額桌目前還不能派荷官，先留順序
   function placeRank(at, lent) {
     if (lent) return 60000;
     if (at == null) return 50000;
     if (typeof at === 'number') return at;
-    const xi = ['plo', 'sd'].indexOf(at);
+    const xi = typeof XPoker !== 'undefined' ? XPoker.KEYS.indexOf(at) : -1;
     if (xi >= 0) return 10000 + xi;
     const ci = typeof Casino !== 'undefined' ? Casino.KINDS.indexOf(at) : -1;
     if (ci >= 0) return 20000 + ci;
@@ -148,7 +148,7 @@ const P9UI = (() => {
   function places() {
     const out = st().tables.map((t, i) => i);
     if (typeof Casino !== 'undefined' && Casino.on() && st().casino) Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) out.push(k); });
-    if (typeof XPoker !== 'undefined') XPoker.list().forEach(t => out.push(t.kind));   // P13c 奧馬哈、短牌
+    if (typeof XPoker !== 'undefined') XPoker.list().forEach(t => out.push(t.id));   // P13c 奧馬哈、短牌
     return out;
   }
   function key() {
@@ -206,7 +206,7 @@ const P9UI = (() => {
     opts.push(`<button class="btn px pk-opt" data-act="mkPlace" data-id="${cur}" data-at="bench" ${d && d.at == null ? 'disabled' : ''}>替補</button>`);
     return `<div class="picker">${opts.join('')}</div>`;
   }
-  // 升級列（朋友回饋 2026-12-21）：上桌、娛樂桌、替補都能在這裡升級；價格照 Dealers.costOf（撲克桌照那桌盲注，娛樂桌、替補照店裡最高盲注）
+  // 升級列（朋友回饋 2026-12-21）：上桌、娛樂桌、替補都能在這裡升級；價格照 Dealers.costOf（只看星級和等級，在哪張桌都一樣）
   // 秒數用荷官本人的速度算（客座荷官代班中也不會寫成客座的秒數）；按鈕狀態在 update 更新，不重建
   function upText(d) {
     const x = xpT(d.at), cas = typeof d.at === 'string' && !x;
@@ -217,7 +217,7 @@ const P9UI = (() => {
   }
   function upRowHtml(d) {
     const full = d.lv >= Dealers.maxLv(d), xp = !full && typeof Help !== 'undefined' ? Help.xpDiscount(d) : 0;
-    const note = Dealers.isLent(d) ? '外借中，回來後才能升級' : full ? '' : (d.at == null ? '替補的價格照店裡最高盲注算' : typeof d.at === 'string' && !xpT(d.at) ? '娛樂桌的價格照店裡最高盲注算' : '');
+    const note = Dealers.isLent(d) ? '外借中，回來後才能升級' : '';
     return `<div class="ros-up"><div class="ru-t"><div class="ru-lv num">荷官升級 Lv.${d.lv} / ${Dealers.maxLv(d)}${xp > 0 ? `<span>經驗 −${Math.round(xp * 100)}%</span>` : ''}</div>
         <div class="ru-ef num">${upText(d)}</div>${note ? `<div class="ru-nt">${note}</div>` : ''}</div>
       <button class="btn px" data-act="mkUp" data-id="${d.id}"></button></div>`;
@@ -244,7 +244,7 @@ const P9UI = (() => {
     return h;
   }
   function mineHtml(s) {
-    let h = sortBarHtml() + '<div class="roster">';
+    let h = sortBarHtml() + '<p class="mk-note">升級價格只看星級和等級，在哪張桌都一樣。</p><div class="roster">';
     rosterRows().forEach(row => {
       if (isSubRow(row)) { h += subRowHtml(row.sub); return; }
       const d = row.d;

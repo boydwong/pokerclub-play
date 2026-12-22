@@ -430,12 +430,12 @@ const RaidGame = (() => {
   let boxBusy = false, lastRead = 0, readOnce = false;
   async function readBox() {
     if (!on() || !bound() || boxBusy || !Cloud.raid) return false;
-    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled())) return false;
+    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled() || Tab.check())) return false;   // T11：停住的分頁不收
     boxBusy = true;
     const uid = myUid();
     try {
       const raw = await Cloud.raid.list();
-      if (myUid() !== uid) return false;
+      if (myUid() !== uid || Tab.check() || Game.saveDisabled()) return false;   // 等待中輪到別的分頁：留給它收
       lastRead = Date.now(); readOnce = true;
       const del = processBox(raw);
       const okIds = [];
@@ -456,7 +456,7 @@ const RaidGame = (() => {
   const titlesNow = () => { const t = on() && R() ? R().titles : null; return t && t.w === weekNow() ? t : null; };
   async function loadTitles(force) {
     if (!on() || !R() || titleBusy || typeof Cloud === 'undefined' || !Cloud.user || !Cloud.raid || !Cloud.raid.weekTop) return false;
-    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled())) return false;
+    if (typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.status().deleting || Game.saveDisabled() || Tab.check())) return false;
     const wk = weekNow();
     if (!force && R().titles.w === wk) return false;
     if (!force && Date.now() - titleTry < P().titleRetrySec * 1000) return false;   // 上次查失敗：1 分鐘後再試
@@ -465,7 +465,7 @@ const RaidGame = (() => {
     try {
       const n = C().titles.topN;
       const [a, b] = await Promise.all([Cloud.raid.weekTop(wk - 1, 'rw', n), Cloud.raid.weekTop(wk - 1, 'rb', 20)]);
-      if (myUid() !== uid || !R()) return false;
+      if (myUid() !== uid || !R() || Tab.check()) return false;
       const k = Raid.pickTop(a, 'rw'), g = Raid.pickTop(b, 'rb');
       const old = R().titles;
       const same = old.w === wk && old.king === (k && k.uid) && old.guard === (g && g.uid);

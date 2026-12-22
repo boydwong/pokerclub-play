@@ -63,8 +63,8 @@ const P8UI = (() => {
     const bo = HandEval.bestOmaha(hole.map(HandEval.parse), board.map(HandEval.parse));
     return hole.map((_, i) => bo.hole.includes(i)).concat(board.map((_, i) => bo.board.includes(i)));
   }
-  // 哪張桌開出的（撲克桌「3 號桌」；奧馬哈「奧馬哈桌（6 張）」）
-  const tableText = r => r.x ? CONFIG_LEFT.omaha.name + '（' + r.x.slice(3) + ' 張）' : r.table + ' 號桌';
+  // 哪張桌開出的（撲克桌「3 號桌」；奧馬哈「奧馬哈桌（6 張）」「奧馬哈 2 號（6 張）」）
+  const tableText = r => r.x ? XPoker.nameOf(r.xt || 'plo') + '（' + r.x.slice(3) + ' 張）' : r.table + ' 號桌';
   function showHit(rec, opt) {
     opt = opt || {};
     if (busy()) { queue.push([rec, opt]); return; }
@@ -203,9 +203,11 @@ const P8UI = (() => {
     QUAD8: ['拿到 <b>四條 8 以上</b>，被更大的牌打敗', '以上＝四條 9～A、同花順'],
   };
   // P13c：開了奧馬哈桌才多一行（短牌桌不參加）
-  const omLine = () => typeof XPoker !== 'undefined' && XPoker.isOpen('plo') ? `<div class="om-rule"><i></i><span>${esc(CONFIG_LEFT.text.bbjOmahaLine)}<b class="om-now">現在：${esc(XPoker.bbjName())}</b></span></div>` : '';
+  // 開了奧馬哈 2 號：同一個彩池，門檻各看各的張數，兩張都列
+  const omNow = () => { const l = typeof XPoker !== 'undefined' ? XPoker.omTables() : []; return l.map(t => (l.length > 1 ? XPoker.nameOf(t) + '＝' : '') + XPoker.bbjName(t.id)).join('、'); };
+  const omLine = () => omNow() ? `<div class="om-rule"><i></i><span>${esc(CONFIG_LEFT.text.bbjOmahaLine)}<b class="om-now">現在：${esc(omNow())}</b></span></div>` : '';
   const mmdd = ms => { const d = new Date(ms || 0); return String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0'); };
-  function bbjKey() { const b = st().bbj; return ['bbj', b.dropBB, b.rule, b.hist.length, b.hist[0] ? b.hist[0].at : 0, Jackpot.ruleChangeOk(), typeof XPoker !== 'undefined' ? XPoker.bbjName() : ''].join('|'); }
+  function bbjKey() { const b = st().bbj; return ['bbj', b.dropBB, b.rule, b.hist.length, b.hist[0] ? b.hist[0].at : 0, Jackpot.ruleChangeOk(), omNow()].join('|'); }
   function bbjBuild() {
     const b = st().bbj, C = CONFIG_P5.bbj;
     const seg = C.dropOptionsBB.map(v => `<button class="sg px${b.dropBB === v ? ' on' : ''}" data-act="bbjDrop" data-v="${v}">${v === 0 ? '不辦' : v}<small>${v === 0 ? '&nbsp;' : v === C.defaultDropBB ? '預設' : '個大盲'}</small></button>`).join('');

@@ -249,9 +249,12 @@ const Social = (() => {
   }
 
   async function poll() {
-    if (!has() || document.hidden || !Cloud.user || !Sync.reconciled) return;
+    const ok = () => has() && !document.hidden && Cloud.user && Sync.reconciled && !Tab.check();   // T11：停住的分頁不做；每等一次都再確認
+    if (!ok()) return;
     await ensureId();
+    if (!ok()) return;
     await maybePublish(false);
+    if (!ok()) return;
     await pollReqs(false);   // P11c 好友申請紅點、被接受的通知
   }
   const kick = () => { idRetryAt = 0; poll(); };
@@ -546,6 +549,7 @@ const Social = (() => {
     reqBusy = true;
     try {
       const rq = await Cloud.social.listReqs();
+      if (Tab.check()) return;
       const key = a => a.slice().sort().join(',');
       const k1 = key(rq.inc.filter(pend).map(r => r.from)), o1 = key(rq.out.filter(pend).map(r => r.to));
       if (k1 !== key(fr.inc.map(r => r.uid)) || o1 !== key(fr.out.map(r => r.uid))) { reqBusy = false; await loadFriends(true); }
