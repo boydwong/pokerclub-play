@@ -8,6 +8,7 @@
 //   users/{uid}/friends/{好友 uid}  { id, at, by? }  我的好友清單（P11c 起只有接受申請時，接受的人同一批寫入兩邊；by＝誰寫的）
 //   freq/{申請者}_{對象}     { from, to, fromId, toId, st:'p'|'x', at, conv }  P11c 好友申請（等待／被拒；被拒 3 天冷卻、7 天過期）
 //   public 另有 fn（好友人數）、rq（等他回覆的申請數）：P11c，可有可無
+//   public 另有 lf（左欄：擴建期數、咖啡／沙發、三公／妞妞、奧馬哈／短牌、高額桌）：P13i，可有可無；沒有＝舊版或還沒有左欄（參觀畫面不畫左欄）
 
 // ================= 名字規則（荷官／店員改名 P9 也會用）=================
 const Names = (() => {
@@ -179,6 +180,9 @@ const Social = (() => {
       dn: dnStr(s),                                   // P9 修正 2：荷官名字
       v: 2,
     };
+    // P13i：左欄（參觀時往左看得到）；還沒有左欄＝不傳。規則還沒發布、被拒過的話這一小時先不傳（見 maybePublish）
+    const lf = Date.now() < lfOffUntil ? null : lfStr(s);
+    if (lf) doc.lf = lf;
     // P11c：讀過好友清單才附上好友人數、等我回覆的申請數（別人送申請前看我滿了沒）
     if (fr.list && fr.at) { doc.fn = Math.min(999, fr.list.length); doc.rq = Math.min(999, fr.inc.length); }
     // P12 踢館（企劃 56-1）：現金、防守 %、保全等級、王牌荷官
@@ -209,6 +213,53 @@ const Social = (() => {
     const poker = s.tables.slice(0, 8).map((t, i) => on ? nm(Dealers.atTable(i)) : '');
     return poker.join('|') + ';' + ['bj', 'bac'].map(k => on ? nm(Dealers.atCasino(k)) : '').join('|');
   }
+  // ---- P13i 左欄公開資料（參觀畫面畫左欄用；只放畫外觀需要的，不放存檔）----
+  // lf＝'v1;p{擴建期數 0～2};b{正在蓋第幾期 0～2};f{咖啡甜點櫃 0/1}{休息沙發區 0/1};s{三公}.{妞妞};x{左欄撲克桌…};h{高額百家樂}.{高額 21 點}'
+  //   三公、妞妞、高額桌：n＝沒開，數字＝開著、坐了幾位
+  //   x：照 XPoker.KEYS 的順序（plo、sd、plo2、sd2；以後新桌接在後面，最多 8 張），每張 n＝沒開，或「張數＋人數＋r 打牌中／w 等開桌」（短牌張數寫 6）
+  //   後面可以再接最多 4 段「;小寫字母開頭」的新區域（以後加新桌、新區域用；舊版看不懂的段落直接略過，規則不用改）
+  //   P13i ;c{品種代號}[.{品種代號}…]＝正在上班的店貓（最多 3 隻；代號見 CONFIG_CATS.breeds 的 code，0＝橘貓；js/cat.js pubSeg）。放在 ;z 之後
+  //   P13i ;z{狀態}{包廂檔次 1～5}{在座人數 0～6}{底池大小 0～2}＝天字號桌（左欄有這一格才寫）；狀態 k 鎖著／e 可以開／i 沒開局／g 組局中／r 打牌中／d 今晚散了（不放錢）
+  let lfOffUntil = 0;
+  function lfStr(s) {
+    const cat = typeof Cat !== 'undefined' ? Cat.pubSeg() : '';   // P13i 店貓 ;c 段（沒有貓＝''）
+    // 還沒有左欄、但有店貓：照樣傳一份「左欄全空」的 lf（p0、b0，參觀那邊不會畫左欄），朋友才看得到貓
+    if (typeof Left === 'undefined' || !Left.on() || !s.left || !Left.wingShown()) return cat ? 'v1;p0;b0;f00;sn.n;xn;hn.n' + cat : null;
+    const b = Left.building();
+    const cas = typeof Casino !== 'undefined' && Casino.on() && s.casino;
+    const cg = k => (cas && Casino.isOpen(k) ? String(clampI(s.casino[k].guests.length, 0, 9)) : 'n');
+    const xp = typeof XPoker !== 'undefined' ? XPoker.KEYS.slice(0, 8).map(k => {
+      const t = XPoker.T(k);
+      if (!t) return 'n';
+      return String(t.kind === 'plo' ? clampI(t.variant, 4, 6) : 6) + clampI(t.guests.length, 0, 9) + (t.state === 'playing' ? 'r' : 'w');
+    }) : [];
+    const hi = k => (typeof HiCasino !== 'undefined' && HiCasino.on() && HiCasino.T(k) ? String(clampI(HiCasino.T(k).guests.length, 0, 9)) : 'n');
+    return 'v1;p' + clampI(Left.phase(), 0, 2) + ';b' + (b ? clampI(b.phase, 1, 2) : 0) + ';f' + (s.left.coffee.built ? 1 : 0) + (s.left.sofa.built ? 1 : 0)
+      + ';s' + cg('sg') + '.' + cg('nn') + ';x' + (xp.length ? xp.join('.') : 'n') + ';h' + hi('hbac') + '.' + hi('hbj') + svSeg() + cat;
+  }
+  function svSeg() {
+    if (typeof Svip === 'undefined' || !Svip.on() || Left.phase() < 2 || !Left.column().includes('svip')) return '';
+    const st = { lock: 'k', empty: 'e', idle: 'i', gather: 'g', run: 'r', end: 'r', ended: 'd' }[Svip.state()] || 'k';
+    const x = Svip.S, open = st !== 'k' && st !== 'e';
+    return ';z' + st + (open ? clampI(x.lv, 1, 5) : 1) + (open ? clampI(Svip.seatedNow().length, 0, 6) : 0) + (st === 'r' ? clampI(Svip.potLevel(), 0, 2) : 0);
+  }
+  const SV_RE = /;z([keigrd])([1-5])([0-6])([0-2])(?:;|$)/;
+  const LF_RE = /^v1;p([0-2]);b([0-2]);f([01])([01]);s([n0-9])\.([n0-9]);x((?:n|[0-9][0-9][rw])(?:\.(?:n|[0-9][0-9][rw])){0,7});h([n0-9])\.([n0-9])(?:;[a-z][0-9a-z.]{0,30}){0,4}$/;
+  function parseLf(v) {
+    const m = typeof v === 'string' && v.length <= 200 ? LF_RE.exec(v) : null;
+    if (!m) return null;
+    const cnt = (x, max) => (x === 'n' ? null : Math.min(max, Number(x)));
+    const xp = m[7].split('.').map(e => (e === 'n' ? null : { v: Math.max(4, Math.min(6, Number(e[0]))), n: Number(e[1]), run: e[2] === 'r' }));
+    return { phase: Number(m[1]), build: Number(m[2]), coffee: m[3] === '1', sofa: m[4] === '1',
+      sg: cnt(m[5], 6), nn: cnt(m[6], 6), xp, hbac: cnt(m[8], 5), hbj: cnt(m[9], 5), sv: parseSv(v) };
+  }
+  // P13i 天字號那一段（沒有＝null：舊版的 lf、或左欄還沒輪到天字號）
+  function parseSv(v) {
+    const z = SV_RE.exec(v);
+    if (!z) return null;
+    const st = { k: 'lock', e: 'empty', i: 'idle', g: 'gather', r: 'run', d: 'ended' }[z[1]];
+    return { st, lv: Number(z[2]), n: Number(z[3]), pot: Number(z[4]) };
+  }
   // 讀別人的 ex／dn（亂寫的一律當作沒有）
   const EX_RE = /^v2;a([01]);f([0-9]{1,2})\.([0-9]{1,2});g([0-9])\.([0-9])$/;
   function parseEx(v) {
@@ -225,24 +276,33 @@ const Social = (() => {
     const cs = String(c || '').split('|');
     return { poker: String(p || '').split('|').slice(0, 8).map(one), bj: one(cs[0] || ''), bac: one(cs[1] || '') };
   }
-  let pubBusy = false, pubPriority = false, lastPubAt = 0, lastPubKey = '';
+  let pubBusy = false, pubPriority = false, lastPubAt = 0, lastPubKey = '', banCheckAt = 0;
   // force：不管間隔（排行榜打開時用），內容沒變一樣不傳
   async function maybePublish(force) {
     if (!bound() || !myId() || pubBusy) return false;
     if (Sync.status().deleting || Game.saveDisabled()) return false;
+    if (typeof Live !== 'undefined' && Live.banned()) return false;   // T9 停權中不上榜（規則也會擋；不用一直重試）
     const t = Date.now();
     const due = force || (pubPriority ? t - nameAt >= C().publicNameDelaySec * 1000 : t - lastPubAt >= C().publicUploadSec * 1000);
     if (!due) return false;
     const doc = publicDoc();
-    const key = JSON.stringify(doc);
+    let key = JSON.stringify(doc);
     if (key === lastPubKey) { pubPriority = false; lastPubAt = t; return true; }
     pubBusy = true;
     const uid = Cloud.user.uid;
     try {
-      await Cloud.social.putPublic(doc);
+      try { await Cloud.social.putPublic(doc); } catch (e) {
+        // P13i：雲端規則還沒發布（不認得 lf）→ 拿掉 lf 再傳一次，排行榜照常更新；這一小時先不傳 lf
+        if (!doc.lf || !e || e.code !== 'permission-denied') throw e;
+        lfOffUntil = Date.now() + 3600000;
+        delete doc.lf; key = JSON.stringify(doc);
+        await Cloud.social.putPublic(doc);
+      }
       if (Cloud.user && Cloud.user.uid === uid) { lastPubKey = key; lastPubAt = Date.now(); pubPriority = false; }
       return true;
     } catch (e) {
+      // T9：被規則拒絕可能是剛被停權 → 提早查一次停權（10 分鐘最多一次，不用等 30 分鐘那一圈）
+      if (e && e.code === 'permission-denied' && typeof Live !== 'undefined' && Date.now() - banCheckAt >= 600000) { banCheckAt = Date.now(); try { Live.poll(true); } catch (e2) { /* 忽略 */ } }
       lastPubAt = Date.now() - (C().publicUploadSec - C().idRetrySec) * 1000;   // 失敗：1 分鐘後再試
       return false;
     } finally { pubBusy = false; }
@@ -283,6 +343,8 @@ const Social = (() => {
       codexMask: Number.isInteger(d.codexMask) ? d.codexMask : 0,
       ex: parseEx(d.ex),           // P9 修正 2：null＝舊版（v1）資料，參觀畫面不畫餐飲區、娛樂桌照 look 的旗標
       dn: parseDn(d.dn),           // P9 修正 2：null＝舊版，沒有荷官名字
+      lf: parseLf(d.lf),           // P13i：null＝舊版或還沒有左欄 → 參觀畫面不畫左欄
+      cats: typeof Cat !== 'undefined' ? Cat.parsePub(d.lf) : [],   // P13i 店貓：[]＝舊版、沒有貓、資料壞掉（當沒有貓）
       fn: Number.isInteger(d.fn) && d.fn >= 0 ? d.fn : null,   // P11c 好友人數（null＝舊版沒傳）
       rq: Number.isInteger(d.rq) && d.rq >= 0 ? d.rq : null,   // P11c 等他回覆的申請數
       // P12 踢館：舊版沒傳 → null（企劃 54-3 第 3 條「對方還沒更新遊戲」）
@@ -456,6 +518,7 @@ const Social = (() => {
     if (id.length !== 8) return { code: 'short', left: 8 - id.length };
     if (!bound()) return { code: 'nobind' };
     if (id === myId()) return { code: 'self' };
+    if (typeof Live !== 'undefined' && Live.banned()) return { code: 'banned' };   // T9
     try {
       const uid = await Cloud.social.lookupId(id);
       if (!uid) return { code: 'notfound', id };
@@ -468,6 +531,7 @@ const Social = (() => {
     if (!bound()) return { code: 'nobind' };
     if (!myId()) return { code: 'error', err: 'noid' };
     if (uid === Cloud.user.uid) return { code: 'self' };
+    if (typeof Live !== 'undefined' && Live.banned()) return { code: 'banned' };   // T9 停權中不能加好友
     try {
       await loadFriends(false);
       if (!fr.list) throw new Error(fr.err || 'error');
@@ -495,6 +559,7 @@ const Social = (() => {
     const r = fr.inc.find(x => x.uid === uid);
     if (!r) return { code: 'gone' };
     const name = nameOfPub(r.missing ? null : r, r.id);
+    if (typeof Live !== 'undefined' && Live.banned()) return { code: 'banned', name };   // T9 停權中也不能接受好友申請（規則沒擋這條，由遊戲擋）
     if (fr.list && fr.list.length >= C().friendMax) return { code: 'myFull', name };
     if (r.fn != null && r.fn >= C().friendMax) return { code: 'theirFull', name };
     try {
@@ -612,7 +677,7 @@ const Social = (() => {
     dayKey, nextResetMs,
     start, poll, kick, clubName, isDefault, cooldownLeftMs, rename, restore, publishSoon,
     bound, myId, ensureId, publicDoc, maybePublish, cleanPub, selfRow,
-    loadRank, loadFriends, isFriend, fetchVisit, parseEx, parseDn,
+    loadRank, loadFriends, isFriend, fetchVisit, parseEx, parseDn, parseLf, lfStr,
     // P11c 好友申請
     requestById, requestUid, accept, reject, cancel, unfriend, relation, pollReqs, reqBadge, markReqSeen, fmtLeft, ago, expLeft, sanitizeFrq, frq,
     addFriendById: requestById, removeFriend: unfriend,   // 舊名字（P7～P11b 的呼叫處、測試）

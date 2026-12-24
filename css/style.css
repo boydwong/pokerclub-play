@@ -303,6 +303,24 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .ev-foot{font-size:11.5px;color:var(--muted);text-align:center;margin-top:2px}
 .ev-back{min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px 8px;background:var(--outline)}
 .ev-res{font-size:22px;font-weight:900;color:var(--cream);margin-top:14px;line-height:1.45}
+/* 企劃 17／美術規範 25-4、25-5（design/mockup-cards.html）：前情、還有後續、有機會的選項、花費移到右上角 */
+.ev-prev{display:flex;align-items:center;gap:8px;margin:8px 4px -4px;font-size:12.5px;font-weight:800;color:var(--cream-2);line-height:1.35}
+.ev-prev i{flex:none;font-style:normal;font-size:11px;font-weight:900;color:#DCE8FF;background:#2A3A5E;padding:3px 7px}
+.ev-more{display:inline-flex;align-items:center;gap:8px;margin-top:16px;padding:8px 12px;font-size:13.5px;font-weight:900;color:#DCE8FF;background:#2A3A5E;box-shadow:inset 0 0 0 2px var(--cold)}
+.ev-more canvas{width:28px;height:22px;image-rendering:pixelated}
+.rolls{display:flex;flex-direction:column;gap:3px;margin-top:4px}
+.evcard .fxs:empty{display:none}
+.opt .star{display:inline-block;white-space:nowrap}
+.roll{display:flex;align-items:stretch;background:var(--outline);font-size:11px;font-weight:800;line-height:1.35}
+.roll i{flex:none;font-style:normal;font-weight:900;color:var(--outline);background:var(--wait);padding:2px 5px}
+.roll + .roll i{background:#A8783C}
+.roll span{display:flex;flex-wrap:wrap;gap:0 8px;padding:2px 6px}
+.roll b{color:var(--cream-2)}.roll b.fxu{color:var(--ok)}.roll b.fxd{color:#FF7A6A}
+.opt{position:relative;align-items:flex-start;min-height:56px;padding:8px 10px 9px}
+.opt .cost{position:absolute;right:10px;top:9px;font-size:14px}
+.opt .ot{padding-right:86px;line-height:1.35}
+.opt:has(.cost.free) .ot{padding-right:46px}   /* 「免費」很短：標題右邊少留一點，★ 預設才不會被擠到下一行 */
+@media (max-height:700px){.evcard{padding:12px 14px 10px}.ev-picwrap{margin-top:7px}.ev-title{font-size:20px;margin:7px 4px 2px}.ev-desc{font-size:13.5px;line-height:1.45;margin-bottom:8px}.opt{margin-bottom:6px;min-height:52px;padding:6px 10px 7px}.opt .no{width:26px;height:26px}.ev-foot{font-size:11px;margin-top:0}}
 
 /* 畫面下方的小字通知（收錄、店員代為處理）——同新手提示的提示列樣式 */
 .p4note{position:absolute;left:10px;right:10px;bottom:calc(var(--nav-h) + var(--safe-b) + 12px);z-index:9;background:var(--cream);color:var(--outline);font-size:13px;font-weight:900;padding:10px 12px;line-height:1.45;box-shadow:inset 0 -3px 0 #C9B48E;display:flex;align-items:center;gap:8px;pointer-events:none}
@@ -640,6 +658,10 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .v-layer .tag{background:var(--visit-dk);box-shadow:inset 0 0 0 2px var(--visit)}
 .v-layer .tag .vdn{font-size:10px;color:#B8C8F0;padding-left:6px;box-shadow:inset 1px 0 0 var(--visit)}   /* P9 修正 2：桌名標籤後面的荷官名字 */
 .v-only{position:absolute;left:8px;bottom:8px;font-size:11px;font-weight:900;background:var(--visit-dk);color:var(--visit);box-shadow:inset 0 0 0 2px var(--visit);padding:4px 6px}
+/* P13i 參觀：左右滑把手（同 .edge-h，換成參觀的藍色） */
+.v-map .edge-h{color:var(--visit);background:var(--visit-dk)}
+.v-map .edge-h.l{box-shadow:inset -2px 0 0 var(--visit),inset 0 2px 0 var(--visit),inset 0 -2px 0 var(--visit)}
+.v-map .edge-h.r{box-shadow:inset 2px 0 0 var(--visit),inset 0 2px 0 var(--visit),inset 0 -2px 0 var(--visit)}
 .v-bot{flex:none;height:calc(var(--nav-h) + var(--safe-b));background:var(--visit-bg);box-shadow:inset 0 3px 0 var(--visit-dk);display:flex;align-items:center;gap:8px;padding:6px 10px calc(8px + var(--safe-b))}
 .v-info{flex:1;font-size:11.5px;color:#B8C8F0;font-weight:800;line-height:1.5;min-width:0}
 .v-home{min-height:48px;font-size:14px;padding:0 10px;flex:none}
@@ -1844,3 +1866,279 @@ canvas.ttl[data-ricon=shield]{height:18px}
 /* 喇叭鈕放進資訊列第二列後，這列最擠的時候（名氣＋熱度＋今日方針都在）讓名氣標籤的店名先縮成「…」，不要把按鈕擠出畫面 */
 .heat .fame{flex:0 1 auto;min-width:96px}
 .heat .fame span{min-width:0;white-space:nowrap}
+
+/* ===== P13i T14 收到補償（美術規範 27-5）===== */
+.modal.fix-modal:not(.hidden){display:flex;flex-direction:column;overflow-y:hidden}
+.modal.fix-modal > *{flex:none}
+.modal.fix-modal > .fix-cards{flex:1 1 auto;min-height:60px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.ribbon.gray{background:#5A4232;box-shadow:inset 0 3px 0 #7A5E48,inset 0 -4px 0 #2A1A10}
+.fix-pic{display:flex;justify-content:center;align-items:flex-end;gap:4px;margin:12px auto 0}
+.fix-pic img,.fix-card img,.modal .big img.pxi{image-rendering:pixelated;display:block}
+.fix-msg{font-size:14.5px;color:var(--cream-2);line-height:1.65;margin-top:12px;text-align:left;background:var(--outline);padding:10px 12px;box-shadow:inset 3px 0 0 var(--brass);word-break:break-word}
+.fix-msg .who{display:block;font-size:12px;color:var(--brass-light);font-weight:900;margin-bottom:2px}
+.modal .lead{font-size:14px;color:var(--cream-2);margin-top:12px;line-height:1.6}
+.modal .lead b{color:var(--cream)}
+.modal .big.fix-neg{color:#FF8A7A}
+.fix-cards{margin-top:6px}
+.fix-card{display:flex;gap:12px;align-items:center;background:var(--outline);padding:10px 12px;margin-top:6px;text-align:left}
+.fix-card .nm b{font-size:16px;color:var(--cream);display:block}
+.fix-card .nm small{font-size:12.5px;color:var(--ok);font-weight:900}
+.fix-card .lvl{margin-left:auto;font-size:12px;color:var(--muted);text-align:right;font-weight:800;line-height:1.3;white-space:nowrap}
+.fix-card .lvl b{font-size:22px;color:var(--brass-light)}
+.btn-red{background:#C8402F;color:#fff;border-color:#5E1C1C;box-shadow:inset 0 3px 0 #E86A58,inset 0 -3px 0 #8A2626}
+.modal .btn + .btn{margin-top:8px}
+/* T15 還原版（27-5）：藍緞帶、差異表（最多約 6 列，再多只捲表格）、紅框、兩顆並排按鈕 */
+.ribbon.blue{background:#2E5E9E;box-shadow:inset 0 3px 0 #5A8AD0,inset 0 -4px 0 #1A3A66;width:240px}
+.rdiff{background:var(--outline);margin:12px 0 0;padding:2px 10px;text-align:left}
+.modal.fix-modal > .rdiff{flex:0 1 auto;min-height:72px;max-height:262px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.rdiff .hd,.rdiff .r{display:grid;grid-template-columns:1fr 78px 78px;gap:6px;align-items:center;font-size:13px;padding:7px 0;border-bottom:2px dotted var(--panel-3)}
+.rdiff .hd{font-size:11px;color:var(--muted);font-weight:800;padding:6px 0 4px;position:sticky;top:0;background:var(--outline)}
+.rdiff .r:last-child{border-bottom:none}
+.rdiff .r span:nth-child(n+2),.rdiff .hd span:nth-child(n+2){text-align:right;word-break:break-all}
+.rdiff .r .m{color:var(--ok);font-weight:900}
+.rdiff .r .l{color:#FF8A7A;font-weight:900}
+.modal .keep{font-size:12px;color:var(--muted);text-align:left;margin-top:8px;line-height:1.55}
+.modal .keep b{color:var(--cream-2)}
+.modal .lossbox{margin-top:10px;background:#3A1412;box-shadow:inset 0 0 0 2px #C8402F;color:#FFD0C6;font-size:13px;font-weight:800;padding:8px 10px;text-align:left;line-height:1.5}
+.modal .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modal .two .btn{margin-top:14px;font-size:17px;min-height:54px}
+.modal .two .btn + .btn{margin-top:14px}
+.fix-no{display:block;margin:10px auto 0;background:none;border:none;color:var(--muted);font-size:13px;font-weight:800;text-decoration:underline;cursor:pointer;min-height:32px;padding:0 10px}
+
+/* ===== 場務經理處理信封（美術規範第 23 節；從 design/mockup-manager.html B 段整段搬來）===== */
+/* 處理紀錄視窗：<div class="modal px mgl">。只有 .mgl-list 會捲，其他全部固定 */
+.modal.mgl:not(.hidden){display:flex;flex-direction:column;overflow:hidden;width:348px;padding:0 16px 16px}
+.modal.mgl > *{flex:none}
+.modal.mgl .ribbon{width:auto;max-width:100%;padding:0 16px;margin-top:18px;letter-spacing:0}
+.modal.mgl .ribbon span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mgl-who{display:flex;align-items:center;gap:12px;margin-top:10px;text-align:left}
+.mgr-pic{width:64px;height:72px;flex:none;display:block;image-rendering:pixelated}          /* 全身 canvas 16×18，×4 */
+.mgr-pic.sm{width:32px;height:28px}                                                         /* 半身 canvas 16×14，×2 */
+.mgl-say{position:relative;flex:1;min-width:0;background:var(--cream);color:var(--outline);font-size:14px;font-weight:800;line-height:1.45;padding:8px 10px;box-shadow:inset 0 -3px 0 #C9B48E}
+.mgl-say::before{content:"";position:absolute;left:-8px;top:calc(50% - 7px);width:8px;height:12px;background:var(--cream);clip-path:polygon(100% 0,100% 100%,0 50%)}
+.mgl-cap{display:flex;justify-content:space-between;margin-top:10px;font-size:12px;font-weight:800;color:var(--muted)}
+.mgl-cap b{color:var(--brass-light);font-size:13px}
+.modal.mgl > .mgl-list{flex:0 1 auto;min-height:56px;max-height:450px;margin-top:5px;overflow-y:auto;background:var(--outline);padding:0 10px;text-align:left;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
+.mgl::-webkit-scrollbar,.mgl-list::-webkit-scrollbar{width:8px}.mgl::-webkit-scrollbar-track,.mgl-list::-webkit-scrollbar-track{background:var(--outline)}.mgl::-webkit-scrollbar-thumb,.mgl-list::-webkit-scrollbar-thumb{background:var(--brass);border:2px solid var(--outline)}
+.mgl-row{display:flex;align-items:center;gap:8px;min-height:52px;padding:7px 0;border-bottom:2px dotted var(--panel-3)}
+.mgl-row:last-child{border-bottom:none}
+.mgl-l{flex:1;min-width:0}
+.mgl-t{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 8px;font-size:15px;font-weight:900;line-height:1.3}
+.mgl-t time{font-size:12px;font-weight:800;color:var(--muted);white-space:nowrap}
+.mgl-o{font-size:13px;font-weight:700;color:var(--brass-light);line-height:1.35;margin-top:2px}
+.mgl-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:1px;font-size:13px;font-weight:900;line-height:1.35;white-space:nowrap}
+.mg-pay{color:var(--loss)}.mg-get{color:var(--ok)}.mg-heat{color:var(--wait)}.mg-etc{color:var(--muted);font-size:12px;font-weight:800}
+.mgl-sum{display:grid;grid-template-columns:1fr 1fr .8fr;gap:6px;margin-top:8px}
+.mgl-sum div{background:var(--panel-2);padding:5px 2px 6px;font-size:12px;font-weight:800;color:var(--cream-2);line-height:1.3}
+.mgl-sum b{display:block;font-size:16px;font-weight:900;white-space:nowrap}
+.mgl-boost{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding:6px 12px 7px;text-align:left;background:#163B2A;box-shadow:inset 0 0 0 2px #2E9A62}
+.mgl-boost span{font-size:14px;font-weight:900;line-height:1.35}
+.mgl-boost small{display:block;font-size:12px;font-weight:700;color:#A6EBC2}
+.mgl-boost b{font-size:24px;font-weight:900;color:var(--ok);white-space:nowrap;text-shadow:2px 2px 0 var(--outline)}
+.mgl-empty{padding:26px 0;text-align:center;font-size:14px;font-weight:700;color:var(--cream-2)}
+.modal.mgl .btn{margin-top:10px;min-height:52px}
+/* 矮手機（360×640）：頭像改半身、間距收緊，多讓 1 封給清單 */
+@media (max-height:680px){
+  .modal.mgl{padding-bottom:12px}.modal.mgl .ribbon{margin-top:14px;height:36px}
+  .mgl-who{margin-top:8px}.mgl-who .mgr-pic{height:52px;object-fit:cover;object-position:top}
+  .mgl-cap{margin-top:7px}.mgl-sum{margin-top:6px}
+  .mgl-sum div{padding:3px 2px 4px}.modal.mgl .btn{margin-top:8px;min-height:48px}
+}
+/* 手機橫放等很矮的畫面：改成整個視窗捲，按鈕黏在底部 */
+@media (max-height:480px){
+  .modal.mgl:not(.hidden){display:block;overflow-y:auto;padding-bottom:0}.modal.mgl .ribbon{width:max-content}.modal.mgl > .mgl-list{max-height:none;overflow:visible}
+  .modal.mgl > .btn{position:sticky;bottom:0}
+}
+/* 俱樂部分頁經理卡：<div class="mgr-card px" data-row="manager"> */
+.mgr-card{background:var(--panel-2);padding:10px;box-shadow:inset 0 -3px 0 var(--wood-700)}
+.mgr-top{display:flex;align-items:flex-start;gap:12px}
+.mgr-top .ic{width:44px;height:44px;background:var(--outline);display:flex;align-items:flex-end;justify-content:center;flex:none}
+.mgr-top .nm{font-size:15px;font-weight:900;line-height:1.35}
+.mgr-top .ef{font-size:12.5px;color:var(--cream-2);margin-top:3px;line-height:1.5}
+.mgr-set{margin-top:10px;padding-top:9px;border-top:2px dotted var(--panel-3)}
+.mgr-set .k{font-size:12.5px;font-weight:800;color:var(--cream-2);margin-bottom:6px}
+.mgr-set .sg{min-height:44px;font-size:14px;background:var(--outline);white-space:nowrap}
+.mgr-set .sg.on{background:#4A2E14}
+.mgr-foot{display:flex;align-items:center;gap:14px;margin-top:8px}
+.mgr-foot .btn{flex:1;min-height:46px;font-size:15px}
+.mgr-foot .btn-ghost{background:var(--panel-3)}
+.mgr-foot .fire-btn{margin:0;min-width:44px;justify-content:center}
+.mgr-dot{width:10px;height:10px;background:var(--bad);box-shadow:0 0 0 2px var(--outline);margin-left:2px}
+.mgr-card > .btn{width:100%;margin-top:10px}
+.mgr-card > .btn small{font-size:12px}
+/* 小提示：沿用 .p4note，前面放經理半身像 */
+.p4note canvas.mgr-pic.sm{width:32px;height:28px}
+
+
+/* ===== P13i 天字號桌・分店籌備牌（照 design/mockup-left2.html 搬過來；美術規範第 24 節）===== */
+.tag.sv{background:#2A0A0C;box-shadow:inset 0 0 0 2px #D9A441;color:#FFE9B0;gap:5px}
+.crn{width:18px;height:10px;image-rendering:pixelated;flex:none}
+.tag.sv.off{box-shadow:inset 0 0 0 2px #8A6A2A;color:#E8CFA6}
+.tag.sv .seat{color:#FFD66B}
+.tag.svlock{background:#17120A;box-shadow:inset 0 0 0 2px #8A6A2A;color:#E8CFA6}
+.svpot{position:absolute;transform:translateX(-50%);text-align:center;z-index:3;white-space:nowrap;line-height:1.1;font-weight:900;font-size:14px;color:#FFE9B0;text-shadow:2px 0 0 #160D08,-2px 0 0 #160D08,0 2px 0 #160D08,0 -2px 0 #160D08,1px 1px 0 #160D08,-1px -1px 0 #160D08}
+.svpot small{display:block;font-size:11px;color:#FFF1D6}
+.svname{position:absolute;transform:translateX(-50%);z-index:3;font-size:11px;font-weight:900;line-height:1;padding:3px 4px;background:#160D08;color:#FFD66B;white-space:nowrap;box-shadow:inset 0 0 0 1px #9A6A1A}
+.svname.big{font-size:17px;padding:5px 7px}.svname.anon{color:#E8CFA6}
+.svname.l{transform:none}.svname.r{transform:translateX(-100%)}   /* 最左、最右兩位往內對齊，不超出左欄 */
+.svfx{position:absolute;transform:translateX(-50%);z-index:5;text-align:center;white-space:nowrap;pointer-events:none}
+.svfx b{display:block;font-size:34px;font-weight:900;line-height:1.1;color:#FFD66B;text-shadow:2px 0 0 #160D08,-2px 0 0 #160D08,0 -2px 0 #160D08,0 5px 0 #160D08,2px 2px 0 #160D08,-2px 2px 0 #160D08}
+.svfx .amt{display:block;font-size:26px;font-weight:900;color:#FFF1D6;line-height:1.15;text-shadow:2px 0 0 #160D08,-2px 0 0 #160D08,0 -2px 0 #160D08,0 4px 0 #160D08}
+.svfx .amt small{font-size:12px;margin-left:4px}
+.svfx .tip{display:inline-block;margin-top:5px;font-size:14px;font-weight:900;padding:4px 10px;background:#163B2A;color:#A6EBC2;box-shadow:inset 0 0 0 2px #2E9A62,0 0 0 2px #160D08}
+.svfx.mega b{font-size:42px;color:#FFF6C8}
+.svfx.mega .amt{font-size:32px;color:#FFD66B}
+.svban{position:absolute;left:50%;transform:translateX(-50%);z-index:6;width:calc(100% - 24px);max-width:350px;text-align:center;padding:9px 10px;background:#2A0A0C;box-shadow:inset 0 0 0 2px #D9A441,0 0 0 2px #160D08;font-size:19px;font-weight:900;color:#FFD66B;line-height:1.3}
+.svban small{display:block;font-size:13px;color:#FFF1D6;font-weight:800;margin-top:2px}
+.svend{display:flex;align-items:center;gap:10px;text-align:left;font-size:15px;color:#FFE9B0}
+.svend .r{margin-left:auto;text-align:right;color:#7EE07A;font-size:17px;white-space:nowrap}.svend small{font-size:12px;color:#E8CFA6}
+.edge-ping.sv{background:#2A0A0C;box-shadow:inset 0 0 0 2px #D9A441,2px 0 0 2px #160D08;color:#FFE9B0}
+.br-lbl{position:absolute;z-index:1;font-weight:900;font-size:12px;line-height:1.05;color:#E8F4FA;white-space:nowrap;transform:translate(-50%,-50%);text-align:center}
+.br-lbl.go{color:#FFD66B}
+.br-pop{position:absolute;z-index:3;transform:translate(-50%,-100%);background:#FFF1D6;color:#160D08;font-size:12px;font-weight:900;padding:5px 8px;box-shadow:0 0 0 2px #160D08;white-space:nowrap}
+.br-pop::after{content:'';position:absolute;left:50%;bottom:-7px;margin-left:-5px;border:5px solid transparent;border-top-color:#160D08;border-bottom:0}
+.sv-head{background:linear-gradient(#4A0E12,#1E0A08);box-shadow:inset 0 -2px 0 #D9A441;margin:0 -14px!important;max-width:none!important;padding:6px 14px 10px}
+.sv-head .hic{box-shadow:inset 0 0 0 2px #D9A441}.sv-head h2{color:#FFE9B0}.sheet-head.sv-head .sub{color:#E8CFA6}
+.sv-now{background:#2A0A0C;box-shadow:inset 0 0 0 2px #8A6A2A;padding:9px 11px;margin-top:10px}
+.sv-now .l1{display:flex;justify-content:space-between;font-size:14px;font-weight:900;color:#FFE9B0}
+.sv-now .bar{height:8px;background:#160D08;margin:7px 0 6px;box-shadow:0 0 0 1px #8A6A2A}.sv-now .bar i{display:block;height:8px;background:#D9A441}
+.sv-now .l2{font-size:12px;color:#E8CFA6;font-weight:800}
+.ply{display:grid;gap:5px}
+.ply>div{display:flex;align-items:center;gap:9px;background:var(--panel-2);padding:5px 8px;min-height:46px;font-size:12.5px;color:#E8CFA6;font-weight:800;line-height:1.35}
+.ply canvas{image-rendering:pixelated;background:#160D08;flex:none}
+.ply b{font-size:14px;color:#FFF1D6}.ply .g{color:#7EE07A}.ply .r{color:#FFB060}
+.idt{display:inline-block;font-size:11px;font-weight:900;line-height:1;padding:3px 5px;margin-left:6px;vertical-align:1px;background:#4A1418;color:#FFD66B;box-shadow:inset 0 0 0 1px #9A6A1A}
+.idt.pro{background:#1E2A3A;color:#BFE0F5;box-shadow:inset 0 0 0 1px #4A6A8A}.idt.suit{background:#2A1838;color:#E6D2FF;box-shadow:inset 0 0 0 1px #9A6ACA}.idt.anon{background:#2A2420;color:#D8C6B0;box-shadow:inset 0 0 0 1px #6E6259}
+.inc{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.inc div{background:#160D08;padding:7px 8px;font-size:12px;color:#C9A880;font-weight:800}.inc b{display:block;font-size:16px;color:#7EE07A;margin-top:2px}
+.sum{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:900;padding:8px 2px 0}.sum b{font-size:20px;color:#7EE07A}
+.rec{display:flex;align-items:center;gap:10px;background:#160D08;box-shadow:inset 3px 0 0 #D9A441;padding:8px 10px;font-size:12px;color:#E8CFA6;font-weight:800}.rec b{display:block;font-size:17px;color:#FFD66B}
+.chk{display:grid;gap:5px;margin-top:10px}.chk div{display:flex;align-items:center;gap:8px;background:#2A2420;padding:8px 10px;font-size:13.5px;font-weight:900;color:#D8C6B0;box-shadow:inset 0 0 0 1px #6E6259}
+.chk .ck{width:18px;height:18px;flex:none;background:#160D08;text-align:center;line-height:18px;font-size:13px}.chk .ok{background:#163B2A;box-shadow:inset 0 0 0 1px #2E9A62;color:#A6EBC2}.chk .nv{margin-left:auto;color:#FFB060}.chk .ok .nv{color:#A6EBC2}
+.lvrow{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin-top:6px}.lvrow div{background:#160D08;font-size:11px;text-align:center;padding:5px 1px;color:#C9A880;font-weight:800;line-height:1.35}.lvrow b{display:block;font-size:13px;color:#E8CFA6}.lvrow .on{box-shadow:inset 0 0 0 2px #D9A441;color:#FFE9B0}
+.note-k{font-size:12.5px;color:#C9A880;margin:6px 4px 0;line-height:1.6}
+.tag.svlock small{color:#FFD66B;font-size:11px}
+.svban{top:80px;pointer-events:auto;cursor:pointer}
+.svfx{pointer-events:none}
+.svname{pointer-events:none}
+.br-lbl,.br-pop{pointer-events:none}
+.sv-dl{font-size:12px;color:#E8CFA6;margin:6px 4px 0;font-weight:800}
+.ply .face{width:32px;height:36px}
+@media (prefers-reduced-motion: reduce){.svfx{display:none}}
+/* P13i 店貓：「喵」泡泡、名牌（美術規範 26-3；不擋點擊） */
+.ct-bub{position:absolute;transform:translate(-50%,-100%);background:var(--cream);color:var(--outline);font-weight:900;font-size:15px;line-height:1;padding:5px 9px;box-shadow:0 0 0 2px var(--outline);pointer-events:none;white-space:nowrap;z-index:2}
+.ct-plate{position:absolute;transform:translate(-50%,0);background:var(--outline);color:var(--cream);font-weight:900;font-size:13px;line-height:1;padding:6px 8px;box-shadow:inset 0 0 0 2px var(--brass);white-space:nowrap;pointer-events:none;z-index:2}
+/* 參觀別人的店時：自己遊戲的提示框（z-index 10）不要蓋在參觀畫面（z-index 7）上；參觀完再回來 */
+body:has(#visit) #hint{display:none}
+
+/* ====== T6 回報問題、GM 來信（美術規範 22-7，設計稿 design/mockup-gm.html ?part=5）====== */
+.fb-rows:not(:empty){margin:6px 0}
+.fbp .pxi,.fb-rows .pxi{image-rendering:pixelated;display:block}
+.up.fb-row.new{box-shadow:inset 0 -3px 0 var(--wood-700),inset 0 0 0 2px var(--brass)}
+.up .nm em.fb-new{font-size:11px;background:var(--brass);color:var(--outline);padding:1px 5px;margin-left:6px;vertical-align:2px}
+.fb-ic{position:relative}
+.fb-cnt{position:absolute;top:-6px;right:-6px;min-width:20px;height:20px;padding:0 5px;background:var(--bad);color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--outline)}
+.fb-unread{color:#FF8A7A;font-weight:900}
+.acct-tip.privacy{color:var(--muted);line-height:1.5;margin-top:10px}
+/* 整頁面板：蓋住整個畫面（同化身編輯器；俱樂部面板本來就蓋住分頁列）*/
+.fbp{position:absolute;inset:0;z-index:8;background:var(--panel);display:flex;flex-direction:column;color:var(--cream);overflow:hidden}
+.fbp-head{flex:none;padding:calc(10px + var(--safe-t)) 12px 10px;background:var(--wood-700);border-bottom:4px solid var(--outline);box-shadow:inset 0 -2px 0 var(--wood-500)}
+.fbp-head .hic{width:44px;height:44px;background:var(--outline);display:flex;align-items:center;justify-content:center;flex:none}
+.fbp-tt{min-width:0}
+.fbp-tt h2{font-size:20px;font-weight:900}
+.fbp-tt .sub{font-size:12.5px;color:var(--muted);margin-top:2px}
+.fbp-body{flex:1;overflow-y:auto;padding:4px 14px calc(18px + var(--safe-b));touch-action:pan-y;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.fbp-body > *{max-width:480px;margin-left:auto;margin-right:auto}
+.fbp .glab{font-size:13px;font-weight:900;color:var(--brass-light);margin:12px auto 6px;display:flex;align-items:center}
+.fbp .glab span{margin-left:auto;color:var(--muted);font-size:12px;font-weight:800}
+.fbp .glab span.bad{color:var(--bad)}
+.fbp .mut{color:var(--muted)}
+.fb-cats{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.fb-cat{height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--panel-2);font-weight:900;font-size:14px;box-shadow:inset 0 -3px 0 var(--wood-700);text-align:left}
+.fb-cat i{width:12px;height:12px;flex:none;box-shadow:0 0 0 2px var(--outline)}
+.fb-cat.on{background:var(--panel-3);box-shadow:inset 0 0 0 3px var(--brass-light);color:var(--brass-light)}
+.fb-ta{display:block;width:100%;background:var(--outline);box-shadow:inset 0 0 0 2px var(--wood-500);border:none;padding:10px 12px;font-size:16px;line-height:1.6;min-height:110px;color:var(--cream);font-family:inherit;resize:vertical;user-select:text;-webkit-user-select:text}
+.fb-ta:focus{outline:2px solid var(--brass-light);outline-offset:-2px}
+.fb-ta::placeholder{color:#8A6E55}
+.fb-tip{font-size:12px;color:var(--wait);margin-top:6px;line-height:1.5}
+.fb-shot{display:flex;gap:12px;align-items:flex-start}
+.fb-shot .fb-pick{min-height:44px;font-size:14px}
+.fb-shot-n{font-size:11.5px;margin-top:2px;align-self:center}
+.fb-shot-r{flex:1;display:flex;flex-direction:column;gap:6px;font-size:11.5px}
+.fb-shot-r .btn{min-height:44px;font-size:14px}
+.fb-thumb{width:66px;height:118px;box-shadow:0 0 0 2px var(--outline),0 0 0 4px var(--brass);position:relative;flex:none;margin:4px;background:var(--outline)}
+.fb-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.fb-del{position:absolute;right:-10px;top:-10px;width:22px;height:22px;background:var(--bad);color:#fff;font-size:14px;font-weight:900;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 2px var(--outline)}
+.fb-attach{background:var(--outline);box-shadow:inset 0 0 0 2px var(--wood-500);padding:8px 10px;font-size:12.5px;color:var(--cream-2);line-height:1.6;word-break:break-all}
+.fb-attach b{color:var(--cream)}
+.fb-lim{font-size:12.5px;color:var(--muted);text-align:center;margin:12px auto 6px}
+.fb-lim b{color:var(--ok)}
+.fb-lim b.zero{color:var(--bad)}
+.fb-err{font-size:12.5px;color:var(--wait);text-align:center;margin:0 auto 6px;line-height:1.5}
+.fb-send{display:flex;width:100%}
+/* 送出後 */
+.fb-done{position:absolute;inset:0;background:rgba(10,6,4,.72);z-index:2;display:flex;align-items:center;justify-content:center;padding:12px}
+.fb-dbox{width:330px;max-width:100%;background:var(--panel);box-shadow:inset 0 0 0 3px var(--brass),inset 0 0 0 6px var(--outline),inset 0 0 0 8px var(--panel-3);padding:0 18px 18px;text-align:center;display:flex;flex-direction:column;gap:8px}
+.fb-dbox .ribbon{margin:22px auto 4px}
+.fb-env{margin:4px auto 4px;width:max-content}
+.fb-dbox p{font-size:14px;color:var(--cream-2);line-height:1.65;margin-bottom:6px}
+.fb-dbox p b{color:var(--brass-light)}
+/* GM 來信 */
+.fb-tabs{display:flex;gap:4px;margin:6px auto 10px}
+.fb-tabs button{flex:1;height:40px;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:900;font-size:14px;background:var(--panel-2);color:var(--cream-2)}
+.fb-tabs button.on{background:var(--panel-3);color:var(--brass-light);box-shadow:inset 0 -3px 0 var(--gold)}
+.fb-tabs .n{background:var(--bad);color:#fff;font-size:11px;padding:0 5px;height:16px;line-height:16px}
+.fb-mail{width:100%;text-align:left;display:flex;gap:10px;align-items:center;background:var(--panel-2);padding:8px 10px;min-height:62px;box-shadow:inset 0 -3px 0 var(--wood-700);margin-bottom:6px;position:relative;color:var(--cream)}
+.fb-mail.read{opacity:.62}
+.fb-mail .gmic{width:42px;height:42px;background:var(--outline);display:flex;align-items:center;justify-content:center;flex:none;box-shadow:inset 0 0 0 2px var(--brass)}
+.fb-mt{min-width:0;flex:1;padding-right:16px}
+.fb-mail .t1{font-size:14.5px;font-weight:900;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-mail .t2{font-size:12px;color:var(--muted);margin-top:2px}
+.fb-mail .ud{position:absolute;right:10px;top:10px;width:10px;height:10px;background:var(--bad);box-shadow:0 0 0 2px var(--outline)}
+.fb-empty{font-size:13px;color:var(--muted);text-align:center;padding:28px 10px;line-height:1.6}
+.fb-foot{font-size:11.5px;color:var(--muted);text-align:center;margin-top:10px}
+.fb-letter{text-align:left;background:#F3E4C4;color:#2A1A10;padding:14px 16px;box-shadow:inset 0 0 0 3px #C9A86A,4px 4px 0 var(--outline);line-height:1.7;font-size:14px;margin-top:8px;user-select:text;-webkit-user-select:text}
+.fb-letter .lh{display:flex;align-items:center;gap:8px;border-bottom:2px dashed #C9A86A;padding-bottom:8px;margin-bottom:8px}
+.fb-letter .lh b{font-size:16px;min-width:0;word-break:break-all}
+.fb-letter .lh small{margin-left:auto;font-size:12px;color:#7A5A3A;flex:none}
+.fb-letter .fb-q{background:#E8D4AC;padding:6px 10px;font-size:12.5px;color:#5A3A20;margin-bottom:8px;box-shadow:inset 3px 0 0 #B08A4E;word-break:break-all;text-align:left}
+.fb-letter .lb{white-space:pre-wrap;word-break:break-word}
+.fb-letter .sig{margin-top:10px;color:#5A3A20}
+.fb-my{background:var(--panel-2);padding:10px;margin-bottom:6px;box-shadow:inset 0 -3px 0 var(--wood-700)}
+.fb-my .r1{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted)}
+.fb-tag{display:inline-flex;align-items:center;height:20px;padding:0 7px;font-size:12px;font-weight:900;color:var(--cream);background:var(--outline);box-shadow:inset 3px 0 0 var(--c)}
+.fb-my .gst{margin-left:auto}
+.gst{font-size:12px;font-weight:900;padding:2px 8px}
+.gst.a{background:#2A3A5A;color:var(--cold)}
+.gst.b{background:#5A3A0E;color:var(--wait)}
+.gst.c{background:#173A1E;color:var(--ok)}
+.gst.d{background:#3A3530;color:#CFC5B8}
+.fb-my .tx{font-size:13.5px;margin-top:6px;line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+.fb-my .rp{margin-top:8px;background:var(--outline);padding:8px 10px;font-size:13px;line-height:1.55;color:var(--cream-2);box-shadow:inset 3px 0 0 var(--brass);word-break:break-all;white-space:pre-wrap}
+.fb-my .rp b{color:var(--brass-light)}
+
+/* ===== T8 線上公告（頂部跑馬燈＝設計稿 W14「遊戲裡長這樣」；彈窗＝同其他彈窗三層框）、T9 停權說明（美術規範 22-4 危險色：深紅＋紅框）===== */
+.live-bar{position:absolute;left:12px;right:12px;max-width:456px;margin:0 auto;top:calc(var(--hud-h) + var(--safe-t) + 6px);z-index:6;display:flex;align-items:center;gap:8px;
+  background:#160D08;color:#FFF1D6;font-weight:900;font-size:13px;padding:0 0 0 10px;height:34px;box-shadow:inset 0 0 0 2px #D9A441;cursor:pointer}
+.live-bar b{color:#FFC23D;flex:none}
+.live-bar.hint-hide{visibility:hidden}
+.live-bar .lt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.live-bar .lx{flex:none;width:34px;height:34px;background:none;border:none;color:var(--brass-light);font-size:20px;font-weight:900;cursor:pointer}
+.ribbon.live-rb{background:#B8862E;box-shadow:inset 0 3px 0 #E0B25A,inset 0 -4px 0 #6E4A14;color:#1A1008}
+.live-box{margin-top:12px;background:var(--outline);padding:12px 14px;text-align:left;box-shadow:inset 3px 0 0 var(--brass)}
+.live-box .live-t{font-size:16px;font-weight:900;color:var(--cream);word-break:break-word}
+.live-box .live-b{font-size:14px;color:var(--cream-2);line-height:1.65;margin-top:6px;word-break:break-word;max-height:46vh;overflow-y:auto}
+.live-box .live-d{font-size:12px;color:var(--muted);margin-top:8px}
+.modal.live-modal > .btn{margin-top:14px}
+.ribbon.red{background:#D9483A;box-shadow:inset 0 3px 0 #F07A6A,inset 0 -4px 0 #6E1818;color:#fff}
+.ban-box{margin-top:12px;background:#3A1412;box-shadow:inset 0 0 0 2px #C8402F;padding:10px 12px;text-align:left}
+.ban-box .ban-l{display:flex;gap:10px;font-size:14px;line-height:1.55;padding:3px 0}
+.ban-box .ban-l span{flex:none;width:36px;color:#FF8A7A;font-weight:900;font-size:12.5px;padding-top:1px}
+.ban-box .ban-l b{color:#FFE0D8;word-break:break-word;font-weight:900}
+.modal .ban-what,.modal .ban-ap{font-size:13px;color:var(--cream-2);text-align:left;margin-top:10px;line-height:1.6}
+.modal .ban-what b{color:var(--cream)}
+.modal .ban-ap{color:var(--muted)}
+.up.ban-row{box-shadow:inset 0 -3px 0 #5E1C1C,inset 0 0 0 2px #C8402F;background:#4A1C18}
+.up.ban-row .ban-ic{color:#FF8A7A;font-size:26px;font-weight:900}
+.up.ban-row .ef{color:#FFC8BE}
+.fb-tip.ban-tip{background:#3A1412;box-shadow:inset 0 0 0 2px #C8402F;color:#FFD0C6;margin-bottom:10px}
+.rk-ban{display:block;width:100%;margin-top:8px;background:#3A1412;box-shadow:inset 0 0 0 2px #C8402F;color:#FFD0C6;font-size:12.5px;font-weight:800;padding:8px 10px;text-align:left;line-height:1.5}

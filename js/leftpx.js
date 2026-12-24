@@ -194,6 +194,7 @@ const LeftPx = (() => {
   const RUGS = {   // 照桌的種類（2 號桌和 1 號同色）
     plo: { edge: '#3A74B0', rug: '#17324E', inner: '#0F2238', dot: '#8FC8FF' },
     sd:  { edge: '#7A5AB0', rug: '#33214F', inner: '#22143A', dot: '#D8C0FF' },
+    svip: { edge: '#D98A1E', rug: '#1A0F0C', inner: '#8A5A16', dot: '#FFD66B' },   // P13i 天字號：黑金
   };
   function drawRugSeg(c, kind, cy, first, last) {
     const K = RUGS[kind], y0 = cy - 43, x0 = 5, w = 158;
@@ -201,6 +202,14 @@ const LeftPx = (() => {
     R(c, x0 + 7, y0 + 18, w - 14, 1, K.inner); R(c, x0 + 7, y0 + RUG_H - 9, w - 14, 1, K.inner);
     R(c, x0 + 7, y0 + 18, 1, RUG_H - 27, K.inner); R(c, x0 + w - 8, y0 + 18, 1, RUG_H - 27, K.inner);
     for (let x = x0 + 12; x < x0 + w - 8; x += 8) { R(c, x, y0 + 14, 1, 1, K.dot); R(c, x + 4, y0 + RUG_H - 5, 1, 1, K.dot); }
+    if (kind === 'svip') {   // P13i 天字號：雙金邊＋四角回紋＋雲紋點（設計稿 Left2Px.drawRugSeg）
+      R(c, x0 + 1, y0 + 4, 1, RUG_H - 8, '#FFD66B'); R(c, x0 + w - 2, y0 + 4, 1, RUG_H - 8, '#FFD66B');
+      for (let j = 0; j < 4; j++) for (let i = 0; i < 9; i++) { const x = x0 + 14 + i * 16 + (j % 2) * 8, y = y0 + 22 + j * 14; if (x > x0 + w - 14) continue; R(c, x, y, 5, 1, '#4A2E12'); R(c, x + 1, y - 1, 3, 1, '#4A2E12'); R(c, x + 4, y + 1, 3, 1, '#4A2E12'); }
+      [[x0 + 5, y0 + 12, 1, 1], [x0 + w - 6, y0 + 12, -1, 1], [x0 + 5, y0 + RUG_H - 4, 1, -1], [x0 + w - 6, y0 + RUG_H - 4, -1, -1]].forEach(([x, y, sx, sy]) => {
+        for (let q = 0; q < 7; q++) { R(c, x + sx * q, y, 1, 1, '#FFC23D'); R(c, x, y + sy * q, 1, 1, '#FFC23D'); }
+        for (let q = 2; q < 5; q++) { R(c, x + sx * q, y + sy * 2, 1, 1, '#FFC23D'); R(c, x + sx * 2, y + sy * q, 1, 1, '#FFC23D'); }
+      });
+    }
     if (first) { R(c, x0, y0, w, 1, OUT); R(c, x0 + 1, y0 + 1, w - 2, 2, K.edge); }
     else { R(c, x0, y0 - 1, w, 3, OUT); R(c, x0 + 1, y0, w - 2, 1, PAL.brass); for (let x = x0 + 6; x < x0 + w - 4; x += 12) R(c, x, y0, 2, 1, PAL.brassHi); }   // 接縫：黃銅壓條
     if (last) { R(c, x0 + 1, y0 + RUG_H - 2, w - 2, 2, K.edge); R(c, x0, y0 + RUG_H, w, 1, OUT); }
@@ -444,7 +453,14 @@ const LeftPx = (() => {
       if (o.vphase >= 2) {
         c.save(); c.translate(0, o.HY); drawCashWin(c, tt); c.restore();
         const wy = wallY(o); if (wy != null) drawBackAnim(c, wy, tt);
-        o.slots.forEach(({ cy, v }) => {
+        o.slots.forEach(({ kind, cy, v }) => {
+          if (kind === 'svip') {   // P13i 天字號桌（js/svippx.js）：桌子 → 大底池演出 → 小葵的攝影機
+            if (typeof SvipPx === 'undefined') return;
+            SvipPx.drawSvip(c, Object.assign({ cy, state: 'lock' }, v || {}), tt);
+            if (v && v.fx) SvipPx.drawPotFx(c, cy, v.fx, v.k || 0, tt, v.win);
+            if (v && v.cam) SvipPx.drawCam(c, 112, cy + 29, tt);
+            return;
+          }
           if (!v) { drawSpecialLocked(c, LCX, cy); return; }   // 還不能開：蓋布
           drawSpecial(c, Object.assign({ cx: LCX, cy }, v), tt);
           if (v.seatSet && v.seatSet.length === 6) { drawSideTable(c, 9, cy + 24, 'tea'); drawSideTable(c, 151, cy + 24, 'chips'); }
@@ -466,7 +482,7 @@ const LeftPx = (() => {
       out.push([LCX, o.BT + 50, 70, .12], [LCX, o.BT + 120, 70, .08]);
       if (o.vphase >= 2) out.push([10, o.HY + 10, 14, .25], [134, o.HY + 10, 14, .25], [74, o.HY + 16, 46, .35]);
       if (o.phase >= 2) {   // 桌燈（開著的亮、鎖著或空位暗）、後門燈、路燈、窗戶
-        o.slots.forEach(({ cy, v }) => out.push([LCX, cy - 4, 78, v && v.state !== 'empty' ? .32 : .1]));
+        o.slots.forEach(({ kind, cy, v }) => out.push(kind === 'svip' ? [LCX, cy - 4, 82, v && ['gather', 'run', 'end'].includes(v.state) ? .42 : .14] : [LCX, cy - 4, 78, v && v.state !== 'empty' ? .32 : .1]));
         const wy = wallY(o); if (wy != null) out.push([104, wy + 18, 30, .5], [153, wy + 43, 34, .5], [25, wy + 18, 18, .3], [141, wy + 18, 18, .3]);
       }
     }

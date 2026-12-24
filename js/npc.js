@@ -88,6 +88,7 @@ const Npc = (() => {
     if (s.casino && typeof s.casino === 'object') ['bj', 'bac', 'sg', 'nn'].forEach(k => addT(s.casino[k]));
     if (typeof HiCasino !== 'undefined' && HiCasino.list) try { HiCasino.list().forEach(addT); } catch (e) {}
     if (typeof Left !== 'undefined') try { (Left.sofaList || []).forEach(w => w && add(w.typeId)); } catch (e) {}
+    if (typeof Svip !== 'undefined') try { Svip.inClubIds().forEach(add); } catch (e) {}   // P13i 天字號桌在座的
     return out;
   }
   const here = id => !!id && !noName(id) && inClub().has(id);

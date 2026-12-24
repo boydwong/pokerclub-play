@@ -381,7 +381,7 @@ const RaidUI = (() => {
     const res = await RaidGame.dispatch(my.p, my.kind, my.style, my.rv);
     if (D === my) closeDispatch();
     if (!res.ok) {
-      const msg = res.err === 'shield' ? T().failShield : res.err === 'full' ? T().failFull : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
+      const msg = res.err === 'banned' ? LiveUI.BLOCK_TXT : res.err === 'shield' ? T().failShield : res.err === 'full' ? T().failFull : res.err === 'used' ? T().failUsed : res.err === 'hit' ? T().failHit : res.err === 'net' || res.err === 'user' ? T().failNet
         : res.err === 'denied' ? T().failDenied : res.err === 'other' ? fillT(T().failOther, { code: res.code || '?' }) : res.err === 'style' ? T().failStyle
         : res.err === 'rvOver' ? T().rvOver
         : (res.err === 'rvGone' || res.err === 'rvSent' || res.err === 'pubCash' || res.err === 'pubTier' || res.err === 'pubGone') ? T()[res.err]   // P12 補充 2b

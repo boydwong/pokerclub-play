@@ -294,6 +294,53 @@ const AvatarUI = (() => {
     OW.lane = Math.min(OW.lane, nLanes());
     OW.x = Scene.AISLE_X; OW.y = laneY(OW.lane);
     OW.plan = []; OW.mode = 'rest'; OW.k = 8; OW.view = 'front'; OW.pose = null; OW.wait = 0;
+    if (OW.trip) { OW.trip = null; if (typeof Cat !== 'undefined') Cat.bossRelease(); }   // P13i 摸貓走到一半：取消（人不卡在半路）
+  }
+  // ---- P13i 店貓：巡完一圈約三分之一機會，特地走過去蹲下摸貓（企劃 18 第 159 節；美術規範 26-7）----
+  // 走右側直走道 → 最後一個桌位下面那條橫走道（人物上緣 H−38）→ 貓旁邊；摸完照原路走回來再繼續巡桌。只是畫面，不碰遊戲資料
+  function maybeCatTrip() {
+    if (typeof Cat === 'undefined' || !Cat.home() || typeof CONFIG_CATS === 'undefined') return false;
+    const P = CONFIG_CATS.petCat;
+    OW.laps = (OW.laps || 0) + 1;
+    if (OW.laps < Math.max(P.bossLapStops, nLanes())) return false;
+    OW.laps = 0;
+    if (orng() >= P.bossChance) return false;
+    const t = Cat.bossTarget(OW.x, OW.y);
+    if (!t) return false;
+    const plan = [], sp = P.bossTripPxPerTick;
+    let x = OW.x, y = OW.y;
+    [[Scene.AISLE_X, OW.y], [Scene.AISLE_X, t.laneTop], [t.px, t.laneTop], [t.px, t.top]].forEach(([tx, ty]) => {
+      while (x !== tx) { x += Math.sign(tx - x) * Math.min(sp, Math.abs(tx - x)); plan.push({ x, y }); }
+      while (y !== ty) { y += Math.sign(ty - y) * Math.min(sp, Math.abs(ty - y)); plan.push({ x, y }); }
+    });
+    OW.trip = { plan, back: [], dir: t.dir };
+    OW.mode = 'trip'; OW.wait = 0; OW.pose = null;
+    return true;
+  }
+  function tripStep() {
+    const Q = CONFIG_CATS.petCat, T = OW.trip;
+    if (OW.mode === 'catpet') {
+      OW.k++;
+      Cat.bossPetTick(OW.k, Scene.tick);
+      if (OW.k >= Math.round(Q.bossSec * 8) || !Cat.bossHeld() || Cat.bossShouldYield(OW.x, OW.y + 16)) { Cat.bossRelease(); OW.mode = 'tripBack'; OW.wait = 0; }   // 摸完（或有人要經過 B 區）就站起來走回去
+      return;
+    }
+    if (OW.mode === 'trip' && !Cat.bossHeld()) { OW.mode = 'tripBack'; OW.wait = 0; }   // 貓被叫走了：取消
+    const go = OW.mode === 'trip', nx = go ? T.plan[0] : T.back[T.back.length - 1];
+    if (!nx) {
+      if (go) { if (Cat.bossArrive()) { OW.mode = 'catpet'; OW.k = 0; OW.view = 'front'; } else OW.mode = 'tripBack'; return; }
+      OW.trip = null; OW.mode = 'rest'; OW.k = 8; OW.view = 'front'; return;   // 回到原本的位置，接著巡桌
+    }
+    if (blocked(nx.x, nx.y)) {
+      OW.wait++;
+      if (go && OW.wait > Math.round(Q.giveUpSec * 8)) { Cat.bossRelease(); OW.mode = 'tripBack'; OW.wait = 0; }   // 擋住超過 3 秒就放棄走回去
+      if (!go && OW.wait < P().yieldMaxTicks) return;
+      if (go) return;
+    }
+    OW.wait = 0;
+    if (go) { T.back.push({ x: OW.x, y: OW.y }); T.plan.shift(); } else T.back.pop();
+    OW.view = nx.y < OW.y ? 'back' : 'front';
+    OW.x = nx.x; OW.y = nx.y; OW.pose = null;
   }
   // 下一段路：沿現在的橫走道走到右側直走道 → 直走道上下 → 目標橫走道 → 桌子左邊或右邊停下
   function planNext() {
@@ -326,9 +373,10 @@ const AvatarUI = (() => {
     if (OW.mode === 'rest') { if (--OW.k <= 0) planNext(); OW.view = 'front'; OW.pose = null; return; }
     if (OW.mode === 'stop') {
       OW.k++;
-      if (OW.k >= P().stopTicks) { OW.mode = 'rest'; const [a, b] = P().restTicks; OW.k = a + Math.floor(orng() * (b - a + 1)); OW.pose = null; OW.view = 'front'; }
+      if (OW.k >= P().stopTicks) { OW.mode = 'rest'; const [a, b] = P().restTicks; OW.k = a + Math.floor(orng() * (b - a + 1)); OW.pose = null; OW.view = 'front'; maybeCatTrip(); }
       return;
     }
+    if (OW.mode === 'trip' || OW.mode === 'tripBack' || OW.mode === 'catpet') { tripStep(); return; }   // P13i 去摸貓
     // 走路
     OW.walkT++;
     if (OW.walkT % P().walkEveryTicks) return;
@@ -372,7 +420,11 @@ const AvatarUI = (() => {
     while (n-- > 0) stepOwner();
     const g = Avatar.myG({ phase: 7 });
     const t = tick;
-    const walking = OW.mode === 'walk' && OW.plan.length && OW.wait === 0;
+    if (OW.mode === 'catpet' && typeof Cat !== 'undefined') {   // P13i 蹲下摸貓：光圈 → 人＋貓＋手（js/cat.js）→ 鑰匙；蹲下時不出想法泡泡
+      drawRing(c, OW.x + 6, OW.y + 16, t);
+      if (Cat.drawBoss(c, g, OW.x, OW.y + 16, OW.trip ? OW.trip.dir : -1, t)) { drawKey(c, OW.x + 3, OW.y + 16 - 23 + ((t >> 2) % 2)); return; }
+    }
+    const walking = (OW.mode === 'walk' && OW.plan.length && OW.wait === 0) || ((OW.mode === 'trip' || OW.mode === 'tripBack') && OW.wait === 0);
     const walk = walking ? (((t >> 1) % 2) ? 1 : 2) : 0;
     const nod = OW.mode === 'stop' && OW.k >= P().stopTicks - 6 && OW.k < P().stopTicks - 3 ? 1 : 0;
     drawRing(c, OW.x + 6, OW.y + 16, t);
@@ -439,6 +491,7 @@ const AvatarUI = (() => {
     get isOpen() { return !!ED; },
     get ED() { return ED; },
     get owner() { return { x: OW.x, y: OW.y, mode: OW.mode, lane: OW.lane, view: OW.view, pose: OW.pose, wait: OW.wait }; },
+    forceCatTrip() { if (OW.mode !== 'rest' && OW.mode !== 'stop') return false; OW.mode = 'rest'; OW.laps = 1e9; const P0 = CONFIG_CATS.petCat.bossChance; CONFIG_CATS.petCat.bossChance = 2; const r = maybeCatTrip(); CONFIG_CATS.petCat.bossChance = P0; return r; },   // 測試用：馬上去摸貓
     setOwner(v) { ownerOn = !!v; },
     get hintOn() { return hintOn; },
   };

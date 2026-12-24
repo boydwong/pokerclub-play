@@ -641,6 +641,20 @@ function drawExcl(ctx,x,y){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,5,8);ctx.fillS
 function drawSpark(ctx,x,y,big){ctx.fillStyle='#FFE08A';ctx.fillRect(x,y-1,1,3);ctx.fillRect(x-1,y,3,1);if(big){ctx.fillRect(x,y-2,1,5);ctx.fillRect(x-2,y,5,1);ctx.fillStyle='#FFF6C8';ctx.fillRect(x,y,1,1)}}
 function drawCoinPx(ctx,x,y,f){ctx.fillStyle=OUT;ctx.fillRect(x+1,y,3,5);ctx.fillRect(x,y+1,5,3);ctx.fillStyle=f?'#D98A1E':'#FFC23D';ctx.fillRect(x+1,y+1,3,3);if(!f){ctx.fillStyle='#FFE08A';ctx.fillRect(x+1,y+1,1,1)}}
 const HEART=['.oo.oo.','orrorro','orwrrro','orrrrro','.orrro.','..oro..','...o...'];
+// 場務經理「蘇經理」點陣（美術規範第 23-1 節）：16×18，1px 外框 #160D08 自動補。半身＝canvas 高 14（只畫前 14 列）
+const MGR_PAL={h:'#4A2A1C',H:'#8A5A3C',s:'#FFD3A8',e:'#1E1210',b:'#F08A7A',m:'#C0504A',n:'#2F4F92',N:'#4A70BE',d:'#1E3466',w:'#F5EBD8',g:'#FFD77A',G:'#D9A441',T:'#8A94A6',t:'#BFEAF5',l:'#4A90B8',k:'#1E1612'};
+const MGR_ROWS=['................','.....hhhhhh.....','....hHHHhhhh....','...hHHhhhhhhh...','...hhhhhhhhhh...','...hhhhsssssh...','...hssessessh...','...hssessessh...','...hsbsmmsbsh...','...hh.ssss.hh...','....nnwwwwnn....','...nnNnwwnNnn...','...nggNwwTTTTT..','...nGGnnnTttlT..','...snnnnsTlttT..','....ddddsTttlT..','....dd.d.TTTTT..','....kk..kk......'];
+function paintMgr(cv){
+  const c=cv.getContext('2d'),W=16,H=cv.height;c.clearRect(0,0,W,H);
+  const f=(x,y)=>x>=0&&x<W&&y>=0&&y<18&&MGR_ROWS[y][x]!=='.';
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    if(f(x,y))c.fillStyle=MGR_PAL[MGR_ROWS[y][x]];
+    else if(f(x-1,y)||f(x+1,y)||f(x,y-1)||f(x,y+1))c.fillStyle=OUT;
+    else continue;
+    c.fillRect(x,y,1,1);
+  }
+  cv.dataset.painted='1';
+}
 function drawHeart(ctx,x,y){HEART.forEach((row,j)=>{for(let i=0;i<7;i++){const ch=row[i];if(ch==='.')continue;ctx.fillStyle=ch==='o'?OUT:ch==='w'?'#FFB0A8':'#E04A3A';ctx.fillRect(x+i,y+j,1,1)}})}
 const GLYPH={'1':['.x.','xx.','.x.','.x.','xxx'],'0':['xxx','x.x','x.x','x.x','xxx'],J:['..x','..x','..x','x.x','.x.'],Q:['xxx','x.x','x.x','xxx','..x'],K:['x.x','x.x','xx.','x.x','x.x'],A:['.x.','x.x','xxx','x.x','x.x']};
 const SPADE=['...x...','..xxx..','.xxxxx.','xxxxxxx','xxxxxxx','.x.x.x.','...x...'];
@@ -679,5 +693,5 @@ function drawFameWall(ctx,x,y){box(ctx,x,y,26,14,'#3C2414');ctx.fillStyle='#FFC2
 
 ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
   return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,shade,styleRowsV2,DEALER_LOOKS,dealerLook,tempDealerLook,drawSpadeAura,drawSpadeCard,
-    has,cheerRows,GUEST_LOOKS,typedLook,hasLook,isNpcId,NPC_LOOKS,NPC_PAL,npcLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
+    has,cheerRows,GUEST_LOOKS,typedLook,hasLook,isNpcId,NPC_LOOKS,NPC_PAL,npcLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,paintMgr,MGR_ROWS,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
 })();

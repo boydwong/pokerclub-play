@@ -180,6 +180,8 @@ const Left = (() => {
     // P13h 奧馬哈 2 號、短牌 2 號（條件在 CONFIG_LEFT.column.unlock；手數早就夠的舊玩家也是一則一則來，間隔 60 秒）
     { id: 'leftPlo2', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('plo2') },
     { id: 'leftSd2', when: () => L().phase >= 2 && xpOn() && XPoker.canOpen('sd2') },
+    // P13i 天字號桌：條件都到了（「最裡面那間包廂整理好了…」）
+    { id: 'leftSvip', when: () => L().phase >= 2 && typeof Svip !== 'undefined' && Svip.canOpen() },
     { id: 'leftPlo5', when: () => xpOn() && XPoker.canBuy(5) },
     { id: 'leftPlo6', when: () => xpOn() && XPoker.canBuy(6) },
   ];
@@ -306,10 +308,13 @@ const Left = (() => {
   // 唯一例外：第 1 張還沒開時，第 2 張一起顯示。程式還沒做的桌（不在 XPoker.KEYS）跳過
   function column() {
     if (!on() || !xpOn()) return [];
-    const C2 = CONFIG_LEFT.column, ks = C2.order.filter(XPoker.isKey).slice(0, C2.slotMax);
+    // P13i 天字號桌（js/svip.js）：要等前置的桌（短牌 2 號）開了才出現在左欄
+    const sv = k => k === 'svip' && typeof Svip !== 'undefined' && Svip.on() && (Svip.isOpen() || XPoker.isOpen(C2.unlock.svip.needOpen));
+    const C2 = CONFIG_LEFT.column;
+    const ks = C2.order.filter(k => XPoker.isKey(k) || sv(k)).slice(0, C2.slotMax);
     let waiting = 0;   // 前面有幾張還沒開
     return ks.filter((k, i) => {
-      if (XPoker.isOpen(k)) return true;
+      if (sv(k) ? Svip.isOpen() : XPoker.isOpen(k)) return true;
       const show = waiting === 0 || i === 1;
       waiting++;
       return show;

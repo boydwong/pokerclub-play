@@ -180,7 +180,8 @@ const HelpUI = (() => {
       }
       else UI.toast('幫「' + f.name + '」按了讚');
       if (card) card.mode = 'main';
-    } else if (res.err === 'permission-denied') UI.toast('送不出去：對方可能已經不是互加好友，或今天送過了，請稍後再試');
+    } else if (res.err === 'banned') UI.toast(LiveUI.BLOCK_TXT, 'warn');   // T9
+    else if (res.err === 'permission-denied') UI.toast('送不出去：對方可能已經不是互加好友，或今天送過了，請稍後再試');
     else if (res.err !== 'busy') UI.toast('連不上網路，請稍後再試');
     drawCard(true);
     if (typeof P9UI !== 'undefined') UI.refreshSheet && UI.refreshSheet();

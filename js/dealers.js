@@ -61,7 +61,10 @@ const Dealers = (() => {
   // P13c 特殊撲克桌（奧馬哈、短牌；js/xpoker.js）：位置用桌的 id：'plo'／'sd'／'plo2'／'sd2'（種類是 t.kind，不能拿來當位置），發牌速度、升級費用照撲克桌
   const isXp = at => typeof at === 'string' && typeof XPoker !== 'undefined' && XPoker.isKey(at);
   const xpT = at => (typeof XPoker !== 'undefined' ? XPoker.T(at) : null);
-  const placeName = at => at == null ? '替補' : isCas(at) ? CAS_NAME[at] : isXp(at) ? XPoker.nameOf(at) : (at + 1) + ' 號桌';
+  // P13i 天字號桌：位置 'svip'（每 2 級多打 1 手、專長效果見 js/svip.js；發牌秒數固定，不受荷官速度影響）
+  const isSv = at => at === 'svip';
+  const svOpen = () => typeof Svip !== 'undefined' && Svip.isOpen();
+  const placeName = at => at == null ? '替補' : isCas(at) ? CAS_NAME[at] : isXp(at) ? XPoker.nameOf(at) : isSv(at) ? CONFIG_LEFT.svip.name : (at + 1) + ' 號桌';
   const tiOf = t => (t && isXp(t.id)) ? t.id : st().tables.indexOf(t);
   const dealerOf = t => atTable(tiOf(t));
   // P10b 好友互助：借來的客座荷官代替那桌的荷官上桌（效果、發牌速度照客座荷官）；升級、改名還是那桌自己的荷官
@@ -150,7 +153,7 @@ const Dealers = (() => {
   // ================= 人數上限、人力市場 =================
   const casinoOpenCount = () => (typeof Casino !== 'undefined' && Casino.on() && st().casino) ? Casino.KINDS.filter(k => Casino.isOpen(k)).length : 0;
   const xpOpenCount = () => typeof XPoker !== 'undefined' ? XPoker.openCount() : 0;   // P13c 特殊撲克桌也各算一張
-  const cap = () => st().tables.length + casinoOpenCount() + xpOpenCount() + C().market.rosterExtra;
+  const cap = () => st().tables.length + casinoOpenCount() + xpOpenCount() + (svOpen() ? 1 : 0) + C().market.rosterExtra;   // P13i 天字號也算一張
   const isFull = () => list().length >= cap();
   const marketUnlocked = () => on() && !!st() && st().tables.length >= C().market.unlockAtTables;
   const hired = id => !!byId(id);
@@ -248,6 +251,7 @@ const Dealers = (() => {
     if (at == null) return true;
     if (isCas(at)) return typeof Casino !== 'undefined' && Casino.on() && Casino.isOpen(at);
     if (isXp(at)) return !!xpT(at);
+    if (isSv(at)) return svOpen();
     return Number.isInteger(at) && at >= 0 && at < st().tables.length;
   }
   function assign(id, at) {
@@ -442,6 +446,7 @@ const Dealers = (() => {
         if (Number.isInteger(x.at) && x.at >= 0 && x.at < s.tables.length) at = x.at;
         else if (isCas(x.at) && s.casino && s.casino[x.at] && s.casino[x.at].open) at = x.at;
         else if (isXp(x.at) && s.xt && s.xt[x.at]) at = x.at;   // P13c 特殊撲克桌（XPoker.sanitize 要在這之前）
+        else if (isSv(x.at) && s.svip && s.svip.open) at = x.at;   // P13i 天字號桌（Svip.sanitize 要在這之前）
         if (at != null && places.has(at)) at = null;
         if (at != null) places.add(at);
         const r = R(x.id);
@@ -517,7 +522,7 @@ const Dealers = (() => {
   };
 
   return {
-    on, roster, R, list, byId, effAt, isLent, isXp, tiOf, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
+    on, roster, R, list, byId, effAt, isLent, isXp, isSv, tiOf, starOf, spOf, specName, maxLv, fresh, nameOf, genderOf, pron, staffName, STAFF, atTable, atCasino, placeName, dealerOf,
     speedMult, baseHandSec, casinoRoundSec, costOf, buyLevel,
     whaleMultAt, bigPotMultAt, extraSightAt, steadyAt, negHalfAt, casinoWhaleMult, casinoFortune, casinoExtraSight, specText,
     cap, isFull, marketUnlocked, refresh, tick, addBonus, hireCost, hire, assign, validPlace, pickCandidate,

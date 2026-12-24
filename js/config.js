@@ -192,7 +192,8 @@ CONFIG.account = {
   // 存檔格式版本（雲端文件的 v、存檔裡的 fmt）。存檔多了「舊版不認得的欄位」就加 1：
   //   舊網頁讀到比自己新的存檔會停住、請玩家重新整理（js/state.js 的 Gate），firestore.rules 也不讓 v 變小。只能變大，退版也不能改回小的
   // 2＝P13h 多了 S.xt.plo2、S.xt.sd2（奧馬哈 2 號、短牌 2 號）
-  saveVersion: 2,
+  // 3＝P13i T14 多了 S.fixDone（已領的補償單號）、S.restoreN（還原次數，T15 用；T15 不再加版本）
+  saveVersion: 3,
   recheckHiddenSec: 10,       // 切到背景超過幾秒，回來時先重新讀雲端比對（別台裝置可能已經玩過）
   lineageMax: 20,             // 存檔記住最近幾個「上傳過的版本代號」／「從哪幾份接過來」（判斷雲端那份是不是自己的延續）
   smallForkSec: 180,          // 雲端是從這台「最後同步那一刻」接著玩下去的另一支，而這台之後只多玩了幾秒（例如關分頁時沒送出去的那一點）→ 直接用雲端、不問
@@ -225,7 +226,7 @@ const CONFIG_P4 = {
     { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
     { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['eventsTeaser'] },       // 活動（即將開放）
     { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
-    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign', 'vipHallTeaser'] }, // 百家樂桌、開分店（即將開放）、VIP 高額廳（即將開放）
+    { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign', 'vipHallTeaser'] }, // 百家樂桌、大門旁的分店籌備牌（P13i）、VIP 高額廳（即將開放）
     // P13g（企劃 96-3）：段位 6 主打「VIP 高額廳開張」（高額 21 點、高額百家樂可以開；花色貴客跟著登場）
     // 之後要開段位 7、8、9：在這裡往下加一列即可（徽章、慶祝、名氣面板都照號碼查表；雲端規則允許到 10）
     { lv: 6, name: '國際 VIP 俱樂部',  needTables: 7, needHands: 250000, unlocks: ['vipHall'] },
@@ -435,7 +436,7 @@ const CONFIG_P4 = {
     heatOnly:      '開幕熱潮過了，熱度會慢慢下降。',                                   // 取代 CONFIG.hints.heat
     eventsTeaser:  '名氣傳開了！之後可以辦活動把客人找回來——活動系統即將開放。',
     tournamentTeaser: '業界都知道你的店了，錦標賽區即將開放！',
-    lateTeaser:    '你的俱樂部成了全國聯賽指定場地！娛樂桌區與分店即將開放。',
+    lateTeaser:    '你的俱樂部成了全國聯賽指定場地！娛樂桌區即將開放，大門旁多了一塊分店籌備牌。',
     autoResolved:  '你沒空處理，店員照平常方式處理了。',
     hintQueueGapSec: 5,          // 兩個提示撞在一起時，間隔 5 秒再出下一個
   },
@@ -598,7 +599,7 @@ const CONFIG_CASINO = {
     bigWin:     '客人大贏了！這局店賠錢，但贏錢的客人會幫你宣傳，熱度 +1。',
     firstLoss:  '這 10 分鐘娛樂桌小輸了。別擔心，莊家優勢是長期的，局數越多越穩。',
     sideBet:    '客人想押對子！開放對子邊注，店每局多賺一點，偶爾會賠一大筆。',
-    tier5:      '你的俱樂部成了全國聯賽指定場地！百家樂桌開放，分店即將開放。',
+    tier5:      '你的俱樂部成了全國聯賽指定場地！百家樂桌開放，大門旁多了一塊分店籌備牌。',
     baccarat:   '百家樂全桌看同一手牌，大家一起押莊時起伏特別大。陳董最愛這一桌。',
     longRun21:  '長期來說，客人每下注 100，店平均賺 <b>0.75</b>。',
     longRunBac: '長期來說，客人每下注 100，店平均賺約 <b>1.4</b>（買邊注後約 2）。',
@@ -851,8 +852,49 @@ Object.assign(CONFIG_P5, {
     manager: {
       name: '蘇經理', unlockFameLv: 4, hireCostM: 300,   /* U 的倍數 */
       look: '短髮、深藍套裝、胸前別名牌、拿平板的女性',
-      // 事件卡沒處理時改用的選項（卡片 id → 選項序號，從 0 起算）
-      autoPick: { 1: 1, 2: 0, 3: 0, 4: 1, 5: 1, 6: 0, 7: 1, 8: 1, 9: 0, 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0 },
+      // 事件卡（信封）經理代選的選項（卡片 id → 選項序號，從 0 起算）。企劃 15 第 116-1 節改了 #1、#5、#7、#8、#9；#19～#21 在下面合併
+      autoPick: { 1: 2, 2: 0, 3: 0, 4: 1, 5: 0, 6: 0, 7: 0, 8: 0, 9: 1, 10: 0, 11: 0, 12: 0, 13: 0, 14: 0, 15: 0, 16: 0, 17: 0, 18: 0 },
+      // 上面那個選項要花的錢超過「當時現金的一成」（或錢不夠）→ 改選這個免費選項（沒列的卡，建議選項本來就免費）
+      autoPickFree: { 1: 1, 2: 1, 4: 1, 5: 1, 6: 1, 8: 1, 10: 1, 12: 1, 13: 1, 14: 1, 16: 1 },
+      maxCostOfCash: 0.10,              // 經理一次最多花當時現金的 10%
+      waitSec: { wait: 60, now: 3 },    // 兩種模式：信封出現幾秒後經理處理（「先等我 1 分鐘」／「馬上處理」）
+      defaultMode: 'wait',
+      // ---- 離線信封（企劃 15 第 114-2、115 節）----
+      offline: {
+        minAwaySec: 1800,                           // 離開 30 分鐘以上才有
+        firstMinSec: 600, firstMaxSec: 1800,        // 第 1 封：離開後 10～30 分鐘之間隨機
+        intervalMinSec: 3600, intervalMaxSec: 6000, // 之後每 60～100 分鐘一封
+        maxPerAway: 6,                              // 一次離開最多 6 封
+        maxPer24h: 12,                              // 往前推 24 小時最多 12 封（只算離線信封）
+        // 離線可以抽的卡：pay／gain＝花費／收入（U 的倍數），heat＝熱度，sight＝那位客人的圖鑑次數。選項一律用 autoPick
+        settle: {
+          1: { pay: 2, gain: 3, heat: 2 }, 2: { pay: 1, heat: 3, sight: 3 }, 3: { heat: 2 }, 5: { pay: 5, heat: 12 }, 6: { pay: 2, heat: 5, sight: 5 },
+          7: { heat: 15 }, 8: { pay: 3, gain: 6 }, 11: { heat: 8 }, 12: { pay: 4, gain: 16 }, 13: { pay: 2 }, 15: { gain: 4 }, 16: { pay: 2 },
+          17: { gain: 4, heat: 5 }, 18: { heat: 4 },
+        },
+      },
+      // 處理紀錄：最多 30 筆、最久 7 天；離開 30 分鐘以上回來才跳視窗；清單超過 5 筆就捲動
+      log: { max: 30, days: 7, popupMinAwaySec: 1800, rowsBeforeScroll: 5 },
+      text: {
+        hiredDesc: '信封來了幫你處理，你離開遊戲時也會。花錢不超過現金的一成。',
+        hireDesc: '幫你處理右上角的信封，你離開遊戲時也會處理（一次最多 6 封），回來給你看紀錄。',
+        lockedDesc: '幫你處理右上角的信封，離開遊戲時也會',
+        modeTitle: '信封來的時候',
+        modes: { wait: '先等我 1 分鐘', now: '馬上處理' },
+        modeToast: { wait: '好，信封來了我先等您 1 分鐘。', now: '好，信封來了我馬上處理。' },
+        logBtn: '處理紀錄',
+        title: '{name}的處理紀錄',
+        note: '{name}處理了「{title}」：{opt}',
+        empty: '最近沒有信封，店裡很平靜。',
+        ok: '辛苦了！', okEmpty: '知道了',
+        sayAll: '最近 7 天我處理的信封都在這裡，您慢慢看。',
+        sayEmpty: '信封來了我會先幫您看著。',
+        // 經理說的一句話（照順序，第一個符合的）
+        say: { 7: '老闆，小葵來拍過影片，今天好多人說是看影片來的！', 12: '老 K 的教學夜很熱鬧，店裡多了不少新面孔。',
+          many: '老闆您回來了！今天事情不少，我都處理好了。', few: '您不在的時候來了幾封信，我先幫您決定了。', one: '只有一件小事，已經處理好了。' },
+        boost: '客人變多，約多賺', boostSub: '已算在離線收益裡',
+        noEffect: '沒有影響', someGuest: '一位客人', someTable: '一張桌',
+      },
     },
     bartender: { name: '小麥', look: '戴毛帽、圍黑圍裙、搖雪克杯的年輕男生' },
     chef:      { name: '胖叔', look: '圓滾滾、白色廚師帽、拿大湯勺的大叔' },
@@ -875,7 +917,7 @@ Object.assign(CONFIG_P5.hints, {
   dealerLv:   '荷官{name}越熟練，發牌越快。點{pron}升級。',
   market:     '2 號桌先請代班荷官頂著。去人力市場招募一位正式荷官吧！',
   seat:       '換上舒服的座椅，客人打牌時會多坐一會。',
-  manager:    '蘇經理想加入！有她在，你不在時店裡的狀況也會處理得好好的。',
+  manager:    '蘇經理想加入！右上角的信封她會幫你處理，你不在店裡時也一樣。',
 });
 
 // ---- 企劃第 41 節 CONFIG_CHARS 的角色部分 ----
@@ -942,7 +984,7 @@ Object.assign(CONFIG_CHARS, {
       options: [
         { label: '答應', effects: [ { t:'clearSeats', to:'highest' }, { t:'heat', v:-3 },
             { t:'spawn', guest:'boss', n:1, to:'highest' }, { t:'spawn', guest:'_common', n:5, to:'highest' },
-            { t:'buff', kind:'rake', mult:1.5, min:60, scope:'table' } ] },
+            { t:'buff', kind:'rake', mult:1.5, min:60, scope:'table', pick:'highestTier' } ] },
         { label: '請他改天再來', isDefault: true, effects: [] },
       ] },
   ],
@@ -1049,6 +1091,445 @@ CONFIG_P5.proto9 = {
   if (c9 && o9) { c9.options[0] = Object.assign({}, c9.options[0], o9.optionA); c9.text = '一位手腳俐落的荷官想來應徵。'; }
   // 場務經理的建議選項：#19 選 B、#20 選 A、#21 選 B
   Object.assign(CONFIG_P5.staff.manager.autoPick, { 19: CONFIG_CASINO.eventCard.managerPick }, CONFIG_CHARS.managerAutoPick);
+})();
+
+// ===== 企劃 17（第 133～145 節）事件卡擴充：32 張新卡（#22～#53，含 3 組連續事件）＋抽卡新規則 =====
+// 規則照第 135 節；卡片內容照第 142 節原文。合併在 mergeP9 之後（P4.cardOf、讀檔檢查、除錯選單都讀 CONFIG_P4.events.cards）
+Object.assign(CONFIG_P4.events, {
+  enabledBatch: 2,                 // 只放 batch ≤ 這個數的新卡（第 1 批 19 張、第 2 批 13 張；這次兩批一起上）
+  minCooldownH: 44,                // 同一張至少隔幾小時（卡片 cooldownH 更長就用長的）
+  relaxCooldownH: 20,              // 沒卡可抽時放寬到：max(20, 卡片 cooldownH)；再沒有才忽略冷卻（最近 5 張不重複仍然有效）
+  neverSeenMult: 2,                // 沒看過的卡權重 ×2
+  seenDecay: [ { h:24, m:0.15 }, { h:48, m:0.4 }, { h:72, m:0.7 } ],   // 上次看到在 h 小時內 → ×m（取第一個符合的）
+  catLast: 2, catMult: 0.3,        // 最近 2 張的分類 ×0.3
+  chain: { maxWaiting: 1 },        // 同時最多一組連續事件在等
+  legacyMaxId: 21,                 // 舊存檔沒有 seen 時，#1～#21 當作「很久以前看過」（不給 ×2）
+  eventBuffClamp: [0.6, 1.5],      // 事件卡來源的同一種「全店」加成相乘後夾在 ×0.6～×1.5（不影響方針、花色人物）（企劃 143-5）
+  moreExtraSec: 1.5,               // 結果頁有「這件事還有後續……」時多停幾秒再關
+  text: { prev: '前情', more: '這件事還有後續……', rollWin: '有機會', rollLose: '也可能', rollNone: '沒事', dealer: '荷官' },
+});
+// 舊卡分類（第 135 節第 6 條：最近 2 張的分類權重 ×0.3）
+CONFIG_P4.cardCats = { 1:'regular', 2:'walker', 3:'staff', 4:'equip', 5:'street', 6:'regular', 7:'regular', 8:'food', 9:'staff', 10:'equip', 11:'street',
+  12:'regular', 13:'regular', 14:'walker', 15:'regular', 16:'weather', 17:'regular', 18:'street', 19:'casino', 20:'regular', 21:'regular' };
+// 舊卡 B 選項（第 138-2 節）：原本「不用了」改成小好處；仍是免費、仍是 ★ 預設，經理仍選 A
+CONFIG_P4.eventOptionB = {
+  5:  { label:'把門口租給攤販一天', effects:[ { t:'coins', m:4 } ], result:'攤販擺起來了，租金先收到手。' },
+  7:  { label:'請她只拍招牌和門口', effects:[ { t:'heat', v:6 } ], result:'小葵拍了招牌，觀眾問這是哪裡。' },
+  8:  { label:'請大家自己點餐',     effects:[ { t:'coins', m:2 } ], result:'點餐的人變多了，廚房忙起來。' },
+  11: { label:'趁人少讓荷官練練手', effects:[ { t:'buff', kind:'handTime', mult:0.95, min:45, scope:'all' } ], result:'荷官們越發越順，客人都說今天打得快。' },
+  12: { label:'請老 K 坐鎮最好的桌', effects:[ { t:'buff', kind:'rake', mult:1.15, min:60, scope:'table', pick:'highestTier' } ], result:'老 K 坐鎮，那桌越打越精彩。' },
+};
+// 舊卡新說法（第 142-2 節）：原本的內文保留，每張多 2 種
+CONFIG_P4.eventTexts = {
+  2:['全桌都以為 {guest} 要輸了，翻牌一看，大家同時站了起來。', '{guest} 抱著一大堆籌碼，小聲問：『我剛剛是怎麼贏的？』'],
+  3:['{table} 的荷官發牌發太快，有一張牌飛到地上翻開了。', '『等一下，我怎麼有三張牌？』{table} 的客人舉起手。'],
+  5:['今天外面特別熱鬧，路口擺了好幾排攤位，還有人在表演。', '隔壁街封起來辦市集，走過去的人比平常多三倍。'],
+  7:['小葵舉著手機在門口：『老闆，拍一段三分鐘的就好！』', '小葵說她的觀眾一直敲碗，想看你的店長什麼樣子。'],
+  8:['一陣很響的肚子叫聲，全桌都停下來找是誰。', '有客人盯著隔壁桌的餅乾，忘了輪到自己下注。'],
+  11:['手機裡的牌友群組安靜一整天了，要不要說句話？', '今晚座位有點空，荷官們開始互相練洗牌。'],
+  12:['老 K 帶了一疊自己手寫的講義來，說想教教新手。', '幾個大學生圍著老 K 問問題，老 K 看了看你：『開一堂課？』'],
+  13:['『你剛剛明明說要蓋牌！』{table} 的兩位客人站了起來。', '{table} 為了誰先下注吵起來，籌碼都拍倒了。'],
+  14:['一位導遊舉著小旗子探頭：『我們有一點時間，可以進來看看嗎？』', '門口擠了一排人在拍你的招牌，導遊問能不能進來玩一局。'],
+  16:['雨下得好大，門口的地墊已經可以養魚了。', '客人進門時全身都濕了，一邊甩水一邊找座位。'],
+  17:['牌友們把名單都寫好了，就差你點頭。', '『贏的人請全桌喝飲料！』幾位常客想辦一場小比賽。'],
+  18:['打烊時在桌上發現一張紙條：『今天是我這個月最開心的一晚。』', '有位客人留下一張手畫的卡片，畫的是你的店門口。'],
+};
+// 32 張新卡（第 142-3 節原文）。effects 新增兩種：
+//   { t:'roll', p, win:[…], lose:[…] }＝擲一次，中了做 win、沒中做 lose（結果文字 -ok＝中、-no＝沒中）；花費另外寫成 coins 負數
+//   { t:'later', cards:[[卡號, 機率]], hours:[3,6] }＝排一張連續事件的後續（3～6 小時後，下次上線時的下一封）
+// 條件新增：dealerSeated、collectedAll、built、npcSeated、casinoSeated、xpOpen、suitSeen、raidedWithinH、noPendingChain（js/p4.js condCtx）
+CONFIG_P4.eventsMore = [
+  { id:22, batch:1, title:'荷官的生日', kind:'店員的事', cat:'staff', art:'A1', weight:6, cooldownH:96, safe:true, cond:{ minFameLv:3, dealerSeated:true },
+    text:'{table} 的 {dealer} 今天生日，同事偷偷訂了蛋糕，只有壽星本人還不知道。',
+    texts:['休息室的冰箱多了一盒蛋糕，上面寫著 {dealer} 的名字。大家都在等你點頭。'],
+    options:[
+      { label:'全店一起唱生日歌', effects:[{ t:'noRake', hands:10 }, { t:'heat', v:6 }] },
+      { label:'送一份禮物', effects:[{ t:'coins', m:-2 }, { t:'buff', kind:'handTime', mult:0.85, min:120, scope:'table' }] },
+      { label:'打烊後再切蛋糕', isDefault:true, effects:[{ t:'heat', v:1 }] },
+    ] },
+  { id:23, batch:1, title:'手腕痠了', kind:'店員的事', cat:'staff', art:'A1', weight:8, cooldownH:48, safe:false, cond:{ minFameLv:3, dealerSeated:true },
+    text:'{dealer} 一邊甩手一邊笑：『今晚的牌好像特別重。』',
+    texts:['{dealer} 洗牌洗到一半，偷偷揉了揉手腕。'],
+    options:[
+      { label:'休息 10 分鐘再上', effects:[{ t:'pauseTable', min:10 }, { t:'buff', kind:'handTime', mult:0.8, min:90, scope:'table' }] },
+      { label:'買一副護腕，繼續發', effects:[{ t:'coins', m:-1 }, { t:'buff', kind:'handTime', mult:0.95, min:60, scope:'table' }] },
+      { label:'問一句「還撐得住嗎」', isDefault:true, effects:[{ t:'roll', p:0.6, win:[], lose:[{ t:'buff', kind:'handTime', mult:1.25, min:60, scope:'table' }] }] },
+    ] },
+  { id:24, batch:1, title:'藍色的特調', kind:'餐飲區', cat:'food', art:'A2', weight:8, cooldownH:48, safe:true, cond:{ built:'bar' },
+    text:'小麥調了一杯會發亮的藍色飲料：『可以放上菜單嗎？』',
+    texts:['小麥把一杯冒泡的藍色飲料推到你面前，眼睛比杯子還亮。'],
+    options:[
+      { label:'免費請大家試喝', effects:[{ t:'coins', m:-3 }, { t:'buff', kind:'stay', mult:1.2, min:45, scope:'all' }] },
+      { label:'當限定款賣', effects:[{ t:'coins', m:4 }, { t:'roll', p:0.3, win:[{ t:'heat', v:-2 }], lose:[] }] },
+      { label:'先給老客人喝喝看', isDefault:true, effects:[{ t:'heat', v:2 }] },
+    ] },
+  { id:25, batch:1, title:'滷肉訂太多', kind:'餐飲區', cat:'food', art:'A2', weight:8, cooldownH:48, safe:true, cond:{ built:'kitchen' },
+    text:'胖叔看著滿滿的冰箱：『我多寫了一個零……滷肉飯要吃到明年了。』',
+    texts:['廚房傳來一聲慘叫。胖叔把進貨單看反了，滷肉多了一倍。'],
+    options:[
+      { label:'今晚特價促銷', effects:[{ t:'coins', m:7 }, { t:'buff', kind:'handTime', mult:1.05, min:30, scope:'all' }] },
+      { label:'分送給街坊鄰居', effects:[{ t:'coins', m:-2 }, { t:'heat', v:6 }] },
+      { label:'冷凍起來慢慢用', isDefault:true, effects:[] },
+    ] },
+  { id:26, batch:2, title:'最後六份甜點', kind:'餐飲區', cat:'food', art:'A2', weight:8, cooldownH:48, safe:true, cond:{ built:'coffee' },
+    text:'阿杏的提拉米蘇只剩六份，撲克桌和娛樂桌的客人都說是自己先點的。',
+    texts:['甜點櫃前排了兩排人，阿杏小聲問你：『剩六份，先給誰？』'],
+    options:[
+      { label:'先給撲克桌', effects:[{ t:'buff', kind:'stay', mult:1.4, min:60, scope:'table', pick:'highestTier' }] },
+      { label:'先給娛樂桌', isDefault:true, effects:[{ t:'coins', m:4 }] },
+      { label:'全店猜拳決定', effects:[{ t:'heat', v:5 }, { t:'buff', kind:'handTime', mult:1.1, min:20, scope:'all' }] },
+    ] },
+  { id:27, batch:1, title:'十個便當', kind:'路人', cat:'walker', art:'A3', weight:8, cooldownH:48, safe:true, cond:{  }, guestPool:['npc:m_rider', 'npc:f_rider'],
+    text:'{guest} 提著十個便當站在門口：『地址好像錯了，訂的人電話不通……』',
+    texts:['{guest} 滿頭大汗跑進來，手上十個便當，沒有一個是你們訂的。'],
+    options:[
+      { label:'全部買下，請客人吃', effects:[{ t:'coins', m:-4 }, { t:'buff', kind:'stay', mult:1.2, min:50, scope:'all' }, { t:'sight', guest:'target', n:3 }] },
+      { label:'幫忙打電話找人', effects:[{ t:'heat', v:3 }, { t:'sight', guest:'target', n:5 }] },
+      { label:'請對方再打一次看看', isDefault:true, effects:[] },
+    ] },
+  { id:28, batch:1, title:'第一次上桌', kind:'路人', cat:'walker', art:'A3', weight:12, cooldownH:24, safe:true, cond:{ anyTablePlaying:true }, guestPool:'npcAny',
+    text:'{guest} 第一次坐上 {table}，籌碼拿反了，有點不好意思地看著你。',
+    texts:['{guest} 小聲問：『請問……葫蘆是什麼？』{table} 突然安靜了三秒。', '{guest} 把底牌翻開給全桌看：『這樣是大還是小？』'],
+    options:[
+      { label:'請荷官慢慢教', effects:[{ t:'buff', kind:'handTime', mult:1.2, min:20, scope:'table' }, { t:'heat', v:3 }, { t:'sight', guest:'target', n:5 }] },
+      { label:'請旁邊的老客人帶新手', effects:[{ t:'roll', p:0.7, win:[{ t:'heat', v:6 }], lose:[{ t:'leave', n:2 }] }] },
+      { label:'笑著點點頭', isDefault:true, effects:[{ t:'heat', v:1 }] },
+    ] },
+  { id:29, batch:1, title:'放閃變吵架', kind:'路人', cat:'walker', art:'A3', weight:7, cooldownH:48, safe:false, cond:{ npcSeated:['m_couple', 'f_couple'] },
+    text:'{table} 的情侶檔，男友不小心把女友的好牌講出來了。全桌都聽到了。',
+    texts:['『你剛剛是不是跟大家說我有一對 A？』{table} 的空氣突然變冷。'],
+    options:[
+      { label:'送兩杯飲料賠不是', effects:[{ t:'coins', m:-1 }, { t:'heat', v:3 }] },
+      { label:'建議他們分開坐', effects:[{ t:'buff', kind:'stay', mult:1.3, min:60, scope:'table' }, { t:'sight', guest:'target', n:3 }] },
+      { label:'假裝沒聽到', isDefault:true, effects:[{ t:'roll', p:0.5, win:[], lose:[{ t:'leave', n:2 }, { t:'heat', v:-2 }] }] },
+    ] },
+  { id:30, batch:1, title:'叫號小程式', kind:'路人', cat:'walker', art:'A3', weight:7, cooldownH:72, safe:true, cond:{  }, guestPool:['npc:m_gamer'],
+    text:'{guest} 說：『你們排隊叫號太慢了，我昨晚寫了一個小程式，要不要試試？』',
+    texts:['{guest} 把筆電轉過來：『排隊叫號，我幫你做好了。大概……沒有錯。』'],
+    options:[
+      { label:'馬上裝起來用', effects:[{ t:'roll', p:0.65, win:[{ t:'buff', kind:'arrival', mult:1.15, min:90, scope:'all' }], lose:[{ t:'buff', kind:'arrival', mult:0.85, min:30, scope:'all' }] }] },
+      { label:'先測試好再裝', effects:[{ t:'coins', m:-3 }, { t:'buff', kind:'arrival', mult:1.15, min:60, scope:'all' }] },
+      { label:'還是用手寫號碼牌', isDefault:true, effects:[{ t:'sight', guest:'target', n:3 }] },
+    ] },
+  { id:31, batch:1, title:'阿嬤的滷蛋', kind:'路人', cat:'walker', art:'A3', weight:8, cooldownH:72, safe:true, cond:{  }, guestPool:['npc:f_granny'],
+    text:'{guest} 提了一大鍋滷蛋進來：『你們年輕人打牌都不吃飯，來，一人一顆。』',
+    texts:['還沒看到人，先聞到滷蛋香。{guest} 已經開始發碗了。'],
+    options:[
+      { label:'擺出來大家一起吃', effects:[{ t:'coins', m:-2 }, { t:'heat', v:6 }] },
+      { label:'請她教店裡做這一味', effects:[{ t:'coins', m:-3 }, { t:'sight', guest:'target', n:5 }, { t:'buff', kind:'stay', mult:1.2, min:45, scope:'all' }] },
+      { label:'謝謝她，請她帶回家', isDefault:true, effects:[{ t:'sight', guest:'target', n:2 }] },
+    ] },
+  { id:32, batch:1, title:'老 K 對 Ace', kind:'常客之間', cat:'regular', art:'A4', weight:6, cooldownH:96, safe:true, cond:{ collectedAll:['pro', 'shark'] },
+    text:'老 K 和 Ace 約好今晚一決勝負，消息已經傳開了。',
+    texts:['老 K 把椅子拉到 Ace 對面坐下。整間店的人都轉頭看了一眼。'],
+    options:[
+      { label:'空出一桌，開放圍觀', effects:[{ t:'pauseTable', min:15, pick:'lowestTier' }, { t:'heat', v:9 }, { t:'buff', kind:'stay', mult:0.95, min:30, scope:'all' }] },
+      { label:'分到兩桌，讓大家都有高手陪打', effects:[{ t:'buff', kind:'rake', mult:1.2, min:60, scope:'table', pick:'highestTier' }] },
+      { label:'讓他們自己約時間', isDefault:true, effects:[{ t:'sight', guest:'pro', n:2 }, { t:'sight', guest:'shark', n:2 }] },
+    ] },
+  { id:33, batch:1, title:'小陳的煩惱', kind:'常客之間', cat:'regular', art:'A4', weight:6, cooldownH:96, safe:true, cond:{ collectedAll:['clerk', 'ol'] },
+    text:'上班族小陳想請小琪喝一杯，在吧台前走來走去，已經走了十分鐘。',
+    texts:['小陳問你：『老闆，小琪平常都喝什麼？』他手上的零錢都捏熱了。'],
+    options:[
+      { label:'幫他們安排坐同一桌', effects:[{ t:'roll', p:0.7, win:[{ t:'heat', v:7 }], lose:[{ t:'heat', v:-2 }] }] },
+      { label:'鼓勵他自己開口', effects:[{ t:'heat', v:3 }, { t:'sight', guest:'clerk', n:3 }] },
+      { label:'不插手', isDefault:true, effects:[{ t:'sight', guest:'ol', n:1 }] },
+    ] },
+  { id:34, batch:2, title:'方塊先生的賭約', kind:'花色貴客', cat:'suit', art:'A5', weight:6, cooldownH:96, safe:false, cond:{ suitSeen:'diamond' },
+    text:'方塊先生派人傳話：『我賭下一位進門的客人先踏右腳。老闆敢不敢？』',
+    texts:['一張方塊牌放在櫃台上，背面寫著：『單手還是雙手推門？跟我賭一把。』'],
+    options:[
+      { label:'小賭一把', effects:[{ t:'coins', m:-5 }, { t:'roll', p:0.5, win:[{ t:'coins', m:11 }], lose:[] }] },
+      { label:'加碼三倍', effects:[{ t:'coins', m:-15 }, { t:'roll', p:0.5, win:[{ t:'coins', m:32 }], lose:[] }] },
+      { label:'笑笑不接', isDefault:true, effects:[{ t:'heat', v:1 }] },
+    ] },
+  { id:35, batch:2, title:'梅花圖案的信', kind:'花色貴客', cat:'suit', art:'A5', weight:6, cooldownH:96, safe:false, cond:{ suitSeen:'club', dealerSeated:true },
+    text:'{dealer} 拿著一封印著梅花的信來找你：『梅花夫人問我，要不要去她那裡上班。』',
+    texts:['{dealer} 的口袋露出一角梅花圖案的信封，整晚都心不在焉。'],
+    options:[
+      { label:'當面道謝，給一份獎金', effects:[{ t:'coins', m:-3 }, { t:'buff', kind:'handTime', mult:0.8, min:120, scope:'table' }] },
+      { label:'大方說：「你自己決定」', effects:[{ t:'roll', p:0.6, win:[{ t:'heat', v:8 }], lose:[{ t:'buff', kind:'handTime', mult:1.25, min:60, scope:'table' }] }] },
+      { label:'裝作沒看到', isDefault:true, effects:[{ t:'roll', p:0.5, win:[], lose:[{ t:'buff', kind:'handTime', mult:1.25, min:60, scope:'table' }] }] },
+    ] },
+  { id:36, batch:1, title:'寒流來了', kind:'天氣', cat:'weather', art:'A6', weight:8, cooldownH:72, safe:true, cond:{  },
+    text:'一夜之間冷了十度，客人進門第一件事就是搓手。',
+    texts:['門一開，冷風跟著客人一起進來。大家都不想離開暖氣旁邊。'],
+    options:[
+      { label:'熱薑茶一人一杯', effects:[{ t:'coins', m:-3 }, { t:'buff', kind:'stay', mult:1.2, min:45, scope:'all' }] },
+      { label:'門口擺暖爐，讓人進來躲風', effects:[{ t:'coins', m:-2 }, { t:'buff', kind:'arrival', mult:1.1, min:60, scope:'all' }] },
+      { label:'暖氣開強一點', isDefault:true, effects:[{ t:'buff', kind:'handTime', mult:1.05, min:40, scope:'all' }] },
+    ] },
+  { id:37, batch:1, title:'整條街停電', kind:'天氣', cat:'weather', art:'A6', weight:5, cooldownH:96, safe:false, cond:{  },
+    text:'啪的一聲，整條街都暗了。黑暗中有人說：『先不要動，我還沒看牌。』',
+    texts:['燈突然全滅。三秒後，有人用手機照著牌：『我跟注。』'],
+    options:[
+      { label:'點蠟燭說牌桌故事', effects:[{ t:'buff', kind:'handTime', mult:1.3, min:10, scope:'all' }, { t:'heat', v:5 }] },
+      { label:'馬上開發電機', effects:[{ t:'coins', m:-4 }, { t:'buff', kind:'arrival', mult:1.15, min:30, scope:'all' }] },
+      { label:'等電來', isDefault:true, effects:[{ t:'buff', kind:'stay', mult:0.8, min:20, scope:'all' }] },
+    ] },
+  { id:38, batch:1, title:'街區燈飾夜', kind:'節日氣氛', cat:'weather', art:'A6', weight:7, cooldownH:72, safe:true, cond:{  },
+    text:'這條街今晚一起點燈，家家戶戶都在掛燈串，你的門口還是黑的。',
+    texts:['隔壁雜貨店掛了一整排星星燈，老闆娘探頭問：『你們不掛嗎？』'],
+    options:[
+      { label:'把招牌掛滿燈', effects:[{ t:'coins', m:-6 }, { t:'buff', kind:'arrival', mult:1.2, min:75, scope:'all' }] },
+      { label:'和隔壁合辦猜謎', effects:[{ t:'coins', m:-2 }, { t:'heat', v:6 }] },
+      { label:'掛一串小燈就好', isDefault:true, effects:[{ t:'heat', v:2 }] },
+    ] },
+  { id:39, batch:2, title:'連贏的客人', kind:'娛樂桌', cat:'casino', art:'A7', weight:8, cooldownH:48, safe:false, cond:{ casinoSeated:true },
+    text:'{guest} 在 {table} 已經連贏七局，旁邊圍了一圈人，大家都想沾好運。',
+    texts:['{table} 又傳來歡呼聲。{guest} 把籌碼疊得比杯子還高。'],
+    options:[
+      { label:'提高下注上限，陪玩到底', effects:[{ t:'buff', kind:'bet', mult:1.5, min:30, scope:'table' }] },
+      { label:'放大家圍觀', effects:[{ t:'heat', v:6 }, { t:'buff', kind:'handTime', mult:1.05, min:40, scope:'all' }] },
+      { label:'請贏家喝一杯，休息一下', isDefault:true, effects:[{ t:'heat', v:2 }] },
+    ] },
+  { id:40, batch:2, title:'四張牌看花眼', kind:'特殊牌桌', cat:'special', art:'A7', weight:8, cooldownH:48, safe:true, cond:{ xpOpen:'omaha' }, guestPool:'npcAny',
+    text:'{guest} 坐上奧馬哈桌，拿到四張牌：『荷官，你多發了兩張給我耶。』',
+    texts:['奧馬哈桌的 {guest} 大喊：『我有四條！』荷官默默指了指規則牌。'],
+    options:[
+      { label:'辦十分鐘的奧馬哈小教室', effects:[{ t:'coins', m:-2 }, { t:'heat', v:5 }] },
+      { label:'請數學教授來講解', effects:[{ t:'buff', kind:'handTime', mult:1.08, min:30, scope:'all' }, { t:'sight', guest:'prof', n:4 }, { t:'buff', kind:'stay', mult:1.15, min:60, scope:'all' }] },
+      { label:'換到德州桌', isDefault:true, effects:[{ t:'sight', guest:'target', n:3 }] },
+    ] },
+  { id:41, batch:2, title:'少了十六張', kind:'特殊牌桌', cat:'special', art:'A7', weight:7, cooldownH:72, safe:false, cond:{ xpOpen:'shortdeck', anyTablePlaying:true },
+    text:'短牌桌的牌被拿去 {table} 用了。打了半小時，才有人發現從來沒看過 2 到 5。',
+    texts:['{table} 的客人越打越奇怪：『今天怎麼大家牌都這麼大？』原來拿到短牌桌的牌了。'],
+    options:[
+      { label:'說清楚，請全桌喝一杯', effects:[{ t:'coins', m:-2 }, { t:'noRake', hands:5 }, { t:'heat', v:4 }] },
+      { label:'全店一起換新牌', effects:[{ t:'coins', m:-4 }, { t:'buff', kind:'handTime', mult:0.95, min:60, scope:'all' }] },
+      { label:'悄悄把牌換掉', isDefault:true, effects:[{ t:'roll', p:0.5, win:[], lose:[{ t:'leave', n:2 }, { t:'heat', v:-4 }] }] },
+    ] },
+  { id:42, batch:1, title:'洗牌機試用', kind:'店裡設備', cat:'equip', art:'A8', weight:7, cooldownH:96, safe:false, cond:{ minFameLv:3 },
+    text:'一位業務推來一台自動洗牌機：『試用不滿意，我馬上搬走。』',
+    texts:['一台會嗡嗡叫的機器停在門口，業務說它洗牌比人快三倍。'],
+    options:[
+      { label:'裝在盲注最高的桌', effects:[{ t:'coins', m:-2 }, { t:'roll', p:0.8, win:[{ t:'buff', kind:'handTime', mult:0.8, min:60, scope:'table', pick:'highestTier' }], lose:[{ t:'pauseTable', min:10, pick:'highestTier' }] }] },
+      { label:'讓荷官和機器比賽', effects:[{ t:'pauseTable', min:10, pick:'lowestTier' }, { t:'heat', v:6 }] },
+      { label:'還是喜歡手洗的聲音', isDefault:true, effects:[{ t:'heat', v:1 }] },
+    ] },
+  { id:43, batch:1, title:'樓上的鄰居', kind:'街坊', cat:'street', art:'A8', weight:8, cooldownH:48, safe:true, cond:{  },
+    text:'樓上的鄰居下來敲門：『昨晚那聲同花順，我在夢裡都聽到了。』',
+    texts:['樓上的鄰居穿著睡衣站在門口，手上拿著耳塞：『還有沒有更大聲的？』'],
+    options:[
+      { label:'加裝隔音條', effects:[{ t:'coins', m:-4 }, { t:'buff', kind:'stay', mult:1.15, min:60, scope:'all' }] },
+      { label:'提一籃水果上樓道歉', effects:[{ t:'coins', m:-1 }, { t:'heat', v:3 }] },
+      { label:'請客人小聲一點', isDefault:true, effects:[{ t:'buff', kind:'stay', mult:0.9, min:30, scope:'all' }] },
+    ] },
+  { id:44, batch:2, title:'踢館的話題', kind:'餘波', cat:'street', art:'A8', weight:9, cooldownH:48, safe:true, cond:{ raidedWithinH:48 },
+    text:'前幾天有人來踢館，客人到現在還在討論那一手牌。',
+    texts:['『那天那手牌，如果是我就蓋了。』吧台邊又有人在講踢館那晚。'],
+    options:[
+      { label:'辦一場茶會，聊聊那晚', effects:[{ t:'coins', m:-3 }, { t:'buff', kind:'stay', mult:1.2, min:50, scope:'all' }] },
+      { label:'把那手牌貼在牆上', effects:[{ t:'heat', v:4 }] },
+      { label:'不提了，專心營業', isDefault:true, effects:[{ t:'buff', kind:'handTime', mult:0.97, min:30, scope:'all' }] },
+    ] },
+  { id:45, batch:1, title:'貓坐上牌桌', kind:'連續事件', cat:'chain', art:'A9', weight:8, cooldownH:120, safe:false, cond:{ anyTablePlaying:true, noPendingChain:true, noCat:true },
+    text:'一隻橘貓從門縫溜進來，坐在 {table} 的正中央，把公牌都蓋住了。',
+    texts:['{table} 暫停發牌，因為有一隻橘貓睡在底池上面，沒有人敢叫牠。'],
+    options:[
+      { label:'讓牠留下來過夜', effects:[{ t:'buff', kind:'handTime', mult:1.15, min:30, scope:'table' }, { t:'heat', v:2 }, { t:'later', cards:[[46, 1]], hours:[3, 6] }] },
+      { label:'貼公告幫牠找主人', effects:[{ t:'heat', v:1 }, { t:'later', cards:[[47, 1]], hours:[3, 6] }] },
+      { label:'輕輕抱出門', isDefault:true, effects:[] },
+    ] },
+  { id:46, batch:1, title:'貓的第二天', kind:'連續事件', cat:'chain', art:'A9', weight:0, cooldownH:0, safe:false, chain:true, cond:{  },
+    text:'那隻橘貓還在。牠趴在籌碼盒上，客人排隊跟牠拍照。',
+    texts:['橘貓已經學會在有人加注的時候叫一聲。客人說牠看得懂牌。'],
+    prev:'你讓牠留下來過夜了。',
+    options:[
+      { label:'正式收編當店貓', effects:[{ t:'coins', m:-5 }, { t:'heat', v:8 }] },
+      { label:'請家管美玲帶回家照顧', isDefault:true, effects:[{ t:'sight', guest:'mom', n:5 }, { t:'heat', v:4 }] },
+    ] },
+  { id:47, batch:1, title:'貓主人來了', kind:'連續事件', cat:'chain', art:'A9', weight:0, cooldownH:0, safe:false, chain:true, cond:{  }, guest:'npc:f_mom',
+    text:'一位{guest}看到公告跑來：『我找牠三天了！』她堅持要送你謝禮。',
+    texts:['橘貓一聽到{guest}的聲音就跳下桌。原來牠叫『同花』。'],
+    prev:'你貼了公告幫牠找主人。',
+    options:[
+      { label:'不收謝禮，請她常來坐', effects:[{ t:'heat', v:5 }, { t:'sight', guest:'target', n:5 }] },
+      { label:'收下謝禮', isDefault:true, effects:[{ t:'coins', m:7 }] },
+    ] },
+  { id:48, batch:2, title:'荷官大賽的邀請', kind:'連續事件', cat:'chain', art:'A10', weight:7, cooldownH:120, safe:false, cond:{ minFameLv:3, dealerSeated:true, noPendingChain:true },
+    text:'全市荷官大賽開始報名，{dealer} 拿著報名表站在你面前，沒說話，但是眼睛很亮。',
+    texts:['{dealer} 把荷官大賽的報名表放在櫃台，又拿起來，又放下。'],
+    options:[
+      { label:'停桌特訓再出發', effects:[{ t:'coins', m:-1 }, { t:'pauseTable', min:5 }, { t:'later', cards:[[49, 0.85], [50, 0.15]], hours:[3, 6] }] },
+      { label:'直接去比，當作見見世面', effects:[{ t:'later', cards:[[49, 0.3], [50, 0.7]], hours:[3, 6] }] },
+      { label:'店裡很忙，明年再說', isDefault:true, effects:[{ t:'buff', kind:'handTime', mult:0.97, min:30, scope:'all' }] },
+    ] },
+  { id:49, batch:2, title:'獎盃回來了', kind:'連續事件', cat:'chain', art:'A10', weight:0, cooldownH:0, safe:false, chain:true, cond:{  },
+    text:'{dealer} 抱著獎盃走進門，全店站起來鼓掌！',
+    texts:['門一開，先進來的是獎盃，後面才是 {dealer}。'],
+    prev:'{dealer} 去參加了荷官大賽。',
+    options:[
+      { label:'辦一場慶功宴', effects:[{ t:'coins', m:-4 }, { t:'heat', v:9 }] },
+      { label:'讓冠軍坐鎮最好的桌', isDefault:true, effects:[{ t:'buff', kind:'rake', mult:1.25, min:60, scope:'table', pick:'highestTier' }] },
+    ] },
+  { id:50, batch:2, title:'差了半秒', kind:'連續事件', cat:'chain', art:'A10', weight:0, cooldownH:0, safe:false, chain:true, cond:{  },
+    text:'{dealer} 回來了，手上沒有獎盃：『差半秒。就差半秒。』',
+    texts:['{dealer} 把參賽證掛在休息室牆上，說明年還要再去。'],
+    prev:'{dealer} 去參加了荷官大賽。',
+    options:[
+      { label:'請大家一起鼓掌', isDefault:true, effects:[{ t:'noRake', hands:5 }, { t:'heat', v:3 }] },
+      { label:'一起再練一晚', effects:[{ t:'coins', m:-2 }, { t:'buff', kind:'handTime', mult:0.85, min:90, scope:'table' }] },
+    ] },
+  { id:51, batch:2, title:'對面開了新店', kind:'連續事件', cat:'chain', art:'A11', weight:7, cooldownH:120, safe:false, cond:{ minFameLv:3, noPendingChain:true },
+    text:'對面掛出新招牌，也是一間撲克俱樂部，開幕當天送飲料。',
+    texts:['對面的鐵門拉開了，新店的老闆隔著馬路對你揮揮手。'],
+    options:[
+      { label:'送花籃過去祝賀', effects:[{ t:'coins', m:-2 }, { t:'later', cards:[[52, 1]], hours:[3, 6] }] },
+      { label:'今晚也辦活動，比人氣', effects:[{ t:'coins', m:-6 }, { t:'heat', v:6 }, { t:'later', cards:[[53, 1]], hours:[3, 6] }] },
+      { label:'做好自己的店就好', isDefault:true, effects:[{ t:'buff', kind:'arrival', mult:0.95, min:60, scope:'all' }] },
+    ] },
+  { id:52, batch:2, title:'對面老闆來作客', kind:'連續事件', cat:'chain', art:'A11', weight:0, cooldownH:0, safe:false, chain:true, cond:{  },
+    text:'對面的老闆提著伴手禮來了：『謝謝你的花籃。有沒有興趣一起做點什麼？』',
+    texts:['對面的老闆坐在你家吧台，喝了一口紅茶：『難怪客人都說你這裡好。』'],
+    prev:'你送了花籃去對面祝賀。',
+    options:[
+      { label:'兩店一起辦友誼賽', effects:[{ t:'coins', m:-3 }, { t:'heat', v:8 }] },
+      { label:'跟他單挑一局', effects:[{ t:'roll', p:0.5, win:[{ t:'heat', v:9 }], lose:[{ t:'heat', v:1 }] }] },
+      { label:'喝杯茶，聊聊生意經', isDefault:true, effects:[{ t:'coins', m:4 }] },
+    ] },
+  { id:53, batch:2, title:'對面也加碼了', kind:'連續事件', cat:'chain', art:'A11', weight:0, cooldownH:0, safe:false, chain:true, cond:{  },
+    text:'對面掛出更大的紅布條：『今晚點心全部免費！』你的客人都在看窗外。',
+    texts:['對面老闆拿著大聲公站在馬路邊，笑著看你一眼。'],
+    prev:'你和對面比了一晚人氣。',
+    options:[
+      { label:'奉陪到底', effects:[{ t:'coins', m:-7 }, { t:'roll', p:0.55, win:[{ t:'heat', v:12 }], lose:[{ t:'heat', v:3 }] }] },
+      { label:'過去握手，一起請街坊喝茶', effects:[{ t:'coins', m:-2 }, { t:'heat', v:5 }] },
+      { label:'不理他', isDefault:true, effects:[{ t:'buff', kind:'arrival', mult:0.92, min:60, scope:'all' }] },
+    ] },
+];
+Object.assign(CONFIG_P4.resultText, {
+  '22-0':'全店大合唱，{dealer} 的耳朵都紅了。',
+  '22-1':'{dealer} 心情很好，手上的牌飛得特別快。',
+  '22-2':'打烊後大家圍著蛋糕，{dealer} 笑得很開心。',
+  '23-0':'休息夠了，{dealer} 回來發得又快又穩。',
+  '23-1':'護腕戴上，{dealer} 說舒服多了。',
+  '23-2-ok':'{dealer} 說沒問題，真的撐完了。',
+  '23-2-no':'{dealer} 說沒問題，可是越發越慢。',
+  '24-0':'大家喝了都說再來一杯，坐著不想走。',
+  '24-1-ok':'有人說太貴了，不過還是賣完了。',
+  '24-1-no':'限定款一下就賣完了！',
+  '24-2':'老客人喝完比了個讚，說味道很特別。',
+  '25-0':'大家一手拿牌一手拿湯匙，發牌慢了一點，滷肉賣光了。',
+  '25-1':'整條巷子都是滷肉香，鄰居說改天來坐坐。',
+  '25-2':'胖叔把冰箱塞得滿滿的，總算關上門了。',
+  '26-0':'那桌吃得很開心，又多打了好幾輪。',
+  '26-1':'娛樂桌的客人大方加點，阿杏笑得合不攏嘴。',
+  '26-2':'全店都在猜拳，牌先放一邊，笑聲連門口都聽得到。',
+  '27-0':'便當一下就分完了，{guest} 說謝謝老闆。',
+  '27-1':'找到了，在隔壁街。{guest} 鬆了一口氣，還幫你宣傳。',
+  '27-2':'電話終於通了，{guest} 趕著出門。',
+  '28-0':'荷官一步一步教，{guest} 贏了人生第一手牌。',
+  '28-1-ok':'老客人教得很起勁，{guest} 很快就上手了。',
+  '28-1-no':'老客人越教越急，兩個人先回家了。',
+  '28-2':'{guest} 跟著笑了，慢慢看懂了。',
+  '29-0':'兩人喝著同一杯飲料，又開始放閃了。',
+  '29-1':'分開坐以後，兩人比賽誰贏得多，坐得更久了。',
+  '29-2-ok':'男友道歉三次，總算沒事了。',
+  '29-2-no':'女友先走，男友追了出去。',
+  '30-0-ok':'叫號又快又順，排隊的人少了一半。',
+  '30-0-no':'程式把 3 號叫成 300 號，門口亂了一陣子。',
+  '30-1':'測試了兩輪才上線，{guest} 很有成就感。',
+  '30-2':'{guest} 說沒關係，坐下來打了一局。',
+  '31-0':'一人一顆，連荷官都有。今天餐點少賣了一點。',
+  '31-1':'{guest} 進廚房露了一手，客人聞香留下來。',
+  '31-2':'{guest} 說下次換滷豆干。',
+  '32-0':'圍了三圈人，最後兩人握手說下次再來。',
+  '32-1':'兩桌都熱鬧，底池越打越大。',
+  '32-2':'兩人點點頭，各自坐下。',
+  '33-0-ok':'兩人聊得比打牌還認真，全桌都在偷笑。',
+  '33-0-no':'小陳緊張到把籌碼撞倒，臉紅了一整晚。',
+  '33-1':'小琪說：「那我要熱可可。」小陳差點跳起來。',
+  '33-2':'小陳又走了兩圈，最後自己喝了那杯。',
+  '34-0-ok':'你猜對了！方塊先生派人把籌碼送來。',
+  '34-0-no':'你猜錯了。方塊先生說承讓。',
+  '34-1-ok':'猜對了！全店歡呼，籌碼一次搬不完。',
+  '34-1-no':'猜錯了。這一把有點痛。',
+  '34-2':'方塊先生說：「老闆很穩，我欣賞。」',
+  '35-0':'{dealer} 把信收進抽屜，發牌更有勁了。',
+  '35-1-ok':'{dealer} 說：「我還是喜歡這裡。」大家都鼓掌。',
+  '35-1-no':'{dealer} 說會留下，可是整晚都在想事情。',
+  '35-2-ok':'{dealer} 自己把信回掉了。',
+  '35-2-no':'{dealer} 有點失望，發牌慢了下來。',
+  '36-0':'喝了薑茶手暖了，大家都不想出去。',
+  '36-1':'路過的人進來取暖，順便坐下來打一局。',
+  '36-2':'太暖了，有人打到一半開始打瞌睡。',
+  '37-0':'燭光下聽老客人講牌局，燈亮時大家還捨不得散。',
+  '37-1':'整條街只有你家亮著，路人都往這裡走。',
+  '37-2':'等了二十分鐘才來電，有人先回家了。',
+  '38-0':'整條街最亮的就是你這間，拍照的人排到路口。',
+  '38-1':'猜謎猜到老闆自己都不知道答案，大家笑成一團。',
+  '38-2':'小小一串，也挺溫馨的。',
+  '39-0':'{table} 的下注上限提高了，圍觀的人更多了。',
+  '39-1':'連荷官都忍不住偷看，撲克桌慢了一點。',
+  '39-2':'{guest} 舉杯敬大家，說見好就收。',
+  '40-0':'原來一定要用兩張！大家恍然大悟，還多留了幾位。',
+  '40-1':'教授講得太仔細，大家忘了回家。',
+  '40-2':'{guest} 看到兩張牌，安心了。',
+  '41-0':'大家笑翻了，說這是最好打的半小時。',
+  '41-1':'新牌又滑又順，每一桌都快了一點。',
+  '41-2-ok':'沒有人發現。你鬆了一口氣。',
+  '41-2-no':'有人發現了，兩位客人搖搖頭走了。',
+  '42-0-ok':'嗡的一聲就洗好了，那桌打得飛快。',
+  '42-0-no':'才洗兩副就卡牌，停了十分鐘才清乾淨。',
+  '42-1':'荷官贏了半秒！全店歡呼，機器被推回去了。',
+  '42-2':'業務留下名片。洗牌聲沙沙響，老客人點點頭。',
+  '43-0':'店裡安靜多了，客人打牌更專心。',
+  '43-1':'鄰居收下水果，說下次想下來看看。',
+  '43-2':'大家只能用氣音喊加注，玩得有點悶。',
+  '44-0':'越聊越熱鬧，有人還畫圖重現那手牌。',
+  '44-1':'客人圍在牆前研究，路過的人也進來看。',
+  '44-2':'大家收心打牌，節奏快了一點。',
+  '45-0':'牠打了個呵欠，換個姿勢繼續睡。',
+  '45-1':'公告貼好了，照片裡牠看起來很不高興。',
+  '45-2':'牠回頭看了你一眼，慢慢走遠了。',
+  '46-0':'牠有了自己的小墊子和名牌，職稱是「公關」。',
+  '46-1':'美玲說會常帶牠回來看大家。',
+  '47-0':'她到處跟人說這間店的好話。',
+  '47-1':'她送來一大箱水果，胖叔說夠用一星期。',
+  '48-0':'{dealer} 練到最後一秒，信心滿滿地出發。',
+  '48-1':'{dealer} 把領結拉正，自己去了。',
+  '48-2':'{dealer} 點點頭，回到桌邊繼續發牌。',
+  '49-0':'獎盃放在櫃台最顯眼的地方，大家輪流拍照。',
+  '49-1':'大家搶著坐冠軍那桌，底池越來越大。',
+  '50-0':'掌聲停不下來，{dealer} 終於笑了。',
+  '50-1':'練到深夜，那半秒追回來了。',
+  '51-0':'對面老闆愣了一下，連忙出來道謝。',
+  '51-1':'兩邊的音樂一個比一個熱鬧，整條街都醒了。',
+  '51-2':'有些客人過去嘗鮮，不過老客人都還在。',
+  '52-0':'兩邊的客人混在一起打，分不出誰是誰的。',
+  '52-1-ok':'你贏了！對面老闆說要回去多練。',
+  '52-1-no':'你輸了。對面老闆說承讓，下次換你贏。',
+  '52-2':'他介紹了便宜的進貨商，省下一筆。',
+  '53-0-ok':'你家的隊伍排到對面門口，漂亮！',
+  '53-0-no':'兩邊都累壞了，算是平手。',
+  '53-1':'兩個老闆一起端茶，街坊說這條街真熱鬧。',
+  '53-2':'今晚少了一些人，不過明天還長。',
+});
+// 場務經理（企劃 15 第 120 節的同名表；離線結算格式同 115-2）
+Object.assign(CONFIG_P5.staff.manager.autoPick, { 22:0, 23:0, 24:0, 25:1, 26:1, 27:0, 28:0, 29:1, 30:1, 31:0, 32:1, 33:1, 34:2, 35:0, 36:0, 37:0, 38:1, 39:1, 40:0, 41:0, 42:1, 43:1, 44:1, 45:1, 46:0, 47:0, 48:0, 49:1, 50:0, 51:0, 52:0, 53:1 });
+Object.assign(CONFIG_P5.staff.manager.autoPickFree, { 24:1, 25:0, 27:1, 30:0, 31:2, 35:1, 36:2, 38:2, 40:1, 41:2, 43:2, 46:1, 48:1, 51:2, 52:2, 53:2 });
+Object.assign(CONFIG_P5.staff.manager.offline.settle, { 22:{ heat:6 }, 24:{ pay:3, gain:8 }, 25:{ pay:2, heat:6 }, 26:{ gain:4 }, 27:{ pay:4, gain:9, sight:3 }, 28:{ heat:3, sight:5 }, 30:{ pay:3, gain:8 }, 31:{ pay:2, heat:6 }, 32:{ gain:6 }, 33:{ heat:3 }, 36:{ pay:3, gain:7 }, 38:{ pay:2, heat:6 }, 40:{ pay:2, heat:5 }, 43:{ pay:1, heat:3 }, 44:{ heat:4 } });
+// 合併進卡片清單（只放有開的批次；舊卡補分類、新說法、新的 B 選項）
+(function mergeP17() {
+  const X = CONFIG_P4.events, cards = X.cards;
+  cards.forEach(c => {
+    c.cat = c.cat || CONFIG_P4.cardCats[c.id] || 'street';
+    if (CONFIG_P4.eventTexts[c.id] && !c.texts) c.texts = CONFIG_P4.eventTexts[c.id].slice();
+    const B = CONFIG_P4.eventOptionB[c.id];
+    if (B && c.options[1]) {
+      c.options[1] = Object.assign({}, c.options[1], { label: B.label, effects: B.effects.map(f => Object.assign({}, f)) });
+      CONFIG_P4.resultText[c.id + '-1'] = B.result;
+    }
+  });
+  CONFIG_P4.eventsMore.forEach(c => {
+    if ((c.batch || 1) > X.enabledBatch || cards.some(x => x.id === c.id)) return;
+    cards.push(c);
+    CONFIG_P4.cardKinds[c.id] = c.kind;
+  });
+  // 有開的卡才留著經理設定（關掉的批次不會被離線抽到）
+  const on = new Set(cards.map(c => c.id)), st = CONFIG_P5.staff.manager.offline.settle;
+  Object.keys(st).forEach(k => { if (!on.has(Number(k))) delete st[k]; });
 })();
 
 // 撲克俱樂部｜互動玩法：小心願、每日方針、化身、好友互助、好友來店（企劃 Strange，2026-12-14，對應 docs/企劃/6_互動玩法.md 第 43～52 節）
@@ -1747,13 +2228,51 @@ const CONFIG_LEFT = {
   // order 裡程式還沒做的桌自動跳過、不顯示；之後加新桌＝桌子做好（XPoker.KEYS）＋地毯顏色（LeftPx 的 RUGS，照種類）＋在 order 補代號
   column: {
     slotMax: 8,                                // 最多 8 格
-    order: ['plo', 'sd', 'plo2', 'sd2'],
-    // 2 號桌的開放條件（企劃 124-3）。鎖牌一次只寫最前面還沒達成的那個，順序：名氣段位 → 累計手數 → 前一張
+    order: ['plo', 'sd', 'plo2', 'sd2', 'svip'],
+    // 2 號桌、天字號桌的開放條件（企劃 124-3）。鎖牌一次只寫最前面還沒達成的那個，順序：名氣段位 → 累計手數 → 頂級 VIP 桌數 → 前一張
     unlock: {
-      // fameLv＝名氣段位（主要門檻；P4 關閉時不看）；totalHands＝全店累計手數；needOpen＝前一張要先開
+      // fameLv＝名氣段位（主要門檻；P4 關閉時不看）；totalHands＝全店累計手數；needOpen＝前一張要先開；topTierTables＝主店要有幾張頂級 VIP 桌
       plo2: { fameLv: 6, totalHands: 350000, needOpen: 'sd' },
       sd2:  { fameLv: 6, totalHands: 420000, needOpen: 'plo2' },
+      svip: { fameLv: 6, totalHands: 500000, needOpen: 'sd2', topTierTables: 2 },
     },
+  },
+  // ===== 天字號桌（超級 VIP 德州；企劃 16 第 126、127 節；規則 js/svip.js、畫面 js/svippx.js、js/svipui.js）=====
+  // 大戶自己對打，店只收場地費、抽水、大底池打賞，不承擔輸贏；只在老闆上線時組局，離線不營業
+  svip: {
+    name: '天字號桌', short: '天字號', costU: 1200, seats: 6, minPlayers: 4,   // 桌名只改這裡（場景圖案是皇冠，不寫字）；「帝王局」「星河廳」老闆保留，不要用
+    onlineOnly: true, dailyMax: 5,                     // 一天最多 5 場（每天 05:00 換日，用伺服器時間；打第 1 手時才算一場）
+    firstDelaySec: 30, loginDelaySec: 60, gapSec: 480, // 剛開桌第一場 30 秒後；上線滿 60 秒；上一場結束滿 8 分鐘（真實時間，離線也算）
+    gatherSec: 60, hands: 24, handsMax: 34, handSec: 15, endSec: 10,   // 組局 60 秒、24 手、每手 15 秒、散場 10 秒
+    resumeWithinSec: 1800, resumeDelaySec: 5,          // 切背景／關掉 30 分鐘以內回來：5 秒後同一手繼續；超過＝這場散了（算 1 場）
+    storeFactor: 80, buyInBB: 200,                     // 大盲 = 店規模大盲（Casino.storeBB）× 80 × 檔次倍率 → 取前 2 位數；每人買入 200 大盲
+    players: { 4: 0.15, 5: 0.35, 6: 0.50 },            // 到場人數機率
+    named: { 2: 0.30, 3: 0.45, 4: 0.25 },              // 其中有名字的客人幾位（其餘無名大戶補滿）
+    fee: { seatBB: 6, rakeRate: 0.05, rakeCapBB: 3, tipRate: 0.03, tipCapBB: 30, sessionCapBB: 350 },   // 場地費每位 6 大盲、抽水 5% 上限 3、大底池打賞 3% 上限 30、單場總收入上限 350
+    pots: [ { id: 'normal', p: 0.88, bb: [8, 52], dist: 'tri' }, { id: 'busy', p: 0.09, bb: [60, 200] },
+            { id: 'big', p: 0.025, bb: [200, 600], animSec: 4 }, { id: 'mega', p: 0.005, bb: [600, 1200], animSec: 6 } ],
+    lastHandGuarantee: 'big',                          // 打到最後一手還沒出過大底池 → 最後一手一定是大底池
+    bustChance: 0.60,                                  // 大底池輸家輸光離桌的機率
+    level: { mult: [1, 1.15, 1.30, 1.45, 1.60], costU: [0, 200, 400, 800, 1200], topTables: [2, 3, 4, 6, 8],
+             gatherSecFromLv3: 40, minArriveLv4: 5, fullLv5: true,   // 包廂檔次：Lv3 起組局 40 秒、Lv4 最少 5 人到、Lv5 一定 6 人
+             decor: ['紅繩', '吊燈', '酒櫃', '名畫', '屏風'] },
+    dealer: { handsPer2Lv: 1, fast: { 1: 1, 2: 2, 3: 3 }, luckyNamed: { 1: .25, 2: .50, 3: .75 }, steadyFromStar: 2 },  // 荷官每 2 級 +1 手；快手 +1～3 手；招財多來一位有名字的；好運照原本 bigPotMult；穩重 2★ 起梅花帶不走
+    // 有名字的客人（只有高級人物；老闆 12/21：數學教授不上、路人不行）。w＝權重
+    guests: {
+      tycoon: { w: 3, pot: 1.2, big: 1.3 }, boss: { w: 3, seatFee: 2, treat: true }, heir: { w: 3, big: 1.5, bust: 1 },
+      techie: { w: 3, rebuy: 1 }, madam: { w: 2, bring: 1 }, shark: { w: 2, pot: 1.1, othersBust: 0.75 },
+      pro: { w: 2, hands: 3 },
+    },
+    nameShort: { tycoon: '陳董', boss: '王總', heir: 'Kevin', techie: '科技新貴', madam: 'Vivi', shark: 'Ace', pro: '老 K' },   // 開打時地圖上跳的短名字（全名看面板）
+    treatHeat: 3, treatGapSec: 600,                    // 王總開大底池時請客：熱度 +3（10 分鐘一次，同主店）
+    watcher: { streamer: { heat: 3 } },                // 直播主小葵在店裡：這場熱度 +3（她不上桌）
+    suits: { joinChance: 0.5, minHandsLeft: 8, spade: { pot: 1.5, big: 2 }, diamond: { pot: 1.3, big: 3 },
+             heart: { gather: 0.5, bring: 1, tip: 1.5 }, club: { pot: 0.85, afterSec: 60, takeMax: 1 } },
+    combos: { rival: { ids: ['pro', 'shark'], big: 2 }, treat: { ids: ['tycoon', 'boss'], tip: 1.5 },
+              duel: { ids: ['spade', 'diamond'], lastHand: 'mega' } },
+    cap: { pot: 2, big: 4, tip: 1.5, heat: 6, hands: 34 },   // 疊加上限：底池倍率 ×2、大底池機率 ×4、打賞 ×1.5、單場熱度 +6、手數 34
+    countLifetime: false, countIncomePerSec: false, countStoreBB: false, countFameHands: true, joinBbj: false,
+    bigShowSec: 4, megaShowSec: 6,                     // 演出秒數（點一下可以跳過；演出時手數計時暫停）
   },
   // ===== 奧馬哈 2 號、短牌 2 號（企劃 16 第 125 節；其他數字照 omaha／shortdeck）=====
   second: {
@@ -1789,7 +2308,26 @@ const CONFIG_LEFT = {
     ploShared: '{v}買過了，兩張奧馬哈桌都能用。',   // {v}＝「5 張」「6 張」「5 張、6 張」
     plo2Facts: [['張數', '1 號買過的 5、6 張，這桌直接能用'], ['客人', '不會搶走 1 號桌的客人']],
     sd2Facts: [['座位', '6 人'], ['客人', '不會搶走 1 號桌的客人']],
-    fameNext: '之後累計 {list}手，左欄再開新桌',      // 名氣面板段位 6 的小字；{list}＝「35 萬、42 萬」（照 column.unlock）
+    fameNext: '之後累計 {list}手，左欄再開新桌',      // 名氣面板段位 6 的小字；{list}＝「35 萬、42 萬、50 萬」（照 column.unlock）
+    // ---- P13i 天字號桌（企劃 16 第 130-2 節）----
+    topLock: '{n} 張頂級 VIP 桌（現在 {m}）',
+    svOpen: '最裡面那間包廂整理好了。國外大戶指名要在你店裡打一場超大的！',
+    svOpenLock: '最裡面那間包廂還在整理。條件都做到，國外大戶就會來。',
+    svDesc: '大戶自己對打，<b>誰贏誰輸都和店無關</b>。店收場地費、抽水，贏大底池的人還會打賞。',
+    svFacts: [['誰能上桌', '只有大戶、受邀牌手、花色貴客'], ['什麼時候', '老闆在店裡才組局'], ['一場', '約 6 分鐘・一天最多 5 場']],
+    svFirst: '老闆在店裡，大戶才肯來。天字號組局了，去看看！',
+    svIdle: '下一局約 {t} 後・今晚 {n}／5 場', svIdleSoon: '大戶快到了・今晚 {n}／5 場', svGather: '組局中 {n}／6', svRun: '第 {h}／{H} 手', svEnded: '今晚散了，大戶明天再來（05:00）',
+    svBig: '大底池！', svMega: '天價底池！', svTip: '打賞店裡 +{y}', svChips: '客人的籌碼',
+    svEnd: '{who} 今晚手氣最旺！最大底池 {x}，店收 {y}',
+    svAway: '你離開太久，天字號的大戶先散了。',
+    svOffline: '大戶只在老闆在店裡時組局，離線不營業。',
+    svTreat: '陳董和王總又在搶著買單了！', svDuel: '黑桃夫人對上方塊先生，最後一手全推了！', svRival: '老 K 對上 Ace，宿敵對決！',
+    svClub: '梅花夫人把天字號的一位大戶請走了。',
+    // ---- P13i 分店籌備牌（企劃 16 第 129 節；分店本身是 P17，這裡不寫價格、日期、好處）----
+    branchTitle: '開分店', branchSub: '籌備中',
+    branchBody: '在別的城市開第二間俱樂部。分店還在籌備，開放時會在這裡通知你。',
+    branchLv6: '你的店已經是國際 VIP 俱樂部，下一站，新的城市！',
+    branchPop: '分店籌備中',
     bbjOmahaLine: '奧馬哈桌：4 張四條 4 以上、5 張四條 8 以上、6 張四條 J 以上被打敗就開（四條要用手上的對子，至少 4 人）。',
     ploFacts: [['座位', '9 人（之後可改 5 張 8 人、6 張 6 人）'], ['每手', '15 秒・底池比德州大'], ['不算桌數', '開新桌價格、保險箱都不變']],
     sdFacts: [['座位', '6 人・3 人就開'], ['每手', '10 秒・只下前注'], ['不參加', '壞牌彩池（不提撥）']],
@@ -1934,4 +2472,97 @@ const CONFIG_MUSIC = {
   ],
   cycle: { name: '輪流播放', desc: '4 首每首放完一輪就換下一首' },
   cycleCheckSec: 2,         // 輪流播放時，每 2 秒看一次這首放完了沒
+};
+
+// ===== P13i 店貓（企劃 18 第 146～159 節；美術規範第 26 節）=====
+// 測試期間只有事件 #46「正式收編」送的橘貓（免費、純外觀：不加收入、名氣、熱度、防守，也不影響踢館）
+// 貓的走動、擼貓都只在畫面上，不寫進存檔；存檔只記「有沒有收編、誰在上班」（js/cat.js）
+const CONFIG_CATS = {
+  enabled: true,
+  maxShown: 3,               // 店裡同時最多幾隻（之後有別的品種才用得到）
+  // 走動（企劃 152-2）：走 8～15 秒 → 坐 10～20 秒 → 一半機會睡 60～120 秒；每 3～6 分鐘換一區
+  walkSec: [8, 15], sitSec: [10, 20], sleepChance: 0.5, sleepSec: [60, 120], zoneSec: [180, 360],
+  walkPxPerSec: 4,           // 走路速度（地圖小格／秒）：店裡閒晃的人一半（設計稿 mockup-cats 也是這個速度）
+  nearPx: [14, 18],          // 走路的人離貓這麼近（x、y）就停下坐好；人永遠先走
+  // 點貓（企劃 152-3、159）
+  hitPx: 44,                 // 點擊範圍（螢幕 px，正方形）；按鈕、分店牌、心願泡泡、客人、牌桌都比貓優先
+  tapPetMs: 1000,            // 點一下：坐好瞇眼＋「喵」泡泡多久
+  plateMs: 2500,             // 名牌顯示多久（泡泡收起來後再留 1.5 秒）
+  tapHeartGapSec: 0.6,       // 連點：愛心最快每 0.6 秒一顆
+  // 擼貓（企劃 159；畫面照美術規範 26-7）：純裝飾，不加錢、不加人氣，不影響客人停留和牌局速度
+  petCat: {
+    bossChance: 0.33,        // 老闆每巡完一圈，約三分之一機會去摸貓
+    bossLapStops: 3,         // 巡「一圈」＝停下看牌幾次（桌子比這個多就用桌數）
+    bossCatGapSec: 90,       // 同一隻貓，老闆至少隔 90 秒才再摸
+    bossSec: 2.5,            // 老闆蹲下摸多久
+    bossHeartsSec: [0.4, 1.1, 1.9],
+    bossTripPxPerTick: 3,    // 老闆特地走過去的速度（每 125ms 幾格；巡桌是 1）
+    bossMaxTripPx: 700,      // 離貓太遠（走道總長超過這個）這一圈就不去，免得一趟走太久（700 格約 30 秒）
+    guestGapSec: [40, 70],   // 逛店／排隊的客人：全店平均 40～70 秒摸一次，同時最多 1 組
+    guestSec: 2,
+    guestHeartsSec: [0.4, 1.1],
+    guestTripPxPerTick: 4,   // 逛店客人走過去的速度（和進門客人一樣 32 格／秒）
+    giveUpSec: 3,            // 路上被擋住超過 3 秒就放棄走回去
+    retrySec: 5,             // 時機不對（貓不在大門左、客人在進出）→ 過幾秒再看一次
+    maxAtOnce: 1,
+  },
+  // 貓在哪裡（美術規範 26-3；主店座標，x＝含外框的左緣、y＝腳底，H＝場景高）
+  // A 大門左邊、B 大門右邊（接待櫃檯下面，有小墊子）、C 右邊施工圍板上緣（只走和坐，不睡）
+  // D 休息沙發區：之後的版本再做（DECISIONS「店貓 A 批」）
+  zones: {
+    A: { x0: 59, x1: 73, dy: -19 },
+    B: { x0: 164, x1: 178, dy: -1, cushion: [171, -6] },
+    C: { x0: 165, x1: 178, dy: -57, noSleep: true },
+  },
+  wideCut: { mainecoon: 4, ragdoll: 2, british: 1, sphynx: 1 },   // 比較寬的貓：右界往內縮幾格
+  // 14 種（企劃 155、148；長相照美術規範 26-2）。code＝公開資料 lf 的 ;c 段用的一個字（不能改）
+  breeds: [
+    { id: 'orange', name: '橘貓', nick: '同花', grade: 'story', code: '0', meow: '喵' },
+    { id: 'black', name: '黑貓', nick: '煤炭', grade: 'rare', code: '1', meow: '…喵' },
+    { id: 'white', name: '白貓', nick: '湯圓', grade: 'rare', code: '2', meow: '喵～' },
+    { id: 'tabby', name: '虎斑貓', nick: '烏龍', grade: 'rare', code: '3', meow: '喵喵' },
+    { id: 'tuxedo', name: '燕尾服貓', nick: '領結', grade: 'rare', code: '4', meow: '喵。' },
+    { id: 'cow', name: '乳牛貓', nick: '鮮奶', grade: 'rare', code: '5', meow: '喵！' },
+    { id: 'calico', name: '三花貓', nick: '麻糬', grade: 'rare', code: '6', meow: '哼喵' },
+    { id: 'tortie', name: '玳瑁貓', nick: '芝麻', grade: 'rare', code: '7', meow: '咕嚕' },
+    { id: 'siamese', name: '暹羅貓', nick: '拿鐵', grade: 'epic', code: '8', meow: '喵嗷—' },
+    { id: 'british', name: '英國短毛貓', nick: '麻吉', grade: 'epic', code: '9', meow: '唔喵' },
+    { id: 'bengal', name: '孟加拉豹貓', nick: '閃電', grade: 'epic', code: 'a', meow: '嘎喵' },
+    { id: 'ragdoll', name: '布偶貓', nick: '棉花', grade: 'epic', code: 'b', meow: '嗚喵' },
+    { id: 'mainecoon', name: '緬因貓', nick: '大王', grade: 'legendary', code: 'c', meow: '啾？' },
+    { id: 'sphynx', name: '無毛貓', nick: '毛衣', grade: 'legendary', code: 'd', meow: '冷喵' },
+  ],
+  nickMaxUnits: 12,          // 名字 1～12 格（6 個中文字；改名功能之後的版本才有）
+};
+
+// ================= T6 回報問題、GM 來信（docs/測試後台與存檔帶上架.md A1、A2；畫面 docs/美術規範.md 22-7）=================
+// 每天 5 則、10～1000 字、截圖大小由 firestore.rules 擋（這裡改了規則也要一起改，否則送出會被拒）
+const CONFIG_FB = {
+  perDay: 5,                 // 一天最多幾則（規則的文件 ID 只開 _0～_4；跟踢館派遣票一樣早上 5:00 換日）
+  textMin: 10,               // 最少幾個字（少於這個送出鈕變灰）
+  textMax: 1000,             // 最多幾個字
+  imgLong: 1000,             // 截圖長邊縮到幾像素（手機直式截圖約 460×1000）
+  imgMaxChars: 270000,       // 截圖（JPG 轉成文字）最長幾個字：規則上限 280,000，留一點空間；約等於 200KB
+  mailPollMin: 30,           // 幾分鐘查一次有沒有新信（只查「未讀」那幾封；沒有新信只算 1 次讀取）。開「GM 來信」時一定重查
+  mineCacheMin: 10,          // 「我的回報」讀過後幾分鐘內不重讀（送出後直接加進清單，不用重讀）
+  mailN: 30,                 // GM 來信最多列幾封（新的在上）
+  mineDays: 10,              // 「我的回報」只列最近幾天（遊戲日）：一天最多 5 則，所以最多 50 則、50 次讀取；也用來算今天用掉幾格
+  // 類別：key 要和規則的 kind 一樣。付費問題（pay）上架後才開，規則也要一起加
+  kinds: [
+    { k: 'bug', name: '錯誤 bug', short: '錯誤', color: '#E04A3A' },
+    { k: 'idea', name: '建議', short: '建議', color: '#4CAF50' },
+    { k: 'report', name: '檢舉玩家', short: '檢舉', color: '#F08A2E' },
+    { k: 'other', name: '其他', short: '其他', color: '#9B59D0' },
+  ],
+  // T9 停權中只能送這一種（規則：停權中只放行 kind 'appeal'）；沒停權時不出現在類別裡
+  appeal: { k: 'appeal', name: '停權申訴', short: '申訴', color: '#D9A441' },
+};
+
+// ===== T8 線上公告、T9 停權說明（js/live.js；docs/測試後台與存檔帶上架.md A1、A2）=====
+const CONFIG_LIVE = {
+  pollMin: 30,                       // 幾分鐘重讀一次公告和自己的停權（併在 GM 來信的輪詢；開遊戲時各讀 1 次）
+  titleMax: 40,                      // 公告標題最多幾個字（後台也是這個數字）
+  bodyMax: 500,                      // 公告內容最多幾個字
+  seenKey: 'pokerclub_live_seen',    // 看過哪一則公告（標題＋內容的指紋；內容改了才再顯示）
+  banSeenKey: 'pokerclub_ban_seen',  // 停權說明看過哪一次（停權時間＋到期；被重新停權會再跳）
 };

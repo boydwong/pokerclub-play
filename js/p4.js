@@ -186,18 +186,73 @@ const P4 = (() => {
   }
 
   // ================= 隨機事件卡 =================
-  const E = () => st().events;
+  const E = () => { const e = st().events; if (!e.seen) e.seen = {}; if (!e.cats) e.cats = []; if (e.later === undefined) e.later = null; return e; };
   const cardOf = id => C().events.cards.find(c => c.id === id) || null;
   const eventsUnlocked = () => on() && st().fameTierLv >= C().events.unlockFameLv;
   const tableName = ti => (ti == null ? '' : (ti + 1) + ' 號桌');
   const randInterval = () => rand(C().events.intervalMinSec, C().events.intervalMaxSec);
   function scheduleFirstCard() { const e = E(); if (!e.pending && e.nextAt == null) e.nextAt = st().onSec + C().events.firstCardDelaySec; }
 
+  // ---- 企劃 17：內文、條件的共用小工具 ----
+  const textsOf = card => [card.text].concat(card.texts || []);
+  const hasPh = (card, ph) => textsOf(card).some(t => t.indexOf(ph) >= 0);
+  const isChainCat = card => !!card && card.cat === 'chain';
+  const serverNow = () => (st().simServerTime != null ? st().simServerTime : (typeof DeviceClock !== 'undefined' ? DeviceClock.now() : Date.now()));
+  // 正式荷官坐在撲克桌（代班、好友借來的客座荷官、外借中的都不算）→ [{ ti, id }]
+  function seatedDealers() {
+    if (typeof Dealers === 'undefined' || !Dealers.on()) return [];
+    const out = [];
+    st().tables.forEach((t, ti) => {
+      const d = Dealers.atTable(ti);
+      if (!d || Dealers.isLent(d)) return;
+      if (typeof Help !== 'undefined' && Help.guestDealerAt && Help.guestDealerAt(ti)) return;
+      out.push({ ti, id: d.id });
+    });
+    return out;
+  }
+  const builtOk = k => (k === 'coffee' ? typeof Left !== 'undefined' && Left.coffeeOn() : typeof Food !== 'undefined' && Food.built(k));
+  function xpOpen(kind) {
+    if (typeof XPoker === 'undefined' || !XPoker.on()) return false;
+    const want = kind === 'omaha' ? 'plo' : kind === 'shortdeck' ? 'sd' : kind;
+    return XPoker.KEYS.some(k => XPoker.kindOf(k) === want && XPoker.isOpen(k));
+  }
+  function raidedWithin(h) {
+    const L = st().raid && Array.isArray(st().raid.log) ? st().raid.log : [];
+    const at = L.reduce((a, x) => Math.max(a, typeof x.at === 'number' ? x.at : 0), 0);
+    return at > 0 && serverNow() - at <= h * 3600e3;
+  }
+  const chainBusy = () => !!E().later;
+  // 不需要真實桌況的條件（線上、經理離線共用）：蓋了設施、收錄、開了特殊桌、見過花色人物、被踢館、沒有連續事件在等
+  function condMisc(c) {
+    if (c.built && !builtOk(c.built)) return false;
+    if (c.collectedAll && !c.collectedAll.every(got)) return false;
+    if (c.xpOpen && !xpOpen(c.xpOpen)) return false;
+    if (c.suitSeen && !(typeof Suits !== 'undefined' && Suits.seenOne(c.suitSeen))) return false;
+    if (c.raidedWithinH && !raidedWithin(c.raidedWithinH)) return false;
+    if (c.noPendingChain && chainBusy()) return false;
+    if (c.noCat && typeof Cat !== 'undefined' && Cat.adopted()) return false;   // P13i 橘貓收編後 #45～#47 不再出現（存檔被舊版洗掉、貓沒了 → 會再出現，可以重新收編）
+    return true;
+  }
+  // 卡片的 {guest}：固定客人（#47）→ 指定清單（guestPool）→ 'npcAny'（先挑那桌真的坐著的路人，沒有才隨機）
+  function guestOfPool(card, seated) {
+    if (card.guest) return card.guest;
+    const P = card.guestPool;
+    if (Array.isArray(P)) { const l = P.filter(id => typeof Npc === 'undefined' || !Npc.isId(id) || Npc.okId(id)); return l.length ? pickOne(l) : null; }
+    if (P === 'npcAny') {
+      const w = (seated || []).filter(g => g.typeId && isNpc(g.typeId) && Npc.okId(g.typeId));
+      if (w.length) return pickOne(w).typeId;
+      return NPC() && Npc.on() ? Npc.pickSingleId() : null;
+    }
+    return undefined;   // 沒有指定 → 照原本從在座客人挑
+  }
+
   // 條件符合就回傳卡片要用的「哪張桌、哪位客人」，不符合回傳 null
   function condCtx(card) {
     const c = card.cond || {}, s = st(), T = s.tables;
     const idxs = f => T.map((t, i) => f(t) ? i : -1).filter(i => i >= 0);
-    let table = null, guest = null;
+    let table = null, guest = null, dealer = null, casino = null;
+    if (card.chain) return null;            // 後續卡只由前一張帶出來（企劃 143-7）
+    if (!condMisc(c)) return null;
     if (c.minTables && T.length < c.minTables) return null;
     if (c.minFameLv && s.fameTierLv < c.minFameLv) return null;
     if (c.minTierOwned && !T.some(t => t.tierId >= c.minTierOwned)) return null;
@@ -218,6 +273,23 @@ const P4 = (() => {
     // P9 #20：Ace 坐在某撲克桌、該桌在座 ≥ 5
     if (c.guestSeated) { const ti = typeof Chars !== 'undefined' ? Chars.condTable(c) : false; if (ti === false || ti == null) return null; table = ti; }
     if (c.collectedAny) { const l = c.collectedAny.filter(got); if (!l.length) return null; guest = pickOne(l); }
+    // 企劃 17：正式荷官在桌 → 決定 {dealer} 和 {table}
+    if (c.dealerSeated) { const l = seatedDealers(); if (!l.length) return null; const p = pickOne(l); table = p.ti; dealer = p.id; }
+    // 列出的路人有人坐在撲克桌 → {guest}、{table}
+    if (c.npcSeated) {
+      const ids = c.npcSeated.map(x => 'npc:' + x), pool = [];
+      T.forEach((t, ti) => Sim.seatedOf(t).forEach(g => { if (ids.includes(g.typeId)) pool.push({ ti, id: g.typeId }); }));
+      if (!pool.length) return null;
+      const p = pickOne(pool); table = p.ti; guest = p.id;
+    }
+    // 任一張一般娛樂桌（高額桌不算）有客人 → {guest}、{table}＝那張娛樂桌
+    if (c.casinoSeated) {
+      if (typeof Casino === 'undefined' || !Casino.on() || !s.casino) return null;
+      const pool = [];
+      Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) Casino.T(k).guests.forEach(g => { if (g.typeId) pool.push({ k, id: g.typeId }); }); });
+      if (!pool.length) return null;
+      const p = pickOne(pool); casino = p.k; guest = p.id;
+    }
     const need = (cond, f) => { if (!cond) return true; const l = idxs(f); if (!l.length) return false; table = pickOne(l); return true; };
     if (!need(c.anyTableFull, t => t.guests.length >= CONFIG.table.seats)) return null;
     // P9：#3「荷官發錯牌」不會抽到穩重荷官的桌
@@ -225,45 +297,126 @@ const P4 = (() => {
     if (!need(c.anyTablePlaying, t => t.state === 'playing' && !(noSteady && Dealers.steadyAt(T.indexOf(t))))) return null;
     if (!need(c.tableSeatedAtLeast, t => Sim.seatedOf(t).length >= c.tableSeatedAtLeast)) return null;
     if (!need(c.tablePlayingServiceBelow != null, t => t.state === 'playing' && t.serviceLv < c.tablePlayingServiceBelow)) return null;
-    // 卡片文字有 {guest}：從那桌在座的客人挑一位
-    if (!guest && /\{guest\}/.test(card.text)) {
-      const pool = (table != null ? Sim.seatedOf(T[table]) : T.reduce((a, t) => a.concat(Sim.seatedOf(t)), [])).filter(g => g.typeId);
-      const named = pool.filter(g => !noName(g.typeId));   // 路人（企劃 98-3）：先挑在座的圖鑑客人，沒有才挑路人
-      if (pool.length) guest = pickOne(named.length ? named : pool).typeId;
+    // 卡片文字（任何一種說法）有 {guest}：指定的路人清單，或從那桌在座的客人挑一位（換說法不會重挑客人）
+    if (!guest && hasPh(card, '{guest}')) {
+      let seated = table != null ? Sim.seatedOf(T[table]) : T.reduce((a, t) => a.concat(Sim.seatedOf(t)), []);
+      if (c.xpOpen && typeof XPoker !== 'undefined') seated = XPoker.KEYS.filter(k => XPoker.isOpen(k) && XPoker.T(k) && XPoker.kindOf(k) === (c.xpOpen === 'omaha' ? 'plo' : 'sd')).reduce((a, k) => a.concat(XPoker.seatedOf(XPoker.T(k))), []);   // #40 坐上奧馬哈桌的那位
+      const fixed = guestOfPool(card, seated);
+      if (fixed !== undefined) guest = fixed;
+      else {
+        const pool = seated.filter(g => g.typeId);
+        const named = pool.filter(g => !noName(g.typeId));   // 路人（企劃 98-3）：先挑在座的圖鑑客人，沒有才挑路人
+        if (pool.length) guest = pickOne(named.length ? named : pool).typeId;
+      }
     }
-    return { table, guest };
+    const out = { table, guest };
+    if (dealer) out.dealer = dealer;
+    if (casino) out.casino = casino;
+    return out;
+  }
+
+  // ================= 抽卡新規則（企劃 17 第 135 節）=================
+  // 線上、經理離線共用同一份紀錄（seen、cats、recent、cooldown）。t＝現在的俱樂部秒數
+  // tier：0＝正常（至少隔 44 小時）、1＝放寬（20 小時）、2＝忽略冷卻（最近 5 張不重複仍然有效；連續事件不放寬）
+  function weightOf(card, t, tier) {
+    const e = E(), X = C().events;
+    if (card.chain) return 0;
+    if (e.recent.slice(0, X.noRepeatLast).includes(card.id)) return 0;
+    const sv = e.seen[card.id], last = sv ? sv[0] : null;
+    if (tier < 2) {
+      if ((e.cooldown[card.id] || 0) > t) return 0;   // 卡片自己的冷卻（也擋住舊版程式在別台裝置寫的冷卻）
+      const gap = Math.max(tier === 0 ? X.minCooldownH : X.relaxCooldownH, card.cooldownH || 0) * 3600;
+      if (last != null && last >= 0 && t - last < gap) return 0;
+    } else if (isChainCat(card)) return 0;           // 連續事件同一組至少隔 120 小時，不放寬
+    let w = card.weight == null ? 10 : card.weight;
+    if (!(w > 0)) return 0;
+    if (last == null) w *= X.neverSeenMult;
+    else if (last >= 0) { const d = X.seenDecay.find(x => t - last < x.h * 3600); if (d) w *= d.m; }
+    if ((e.cats || []).includes(card.cat)) w *= X.catMult;
+    return w;
+  }
+  // 從候選 [{ card, … }] 依新規則抽一個；都抽不到回 null
+  // maxTier：最多放寬到第幾層（線上 2＝三層都用；經理離線 0＝只用 44 小時那層）
+  function weighPick(cands, t, maxTier) {
+    const top = maxTier == null ? 2 : maxTier;
+    for (let tier = 0; tier <= top; tier++) {
+      const ws = cands.map(x => weightOf(x.card, t, tier)), sum = ws.reduce((a, b) => a + b, 0);
+      if (!(sum > 0)) continue;
+      let r = Math.random() * sum;
+      for (let i = 0; i < cands.length; i++) { r -= ws[i]; if (ws[i] > 0 && r < 0) return cands[i]; }
+      for (let i = cands.length - 1; i >= 0; i--) if (ws[i] > 0) return cands[i];
+    }
+    return null;
+  }
+  // 第幾種說法：有多種內文的卡，不會連續兩次用同一種
+  function pickTx(card) {
+    const n = textsOf(card).length;
+    if (n <= 1) return 0;
+    const sv = E().seen[card.id], last = sv ? sv[1] : -1;
+    const l = []; for (let i = 0; i < n; i++) if (i !== last) l.push(i);
+    return pickOne(l);
+  }
+  // 記下「看過了」：seen、最近分類、最近 10 張、卡片自己的冷卻
+  function markSeen(card, t, tx) {
+    const e = E(), X = C().events;
+    e.seen[card.id] = [t, tx || 0];
+    e.cats = [card.cat || 'street'].concat(e.cats || []).slice(0, X.catLast);
+    e.recent = [card.id].concat(e.recent.filter(x => x !== card.id)).slice(0, 10);
+    e.cooldown[card.id] = t + (card.cooldownH || 0) * 3600;
   }
   // 依權重抽一張（offline：只抽離線安全卡）
   function drawCard(offline) {
     const e = E(), s = st();
-    const recent = e.recent.slice(0, C().events.noRepeatLast);
-    let pool = [];
     if (!e.firstDone) {
       const first = cardOf(C().events.firstCardId), ctx = first && condCtx(first);
-      if (ctx) pool = [{ card: first, ctx }];
+      if (ctx) { startCard(first, ctx, offline); return true; }
     }
-    if (!pool.length) C().events.cards.forEach(card => {
+    const pool = [];
+    C().events.cards.forEach(card => {
+      if (card.chain) return;
       if (offline && C().events.offline.onlySafe && !card.safe) return;
-      if ((e.cooldown[card.id] || 0) > s.clubAgeSec || recent.includes(card.id)) return;
       const ctx = condCtx(card);
       if (ctx) pool.push({ card, ctx });
     });
-    if (!pool.length) return false;
-    const sum = pool.reduce((a, x) => a + (x.card.weight || 10), 0);
-    let r = Math.random() * sum, pick = pool[pool.length - 1];
-    for (const x of pool) { r -= (x.card.weight || 10); if (r < 0) { pick = x; break; } }
+    const pick = weighPick(pool, s.clubAgeSec);
+    if (!pick) return false;
     startCard(pick.card, pick.ctx, offline);
     return true;
   }
   function startCard(card, ctx, offline) {
     const e = E(), s = st();
-    e.pending = { id: card.id, table: ctx.table, guest: ctx.guest, u: Price.unit(), shown: 0, offline: !!offline };   // u＝卡片出現當下的價格單位，處理完之前價格不變
+    const tx = pickTx(card);
+    e.pending = { id: card.id, table: ctx.table, guest: ctx.guest, u: Price.unit(), shown: 0, offline: !!offline, dealer: ctx.dealer || null, tx };   // u＝卡片出現當下的價格單位，處理完之前價格不變
     if (ctx.casino) e.pending.casino = ctx.casino;   // P9 #19：哪張娛樂桌
-    e.recent = [card.id].concat(e.recent.filter(x => x !== card.id)).slice(0, 10);
-    e.cooldown[card.id] = s.clubAgeSec + card.cooldownH * 3600;
+    markSeen(card, s.clubAgeSec, tx);
     e.firstDone = true;
     e.nextAt = null;
     Bus.emit('eventPending', { card });
+  }
+
+  // ================= 連續事件（企劃 17 第 137 節）=================
+  // 選了有 later 的選項 → 3～6 小時後（離線也算時間）到期；上線時下一封一定是它。離線時不出、經理也不碰
+  function scheduleLater(f, P) {
+    const e = E();
+    if (e.later) return false;   // 同時最多一組在等
+    let r = Math.random(), id = null;
+    for (const [cid, p] of f.cards) { r -= p; if (r < 0) { id = cid; break; } }
+    if (id == null) id = f.cards[f.cards.length - 1][0];
+    if (!cardOf(id)) return false;
+    const h = f.hours || [3, 6];
+    e.later = { id, at: st().clubAgeSec + rand(h[0], h[1]) * 3600, table: P.table != null ? P.table : null, dealer: P.dealer || null, from: P.id };
+    return true;
+  }
+  // 有到期的後續 → 開出來（回傳 true）
+  function startDueChain() {
+    const e = E(), L = e.later;
+    if (!L || L.at > st().clubAgeSec) return false;
+    e.later = null;
+    const card = cardOf(L.id);
+    if (!card) return false;
+    const T = st().tables;
+    startCard(card, { table: L.table != null && L.table < T.length ? L.table : null, guest: card.guest || null, dealer: L.dealer }, false);
+    return true;
   }
 
   // 效果要作用在哪張桌：卡片指定的桌，或依 pick（等級最高／最低的桌）
@@ -318,6 +471,7 @@ const P4 = (() => {
           break;
         }
         const bad = f.kind === 'handTime' ? f.mult > 1 : f.mult < 1;
+        if (f.scope === 'table' && ti == null) break;   // 那桌不存在了（連續事件記住的桌被拆掉等）→ 略過，不變成全店效果
         addBuff(f.kind, half && bad && f.scope === 'table' ? halfMult(f.mult) : f.mult, f.min, f.scope === 'table' ? ti : null, 'event');
         break;
       }
@@ -371,31 +525,44 @@ const P4 = (() => {
     const card = cardOf(P.id), opt = card && card.options[idx];
     if (!opt) return null;
     if (!auto && st().coins + 1e-6 < costOf(opt, P)) return null;
-    let happened = null;
+    let happened = null, more = false;
     const tags = [];
+    const run = f => { applyEffect(f, P); fxTagsOf(f, P, false).forEach(x => tags.push(x)); };
     opt.effects.forEach(f => {
+      if (f.t === 'roll') { const hit = Math.random() < f.p; happened = hit; (hit ? f.win : f.lose).forEach(run); return; }   // 企劃 17：擲一次，中＝win、沒中＝lose
+      if (f.t === 'later') { if (scheduleLater(f, P)) more = true; return; }
       if (f.chance != null) { const hit = Math.random() < f.chance; happened = hit; if (!hit) return; }
-      applyEffect(f, P);
-      fxTagsOf(f, P, false).forEach(x => tags.push(x));
+      run(f);
     });
+    if (card.id === 46 && idx === 0 && typeof Cat !== 'undefined') Cat.adopt();   // P13i #46 A「正式收編當店貓」：橘貓住進店裡（js/cat.js）
     const R = C().resultText, k = card.id + '-' + idx;
     let text = R[k + (happened === false ? '-no' : '-ok')] || R[k] || '處理好了。';
-    text = text.replace(/\{guest\}/g, typeName(P.guest)).replace(/\{table\}/g, P.casino ? casinoName(P.casino) : tableName(P.table));
+    text = fillText(text, P, false);
     e.pending = null;
     e.nextAt = st().onSec + randInterval();
-    const result = { text, tags, auto: !!auto };
+    const result = { text, tags, auto: !!auto, happened, more };
     Bus.emit('eventResolved', { card, opt, result, auto: !!auto });
     return result;
   }
   let managerDid = false;
+  const MG = () => typeof Mgr !== 'undefined' && Mgr.hired();
   function autoResolve() {
     const P = E().pending, card = P && cardOf(P.id);
     if (!card) { E().pending = null; return; }
-    // P9：有場務經理時改用「經理建議」的選項（每張卡最不吃虧的那個）
-    const mp = typeof Dealers !== 'undefined' ? Dealers.managerPick(card.id) : null;
-    const idx = mp != null && card.options[mp] ? mp : Math.max(0, card.options.findIndex(o => o.isDefault));
-    managerDid = mp != null;
-    choose(idx, true);
+    // 企劃 15 第 116 節：有場務經理 → 照經理建議清單選；花費超過當時現金一成（或錢不夠）→ 改選免費選項
+    managerDid = MG();
+    let idx;
+    if (managerDid) idx = Mgr.pickOnline(card, P);
+    else {
+      const mp = typeof Dealers !== 'undefined' ? Dealers.managerPick(card.id) : null;   // 舊頁面沒有 mgr.js 時的備援
+      idx = mp != null && card.options[mp] ? mp : Math.max(0, card.options.findIndex(o => o.isDefault));
+      managerDid = mp != null;
+    }
+    // 修漏洞：錢不夠時 Game.spend 失敗卻照樣給好處 → 先檢查，買不起就改選不花錢的選項
+    if (st().coins + 1e-6 < costOf(card.options[idx], P)) { const f = card.options.findIndex(o => costOf(o, P) <= 0); if (f >= 0) idx = f; }
+    const snap = Object.assign({}, P), h0 = st().heat;
+    const res = choose(idx, true);
+    if (managerDid && res && typeof Mgr !== 'undefined') Mgr.logOnline(card, idx, snap, res.happened, st().heat - h0);
   }
 
   // ---- 效果小標（畫面用）：好處綠 fxu、壞處紅 fxd、有機會的事橘 fxr ----
@@ -407,6 +574,12 @@ const P4 = (() => {
     const out = [];
     const chance = preview && f.chance != null;
     const add = (cls, text) => out.push({ cls: chance ? 'fxr' : cls, text: (chance ? '有機會 ' : '') + text });
+    // 企劃 17：roll 預覽時兩邊都寫「有機會 …」（br＝哪一邊，經理紀錄用）；實際套用時由 choose 各自加。later 不預告（老闆 12/21）
+    if (f.t === 'later') return out;
+    if (f.t === 'roll') {
+      if (preview) [['win', f.win], ['lose', f.lose]].forEach(([br, l]) => l.forEach(g => fxTagsOf(g, P, false).forEach(x => out.push({ cls: 'fxr', text: '有機會 ' + x.text, br }))));
+      return out;
+    }
     const heatTag = v => Game.heatVisible() ? add(v > 0 ? 'fxu' : 'fxd', '熱度 ' + sign(v)) : add(v > 0 ? 'fxu' : 'fxd', '來客 ' + sign(v) + '%（' + C().events.preHeatBarBuffMin + ' 分）');
     switch (f.t) {
       case 'coins': if (f.m > 0) add('fxu', '金幣 +' + Fmt.num(coinsOf(f, P))); break;
@@ -443,13 +616,29 @@ const P4 = (() => {
     opt.effects.forEach(f => fxTagsOf(f, P, true).forEach(x => tags.push(x)));
     const pay = opt.effects.reduce((a, f) => a + (f.t === 'coins' && f.m < 0 ? coinsOf(f, P) : 0), 0);
     const cost = costOf(opt, P);
-    return { label: opt.label, isDefault: !!opt.isDefault, tags, pay, cost, afford: st().coins + 1e-6 >= cost };
+    // 有機會的選項（企劃 17、美術規範 25-4）：一種結果一列，win／lose 各自的效果小標（空＝沒事）
+    const rolls = opt.effects.filter(f => f.t === 'roll').map(f => ({
+      win: f.win.reduce((a, g) => a.concat(fxTagsOf(g, P, false)), []),
+      lose: f.lose.reduce((a, g) => a.concat(fxTagsOf(g, P, false)), []),
+    }));
+    return { label: opt.label, isDefault: !!opt.isDefault, tags, rolls, pay, cost, afford: st().coins + 1e-6 >= cost };
   }
-  // 卡片文字：{table}、{guest} 換成實際的桌號與客人名字
+  // 卡片文字：{table}、{guest}、{dealer} 換成實際的桌號、客人名字、荷官名字（荷官被開除 → 「荷官」）
   const casinoName = k => ({ bac: '百家樂桌', bj: '21 點桌', sg: '三公桌', nn: '妞妞桌' })[k] || '娛樂桌';
-  function cardText(card, P) {
-    return card.text.replace(/\{table\}/g, P.casino ? casinoName(P.casino) : (tableName(P.table) || '一張桌')).replace(/\{guest\}/g, typeName(P.guest));
+  function dealerOf(id) { return id && typeof Dealers !== 'undefined' ? Dealers.byId(id) : null; }
+  function dealerName(id) {
+    const d = dealerOf(id);
+    return d ? Dealers.nameOf(d) : C().events.text.dealer;
   }
+  function fillText(s, P, front) {
+    // 名字（桌名、客人、荷官）前後的空格是寫文案時留的，中文句子裡不要（「電玩宅說：」）
+    return String(s).replace(/ ?\{(table|guest|dealer)\} ?/g, '{$1}').replace(/\{table\}/g, P.casino ? casinoName(P.casino) : (tableName(P.table) || (front ? '一張桌' : '')))
+      .replace(/\{guest\}/g, typeName(P.guest))
+      .replace(/\{dealer\}/g, dealerName(P.dealer));   // 找不到荷官（被開除）時寫「荷官」
+  }
+  function cardText(card, P) { return fillText(textsOf(card)[P.tx || 0] || card.text, P, true); }
+  // 後續卡的「前情」一句話（沒有＝''）
+  function prevText(card, P) { return card.prev ? fillText(card.prev, P, true) : ''; }
 
   // ================= 每一步（Sim.step 最後呼叫）=================
   let offlineDue = false;
@@ -475,30 +664,42 @@ const P4 = (() => {
     const cardOpen = typeof P4UI !== 'undefined' && P4UI.cardOpen;
     if (e.pending) {
       if (!cardOpen && !away) e.pending.shown += dt;
-      if (e.pending.shown >= C().events.autoResolveSec && !cardOpen) { autoResolve(); Bus.emit('autoResolved', {}); }
+      // 有場務經理：等 60 秒（「馬上處理」3 秒）；沒請經理：5 分鐘照預設（企劃 15 第 114-1 節）
+      const limit = MG() ? Mgr.waitSec() : C().events.autoResolveSec;
+      if (e.pending.shown >= limit && !cardOpen) { autoResolve(); Bus.emit('autoResolved', {}); }
       return;
     }
     const modal = (typeof UI !== 'undefined' && UI.modalOpen && UI.modalOpen()) || (typeof P10UI !== 'undefined' && P10UI.policyOpen);
-    if (offlineDue && !modal) { offlineDue = false; if (drawCard(true)) return; }
+    if (offlineDue && !modal) { offlineDue = false; if (startDueChain() || drawCard(true)) return; }   // 企劃 17：有到期的後續就先出它
     if (e.nextAt == null) { if (!e.firstDone) scheduleFirstCard(); else e.nextAt = s.onSec + randInterval(); return; }
-    if (s.onSec >= e.nextAt && !modal) { if (!drawCard(false)) e.nextAt = s.onSec + randInterval(); }
+    if (s.onSec >= e.nextAt && !modal) { if (!startDueChain() && !drawCard(false)) e.nextAt = s.onSec + randInterval(); }
   }
-  // 離線回來：離開超過 30 分鐘，收下離線收益後給 1 張「離線安全卡」
+  // 離線回來：離開超過 30 分鐘，收下離線收益後給 1 張「離線安全卡」（只有沒請經理的人；有經理時離線信封由 js/mgr.js 處理）
   function onOffline(awaySec) {
-    if (eventsUnlocked() && awaySec >= C().events.offline.minAwaySec && !E().pending) offlineDue = true;
+    if (eventsUnlocked() && awaySec >= C().events.offline.minAwaySec && !E().pending && !MG()) offlineDue = true;
   }
 
   // ================= 除錯 =================
+  // 除錯：條件不成立時硬開一張（盡量填桌、客人、荷官）
+  function debugCtx(card) {
+    const c = card.cond || {}, sd = seatedDealers()[0];
+    const g = card.guest || (Array.isArray(card.guestPool) ? card.guestPool[0] : null) || (c.collectedAny ? c.collectedAny[0] : (c.collected || (c.collectedAll ? c.collectedAll[0] : null)));
+    const out = { table: sd ? sd.ti : (st().tables.length ? 0 : null), guest: g };
+    if (sd) out.dealer = sd.id;
+    return out;
+  }
   const debug = {
     event(id) {
       const e = E();
       if (!eventsUnlocked()) { st().fameTierLv = Math.max(st().fameTierLv, C().events.unlockFameLv); }
       e.pending = null;
-      if (id) { const card = cardOf(id), ctx = card && (condCtx(card) || { table: st().tables.length ? 0 : null, guest: card.cond.collectedAny ? card.cond.collectedAny[0] : (card.cond.collected || null) }); if (card) { startCard(card, ctx, false); return true; } }
+      if (id) { const card = cardOf(id), ctx = card && (condCtx(card) || debugCtx(card)); if (card) { startCard(card, ctx, false); return true; } }
       e.firstDone = true;
       return drawCard(false);
     },
-    clearCooldown() { E().cooldown = {}; E().recent = []; },
+    clearCooldown() { E().cooldown = {}; E().recent = []; E().seen = {}; E().cats = []; },
+    later(min) { const L = E().later; if (L && min != null) L.at = st().clubAgeSec + min * 60; return L; },   // 企劃 17 測試用：後續提前到期
+    draw(offline) { return drawCard(!!offline); },
     cond(id) { const c = cardOf(id); return c ? condCtx(c) : null; },   // P9 測試用：這張卡現在抽不抽得到、作用在哪
     auto() { return autoResolve(); },                                       // P9 測試用：當作沒處理（經理代處理）
     tierUp() {
@@ -516,7 +717,8 @@ const P4 = (() => {
 
   return {
     typeOf, typeName, needOf, pickType, tableStayTick, M, addHeat, addBuff, tierInfo, nextTierProgress, checkFame,
-    codexOf, got, seeType, isNpc, noName, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, costOf, tableName,
+    codexOf, got, seeType, isNpc, noName, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, prevText, costOf, tableName,
+    textsOf, hasPh, isChainCat, condMisc, seatedDealers, guestOfPool, weighPick, weightOf, pickTx, markSeen, dealerName, fillText,
     tick, onOffline, debug, KIND_NAME, casinoName,
     get managerDid() { return managerDid; },
     get offlineDue() { return offlineDue; },

@@ -61,7 +61,7 @@ const LeftUI = (() => {
     // ---- 撲克段 ----
     if (o.phase >= 2) {
       setTag('lfCash', X(74), o.HY - 3, 'tag cash', '<span class="dot" style="background:#FFC23D"></span>籌碼兌換');
-      o.slots.forEach(s => xpTag(setTag, X, s.k, s.cy));
+      o.slots.forEach(s => (s.k === 'svip' ? svOk() && SvipUI.tag(setTag, X, s.cy) : xpTag(setTag, X, s.k, s.cy)));   // P13i 天字號桌（js/svipui.js）
     } else {
       const y = Math.max(o.HY + 14, Math.min(o.H - 130, o.cam + 24));
       setTag('lfSign2', X(LCX), y, 'bsign', signHtml(2));
@@ -116,11 +116,15 @@ const LeftUI = (() => {
   }
 
   // ================= 面板 =================
-  const KINDS = ['coffee', 'sofa', 'leftBuy', 'xp'];
+  // P13i 天字號桌、分店籌備牌的面板在 js/svipui.js（'svip'、'svipBuy'、'branch'），這裡轉過去
+  const svOk = () => typeof SvipUI !== 'undefined';
+  const isSvK = kind => svOk() && SvipUI.KINDS.includes(kind);
+  const KINDS = ['coffee', 'sofa', 'leftBuy', 'xp', 'svip', 'svipBuy', 'branch'];
   let buyKind = 'coffee', xpKind = 'plo', xpMode = 1;
   const isCasK = k => k === 'sg' || k === 'nn';
   const isXpK = k => xpOn() && XPoker.isKey(k);
   function sheetKey(kind) {
+    if (isSvK(kind)) return SvipUI.sheetKey(kind);
     const l = Left.S;
     if (kind === 'xp') return xpKey();
     if (kind === 'leftBuy' && isXpK(buyKind)) return ['leftBuy', buyKind, XPoker.isOpen(buyKind), XPoker.canOpen(buyKind), XPoker.condsOf(buyKind).map(c => c.ok + c.v).join()].join('|');
@@ -402,13 +406,14 @@ const LeftUI = (() => {
     }
     return false;
   }
-  function build(kind) { return kind === 'xp' ? xpBuild() : kind === 'coffee' ? coffeeBuild() : kind === 'sofa' ? sofaBuild() : buyBuild(); }
+  function build(kind) { if (isSvK(kind)) return SvipUI.build(kind); return kind === 'xp' ? xpBuild() : kind === 'coffee' ? coffeeBuild() : kind === 'sofa' ? sofaBuild() : buyBuild(); }
   function afterRender(kind, sh) {
+    if (isSvK(kind)) { SvipUI.afterRender(kind, sh); return; }
     sh.querySelectorAll('[data-fan]').forEach(b => { if (!b.querySelector('canvas.fan')) b.prepend(fanCanvas(Number(b.dataset.fan))); });
     sh.querySelectorAll('canvas[data-food]').forEach(cv => P5Px.paintFood(cv, cv.dataset.food));
     sh.querySelectorAll('[data-ax]').forEach(el => { el.innerHTML = ''; el.appendChild(LeftPx.axingCanvas(2)); });
   }
-  function update(kind, sh) { if (kind === 'xp') xpUpdate(sh); else if (kind === 'coffee') coffeeUpdate(sh); else if (kind === 'sofa') sofaUpdate(sh); else buyUpdate(sh); }
+  function update(kind, sh) { if (isSvK(kind)) { SvipUI.update(kind, sh); return; } if (kind === 'xp') xpUpdate(sh); else if (kind === 'coffee') coffeeUpdate(sh); else if (kind === 'sofa') sofaUpdate(sh); else buyUpdate(sh); }
   function open(kind, k) {
     if (kind === 'leftBuy') buyKind = k === 'sofa' || k === 'sg' || k === 'nn' || isXpK(k) ? k : 'coffee';
     if (kind === 'xp') { xpKind = isXpK(k) ? k : 'plo'; xpMode = 1; }
@@ -417,6 +422,7 @@ const LeftUI = (() => {
   }
   // 面板裡的點擊（回傳 'render'＝要重畫；true＝處理掉了；false＝不是這裡的）
   function onAct(act, b) {
+    if (svOk()) { const sr = SvipUI.onAct(act, b); if (sr) return sr; }
     const xr = xpAct(act, b);
     if (xr) return xr;
     if (act === 'leftCasOpen') {   // P13b 開三公桌／妞妞桌
@@ -446,10 +452,11 @@ const LeftUI = (() => {
       else UI.toast('金幣不夠');
       return;
     }
-    if (act === 'leftBuy') open('leftBuy', b.dataset.v);
+    if (act === 'leftBuy') { if (b.dataset.v === 'svip') { if (svOk()) SvipUI.open('svipBuy'); return; } open('leftBuy', b.dataset.v); }
   }
   // 點左欄的咖啡櫃、沙發
   function onLeftTap(k) {
+    if (k === 'svip') { if (svOk()) SvipUI.onTap(); return; }   // P13i 天字號桌
     if (isCasK(k)) { if (Casino.isOpen(k)) UI.openCasino(k); else open('leftBuy', k); return; }   // P13b 三公、妞妞
     if (isXpK(k)) { if (!xpOn()) return; if (XPoker.isOpen(k)) open('xp', k); else if (XPoker.canOpen(k) || XPoker.isSecond(k)) open('leftBuy', k); else UI.toast(xpLock(k)); return; }   // P13c 奧馬哈、短牌
     if (Left.S[k] && Left.S[k].built) { open(k); return; }
@@ -461,12 +468,12 @@ const LeftUI = (() => {
   // 提示文字：施工條件達成、完工（js/left.js 的佇列放出來後才出，舊存檔一則一則來）
   const NOTICE_TEXT = { leftP1: () => C().text.p1Ready, leftP1Done: () => C().text.p1Done, leftP2: () => C().text.p2Ready, leftP2Done: () => C().text.p2Done,
     leftSg: () => C().text.sgOpen, leftNn: () => C().text.nnOpen,
-    leftPlo: () => C().text.ploOpen, leftSd: () => C().text.sdOpen, leftPlo2: () => C().text.plo2Open, leftSd2: () => C().text.sd2Open, leftPlo5: () => C().text.plo56.replace('{n}', '5'), leftPlo6: () => C().text.plo56.replace('{n}', '6') };
+    leftPlo: () => C().text.ploOpen, leftSd: () => C().text.sdOpen, leftPlo2: () => C().text.plo2Open, leftSd2: () => C().text.sd2Open, leftSvip: () => C().text.svOpen, leftPlo5: () => C().text.plo56.replace('{n}', '5'), leftPlo6: () => C().text.plo56.replace('{n}', '6') };
   const NOTICE_WHEN = {
     leftP1: () => Left.ready(1), leftP1Done: () => Left.phase() >= 1,
     leftSg: () => Left.phase() >= 1 && casOn() && Casino.canOpen('sg'), leftNn: () => Left.phase() >= 1 && casOn() && Casino.canOpen('nn'),
     leftP2: () => Left.ready(2), leftP2Done: () => Left.phase() >= 2,
-    leftPlo: () => xpOn() && XPoker.canOpen('plo'), leftSd: () => xpOn() && XPoker.canOpen('sd'), leftPlo2: () => xpOn() && XPoker.canOpen('plo2'), leftSd2: () => xpOn() && XPoker.canOpen('sd2'), leftPlo5: () => xpOn() && XPoker.canBuy(5), leftPlo6: () => xpOn() && XPoker.canBuy(6),
+    leftPlo: () => xpOn() && XPoker.canOpen('plo'), leftSd: () => xpOn() && XPoker.canOpen('sd'), leftPlo2: () => xpOn() && XPoker.canOpen('plo2'), leftSd2: () => xpOn() && XPoker.canOpen('sd2'), leftSvip: () => typeof Svip !== 'undefined' && Svip.canOpen(), leftPlo5: () => xpOn() && XPoker.canBuy(5), leftPlo6: () => xpOn() && XPoker.canBuy(6),
   };
   const hintWhen = id => on() && !!st() && !!NOTICE_WHEN[id] && Left.noticeShown(id) && NOTICE_WHEN[id]();
   const hintText = id => NOTICE_TEXT[id] ? NOTICE_TEXT[id]() : '';
@@ -479,6 +486,7 @@ const LeftUI = (() => {
       if (e.id === 'leftSg' || e.id === 'leftNn') { const k = e.id === 'leftSg' ? 'sg' : 'nn'; Scene.leftPing((k === 'sg' ? '三公桌' : '妞妞桌') + '開放', Scene.casinoPoint(k).y, '左欄娛樂段'); }
       const xk = { leftPlo: 'plo', leftSd: 'sd', leftPlo2: 'plo2', leftSd2: 'sd2' }[e.id];
       if (xk) { const k = xk; Scene.leftPing(XPoker.nameOf(k) + '開放', Scene.leftPoint(k).y + 30, '左欄撲克段'); }
+      if (e.id === 'leftSvip') Scene.leftPing(C().svip.name + '開放', Scene.leftPoint('svip').y + 30, '左欄撲克段', 'sv');   // P13i
       if (e.id === 'leftPlo5' || e.id === 'leftPlo6') Scene.leftPing('奧馬哈 ' + e.id.slice(-1) + ' 張可以買了', Scene.leftPoint('plo').y + 30, '點奧馬哈桌');
     });
     // P13c 奧馬哈、短牌的抽水跳字（左欄）；大底池跳大字

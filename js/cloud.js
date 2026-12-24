@@ -60,7 +60,7 @@ const Cloud = (() => {
     }
     const wrap = (db, uid) => {
       const u = db.users[uid];
-      return u ? { uid, isAnonymous: !u.email, email: u.email || null } : null;
+      return u ? { uid, isAnonymous: !u.email, email: u.email || null, created: u.at || null } : null;   // T4 created：帳號建立時間（舊的模擬帳號沒有 → null）
     };
     const newUid = () => 'mock_' + Math.random().toString(36).slice(2, 12);
     // P7：模擬 Firestore 規則「只有本人能寫自己的資料」：動作的 uid 一定要是目前登入的人
@@ -72,6 +72,8 @@ const Cloud = (() => {
     const DAY = 86400000;
     const isG = (db, uid) => !!(db.users[uid] && db.users[uid].email);
     const idOf = (db, id, uid) => ID_RE.test(String(id)) && !!db.ids[id] && db.ids[id].uid === uid;
+    // T1／T9 規則 isBanned()：banned/{uid}.until 還沒到（模擬後端時間存毫秒）
+    const isBanned = (db, uid) => { const b = (db.banned || {})[uid]; return !!(b && b.until > Date.now()); };
     // 規則 pendingReq(a, b)：a 送給 b 的申請還在等、沒過 7 天
     const pendingReq = (db, a, b, now) => { const r = db.freq[reqKey(a, b)]; return !!r && r.st === 'p' && r.at > now - REQ_EXP_DAYS * DAY; };
     const edge = (db, a, b) => !!(db.friends[a] && db.friends[a][b]);
@@ -199,7 +201,7 @@ const Cloud = (() => {
       // 恢復這台裝置上次登入的人（不需要網路，就像 Firebase 會記住登入狀態）
       async restore() { if (stuckOffline) return null; const uid = session.get(); if (!uid) return null; const db = readDb(); return wrap(db, uid) || null; },
       async signInAnon() {
-        return op(db => { const uid = newUid(); db.users[uid] = { email: null }; session.set(uid); return wrap(db, uid); });
+        return op(db => { const uid = newUid(); db.users[uid] = { email: null, at: Date.now() }; session.set(uid); return wrap(db, uid); });
       },
       // 綁定 Google：保留同一個 uid。若這個 Google 帳號已經是別人的 → 改登入那個帳號（switched）
       async linkGoogle(cur) {
@@ -211,7 +213,7 @@ const Cloud = (() => {
             session.set(owner);
             return { switched: true, user: wrap(db, owner) };
           }
-          db.users[cur.uid] = { email };
+          db.users[cur.uid] = Object.assign({}, db.users[cur.uid], { email });
           db.emails[email] = cur.uid;
           return { ok: true, user: wrap(db, cur.uid) };
         });
@@ -222,7 +224,7 @@ const Cloud = (() => {
         if (!email) return { cancelled: true };
         return op(db => {
           let uid = db.emails[email];
-          if (!uid || !db.users[uid]) { uid = newUid(); db.users[uid] = { email }; db.emails[email] = uid; }
+          if (!uid || !db.users[uid]) { uid = newUid(); db.users[uid] = { email, at: Date.now() }; db.emails[email] = uid; }
           session.set(uid);
           return { ok: true, user: wrap(db, uid) };
         });
@@ -235,15 +237,20 @@ const Cloud = (() => {
           return { data: JSON.parse(d.data), simServerTime: d.simServerTime, updatedAt: d.updatedAt, v: d.v };
         });
       },
-      async save(uid, dataStr, simServerTime, allow) {
+      // fixId（T14）：同一筆交易把這張補償單標成已領（單子不是「待領」→ 整筆不寫，丟出 code='fix-gone'）
+      async save(uid, dataStr, simServerTime, allow, fixId) {
         return op(db => {
           if (!db.users[uid]) throw err('permission-denied', '帳號不存在');
           const old = db.saves[uid];
+          const now = Date.now();
+          const f = fixId ? ((db.fix || {})[uid] || {})[fixId] : null;
+          if (fixId && (!f || f.st !== 'wait')) throw Object.assign(err('fix-gone', '這張補償單已經處理過了'), { notSent: true });
+          if (fixId && !(now < f.exp)) deny('補償單過期了');
           if (allow && old && docNewer(old.v)) throw newerErr();
           if (verShrinks(old)) deny('存檔版本不能變小');
-          if (allow && !canOverwrite(old && old.data, allow)) throw err('conflict', '雲端有別台裝置的新進度');
-          const now = Date.now();
+          if (allow && !canOverwrite(old && old.data, allow, dataStr)) throw err('conflict', '雲端有別台裝置的新進度');
           db.saves[uid] = { data: dataStr, simServerTime, updatedAt: now, v: A.saveVersion };
+          if (f) { f.st = 'done'; f.doneAt = now; }
           return now;
         });
       },
@@ -292,6 +299,7 @@ const Cloud = (() => {
       async putPublic(uid, doc) {
         return op(db => {
           own(uid); soc(db);
+          if (isBanned(db, uid)) deny('停權中不能上榜');
           if (!publicOk(doc) || !db.ids[doc.id] || db.ids[doc.id].uid !== uid) throw err('permission-denied', '公開資料格式不對');
           db.pub[uid] = Object.assign({}, doc, { updatedAt: Date.now() });
         });
@@ -328,6 +336,7 @@ const Cloud = (() => {
         return op(db => {
           own(uid); soc(db);
           const now = Date.now();
+          if (isBanned(db, uid)) deny('停權中不能送好友申請');
           if (!isG(db, uid)) deny('訪客不能送申請');
           if (!to || to === uid || !idOf(db, fromId, uid) || !idOf(db, toId, to)) deny('ID 要和帳號對得上');
           if (edge(db, uid, to)) deny('已經是好友');
@@ -413,6 +422,7 @@ const Cloud = (() => {
         return op(db => {
           own(from); soc(db); db.inbox = db.inbox || {};
           const now = Date.now();
+          if (isBanned(db, from)) throw err('permission-denied', '停權中不能互助');
           if (!db.users[from] || !db.users[from].email) throw err('permission-denied', '訪客不能互助');
           if (!to || to === from) throw err('permission-denied', '不能送給自己');
           // 互加檢查：我加了他、他也加了我
@@ -432,6 +442,7 @@ const Cloud = (() => {
         return op(db => {
           own(me); raidDb(db);
           const now = Date.now(), day = twDay(now), L = CONFIG_RAID.limits;
+          if (isBanned(db, me)) throw err('permission-denied', '停權中不能踢館');
           const sb = db.rshield[to];
           if (doc.t !== 'rv' && sb && sb.last > now - L.shieldHours * HOUR) throw err('shield', '對方保護中');   // P12 補充 2：復仇不管保護
           if (sb && sb.day === day && sb.wins >= L.maxLossesPerDay) throw err('full', '對方今天被踢滿了');
@@ -481,20 +492,174 @@ const Cloud = (() => {
             .sort((a, b) => b[field] - a[field]).slice(0, n);
         });
       },
+      // ---- T4 玩家摘要 players/{uid}、T12 自動備份 savebak/{uid}/b/{格}（照 firestore.rules 同樣的檢查）----
+      // 時間欄位（first、last、lostAt、at）模擬後端存毫秒數字
+      async getPlayer(uid) { return op(db => { own(uid); const p = db.players && db.players[uid]; return p ? Object.assign({}, p) : null; }); },
+      async putPlayer(uid, doc) {
+        return op(db => {
+          own(uid); db.players = db.players || {};
+          const now = Date.now(), old = db.players[uid];
+          const why = playerBad(doc, now);
+          if (why) deny(why);
+          if (old && old.first !== doc.first) deny('第一次出現的時間不能改');
+          if (old && !(old.last < now - PLAYER_GAP_MS)) deny('最快 10 分鐘寫一次');
+          db.players[uid] = Object.assign({}, doc, { last: now });
+        });
+      },
+      async putBak(uid, slot, doc) {
+        return op(db => {
+          own(uid); db.bak = db.bak || {};
+          const now = Date.now(), mine = db.bak[uid] = db.bak[uid] || {}, old = mine[slot];
+          const why = bakBad(slot, doc);
+          if (why) deny(why);
+          if (old && slot[0] === 'd' && !(old.at < now - BAK_DAY_GAP_MS)) deny('每日備份一天只能蓋一次');
+          mine[slot] = Object.assign({}, doc, { at: now });
+        });
+      },
+      async deleteTrack(uid) { return op(db => { own(uid); if (db.players) delete db.players[uid]; if (db.bak) delete db.bak[uid]; }); },
+      // ---- T14 補償單 fix/{uid}/items/{id}（照 firestore.rules：本人只能讀自己的、只能把「待領」改成已領 done／不要 no，過期不能改）----
+      // 時間欄位（at、exp、doneAt）模擬後端存毫秒數字；單子由 GM 後台開（測試直接放進模擬雲端 db.fix[uid][id]）
+      async fixList(uid) {
+        return op(db => {
+          own(uid);
+          const m = (db.fix || {})[uid] || {};
+          return Object.keys(m).filter(id => m[id] && m[id].st === 'wait').map(id => Object.assign({}, m[id], { id }));
+        });
+      },
+      async fixGet(uid, id) {
+        return op(db => { own(uid); const f = ((db.fix || {})[uid] || {})[id]; return f ? Object.assign({}, f, { id }) : null; });
+      },
+      // T15 還原單要還原的那份（gmbak/{uid}/b/{id}；規則：本人只能讀自己的那一份）
+      async fixBak(uid, id) {
+        return op(db => { own(uid); const x = ((db.gmbak || {})[uid] || {})[id]; return x ? Object.assign({}, x) : null; });
+      },
+      async fixMark(uid, id, st) {
+        return op(db => {
+          own(uid);
+          const f = ((db.fix || {})[uid] || {})[id], now = Date.now();
+          if (!f || f.st !== 'wait' || !['done', 'no'].includes(st) || !(now < f.exp)) deny('不能改這張補償單');
+          if (f.kind === 'takeback' && st !== 'done') deny('更正單不能不要');
+          f.st = st; f.doneAt = now;
+        });
+      },
+      // ---- T6 回報 feedback/{uid}_{day}_{0～4}＋截圖 feedbackimg、GM 來信 mail/{uid}/items（照 firestore.rules 同樣的檢查）----
+      // 時間欄位（at、replyAt）模擬後端存毫秒數字；GM 的回覆、信件由測試直接放進模擬雲端（db.fb[id].reply、db.mail[uid][id]）
+      async fbSend(uid, id, doc, img) {
+        return op(db => {
+          own(uid); db.fb = db.fb || {}; db.fbimg = db.fbimg || {};
+          const now = Date.now(), day = twDay(now);
+          if (isBanned(db, uid) && doc && doc.kind !== 'appeal') deny('停權中只能送停權申訴');
+          if (![0, 1, 2, 3, 4].map(n => uid + '_' + day + '_' + n).includes(id)) deny('文件 ID 不對（一天最多 5 則）');
+          if (db.fb[id]) deny('這一格今天已經用過了');
+          const why = fbBad(uid, doc);
+          if (why) deny(why);
+          if (doc.shot !== (img != null)) deny('有沒有截圖對不上');
+          if ('gid' in doc && !idOf(db, doc.gid, uid)) deny('遊戲 ID 不是自己的');
+          if (img != null && !(typeof img === 'string' && img.length <= FB_IMG_MAX && /^data:image\/jpeg;base64,/.test(img))) deny('截圖不對');
+          db.fb[id] = Object.assign({}, doc, { at: now });
+          if (img != null) db.fbimg[id] = { uid, img };
+        });
+      },
+      async fbMine(uid) {
+        // 同真後端：只看最近 mineDays 天（文件 ID 從那天開始），照文件 ID 由小到大取前 mineDays×5 則
+        const from = fbFrom(uid, CONFIG_FB.mineDays), n = CONFIG_FB.mineDays * CONFIG_FB.perDay;
+        return op(db => { own(uid); const m = db.fb || {}; return Object.keys(m).filter(id => m[id].uid === uid && id >= from).sort().slice(0, n).map(id => Object.assign({}, m[id], { id })); });
+      },
+      async mailList(uid, n) {
+        return op(db => {
+          own(uid);
+          const m = (db.mail || {})[uid] || {};
+          return Object.keys(m).map(id => Object.assign({}, m[id], { id })).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, n);
+        });
+      },
+      async mailUnread(uid) {
+        return op(db => { own(uid); const m = (db.mail || {})[uid] || {}; return Math.min(100, Object.keys(m).filter(id => m[id].seen === false).length); });
+      },
+      async mailSeen(uid, id) {
+        return op(db => { own(uid); const x = ((db.mail || {})[uid] || {})[id]; if (!x) deny('沒有這封信'); x.seen = true; });
+      },
+      // ---- T8 線上公告 app/live（登入的人都能讀）、T9 自己的停權 banned/{uid}（只有本人能讀）；時間存毫秒。GM 寫的由測試直接放進模擬雲端 ----
+      async liveGet() { return op(db => { signedIn(); const d = (db.app || {}).live; return d ? Object.assign({}, d) : null; }); },
+      async banGet(uid) { return op(db => { own(uid); const b = (db.banned || {})[uid]; return b ? Object.assign({}, b) : null; }); },
+      // 刪帳號：自己的回報、截圖、信件
+      async deleteFb(uid) {
+        return op(db => {
+          own(uid);
+          Object.keys(db.fb || {}).forEach(id => { if (db.fb[id].uid === uid) { delete db.fb[id]; if (db.fbimg) delete db.fbimg[id]; } });
+          if (db.mail) delete db.mail[uid];
+        });
+      },
       // 除錯用：直接把一份存檔放到雲端（測衝突）
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
     };
   }
 
+  // ---- T4／T12 格式檢查（和 firestore.rules 的 validPlayer、validBak 一樣；模擬後端拿來擋，真後端由規則擋）----
+  const PLAYER_GAP_MS = 10 * 60000, BAK_DAY_GAP_MS = 20 * 3600000;
+  const PLAYER_KEYS = ['first', 'days', 'ver', 'fmt', 'plat', 'g', 'life', 'coins', 'hands', 'tier', 'tables', 'play', 'rate'];
+  const PLAYER_OPT = ['gid', 'name', 'dbg', 'open', 'lostAt', 'lost'];
+  const BAK_KEYS = ['data', 'v', 'why', 'life', 'coins', 'open', 'sst'];
+  const BAK_WHY = ['day', 'adopt', 'pick', 'upgrade', 'fix', 'restore'];   // T15：restore＝套用還原單前
+  const BAK_SLOTS = ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'e0', 'e1', 'e2', 'e3', 'e4'];
+  const isNum = v => typeof v === 'number' && Number.isFinite(v);
+  function playerBad(d, now) {
+    if (!d || typeof d !== 'object') return '資料不對';
+    const ks = Object.keys(d);
+    if (!PLAYER_KEYS.every(k => ks.includes(k)) || !ks.every(k => PLAYER_KEYS.includes(k) || PLAYER_OPT.includes(k))) return '欄位不對';
+    if (!isNum(d.first) || d.first > now) return 'first 不對';
+    if (!Array.isArray(d.days) || d.days.length < 1 || d.days.length > 60) return 'days 不對';
+    if (typeof d.ver !== 'string' || d.ver.length > 20 || typeof d.plat !== 'string' || d.plat.length > 20) return '版本、平台不對';
+    if (!isInt(d.fmt) || typeof d.g !== 'boolean' || !isInt(d.tier) || !isInt(d.tables)) return '型別不對';
+    if (!['life', 'coins', 'hands', 'play', 'rate'].every(k => isNum(d[k]))) return '數字不對';
+    if ('gid' in d && !(typeof d.gid === 'string' && ID_RE.test(d.gid))) return '遊戲 ID 不對';
+    if ('name' in d && !okStr(d.name, 80)) return '店名不對';
+    if ('dbg' in d && typeof d.dbg !== 'boolean') return 'dbg 不對';
+    if ('open' in d && !(typeof d.open === 'string' && d.open.length <= 200)) return 'open 不對';
+    if ('lostAt' in d && !(isNum(d.lostAt) && d.lostAt <= now)) return 'lostAt 不對';
+    if ('lost' in d && !(typeof d.lost === 'string' && d.lost.length <= 200)) return 'lost 不對';
+    return '';
+  }
+  function bakBad(slot, d) {
+    if (!/^(d[0-6]|e[0-4])$/.test(String(slot))) return '備份格不對';
+    if (!d || typeof d !== 'object') return '欄位不對';
+    const { fix, ...rest } = d;                       // T15：fix（套用哪張單之前的備份）可有可無
+    if (!has(rest, BAK_KEYS) || ('fix' in d && !(typeof fix === 'string' && fix.length >= 1 && fix.length <= 40))) return '欄位不對';
+    if (typeof d.data !== 'string' || d.data.length > 200000) return '備份太大';
+    if (!isInt(d.v) || d.v < 1 || d.v > 100 || !BAK_WHY.includes(d.why)) return '版本、原因不對';
+    if (!isNum(d.life) || !isNum(d.coins) || !isNum(d.sst) || typeof d.open !== 'string' || d.open.length > 200) return '摘要不對';
+    return '';
+  }
+
+  // ---- T6 回報格式（和 firestore.rules 的 feedback 一樣）----
+  const FB_KEYS = ['uid', 'kind', 'text', 'ver', 'plat', 'shot', 'st'], FB_OPT = ['scr', 'gid'], FB_KINDS = ['bug', 'idea', 'report', 'other', 'appeal'];   // T9 appeal＝停權申訴
+  const FB_IMG_MAX = 280000;   // 截圖（data URL 字串）最長幾個字，同規則
+  function fbBad(uid, d) {
+    if (!d || typeof d !== 'object') return '資料不對';
+    const ks = Object.keys(d);
+    if (!FB_KEYS.every(k => ks.includes(k)) || !ks.every(k => FB_KEYS.includes(k) || FB_OPT.includes(k))) return '欄位不對';
+    if (d.uid !== uid) return 'uid 要是自己';
+    if (!FB_KINDS.includes(d.kind)) return '類別不對';
+    if (typeof d.text !== 'string' || [...d.text].length < 10 || d.text.length > 1000) return '內容要 10～1000 字';
+    if (typeof d.ver !== 'string' || d.ver.length > 20 || typeof d.plat !== 'string' || d.plat.length > 200) return '版本、裝置不對';
+    if ('scr' in d && !(typeof d.scr === 'string' && d.scr.length <= 40)) return '畫面不對';
+    if ('gid' in d && !(typeof d.gid === 'string' && ID_RE.test(d.gid))) return '遊戲 ID 不對';
+    if (typeof d.shot !== 'boolean' || d.st !== 'new') return '狀態不對';
+    return '';
+  }
+
   // ---- P7 公開資料格式（和 firestore.rules 的 validPublic 一樣；模擬後端拿來擋，真後端由規則擋）----
   const ID_RE = /^[1-9][0-9]{7}$/;
+  // 「我的回報」查詢的起點：{uid}_{最近 days 天的第一天}（遊戲日，早上 5:00 換日）
+  const fbFrom = (uid, days) => uid + '_' + twDay((serverEstimate() != null ? serverEstimate() : Date.now()) - (days - 1) * 86400000);   // 和「今天」同一個伺服器時間估計（手機時鐘偏差大也不會錯）
   const LOOK_RE = /^v1;[1-7]\.[0-9](,[1-7]\.[0-9]){0,7};c([0-9]|1[0-5])$/;   // P13b：c 旗標 0～15（1 21 點、2 百家樂、4 三公、8 妞妞）
   const AV_RE = /^v1(-[0-9]{1,2}){8}$/;
   const PUB_KEYS = ['id', 'name', 'ownerName', 'life', 'look', 'av', 'codexMask', 'tierLv', 'tables', 'days', 'v'];
-  const PUB_OPT = ['ex', 'dn', 'fn', 'rq', 'cash', 'df', 'gl', 'ad'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數；P12 踢館 cash 現金、df 防守 %、gl 保全等級、ad 王牌荷官
+  const PUB_OPT = ['ex', 'dn', 'fn', 'rq', 'cash', 'df', 'gl', 'ad', 'lf'];   // P9 修正 2：可有可無（舊版 v1 沒有）；P11c fn＝好友人數、rq＝等我回覆的申請數；P12 踢館 cash 現金、df 防守 %、gl 保全等級、ad 王牌荷官
   // P11c 好友申請的天數（和 firestore.rules 一樣；要改兩邊一起改）
   const REQ_EXP_DAYS = 7, REQ_COOL_DAYS = 3;
   const EX_RE = /^v2;a[01];f[0-9]{1,2}\.[0-9]{1,2};g[0-9]\.[0-9]$/;
+  // P13i 左欄（和 firestore.rules 的 validPublicExtra 一樣；格式說明在 js/social.js lfStr）
+  const LF_RE = /^v1;p[0-2];b[0-2];f[01][01];s[n0-9][.][n0-9];x(n|[0-9][0-9][rw])([.](n|[0-9][0-9][rw])){0,7};h[n0-9][.][n0-9](;[a-z][0-9a-z.]{0,30}){0,4}$/;
   const utf8Len = s => new TextEncoder().encode(s).length;
   const okStr = (s, maxBytes) => typeof s === 'string' && s.length >= 1 && utf8Len(s) <= maxBytes && !/[<>"\\\n\r]/.test(s);
   const isInt = v => typeof v === 'number' && Number.isInteger(v);
@@ -504,6 +669,7 @@ const Cloud = (() => {
     if (!PUB_KEYS.every(k => ks.includes(k)) || !ks.every(k => PUB_KEYS.includes(k) || PUB_OPT.includes(k))) return false;
     if ('ex' in d && !(typeof d.ex === 'string' && EX_RE.test(d.ex))) return false;
     if ('dn' in d && !okStr(d.dn, 400)) return false;
+    if ('lf' in d && !(typeof d.lf === 'string' && d.lf.length <= 200 && LF_RE.test(d.lf))) return false;
     if (['fn', 'rq'].some(k => k in d && !(isInt(d[k]) && d[k] >= 0 && d[k] <= 999))) return false;
     // P12 踢館（和 firestore.rules 的 validPublicExtra 一樣）
     if ('cash' in d && !(typeof d.cash === 'number' && Number.isFinite(d.cash) && d.cash >= 0 && d.cash < 1e18)) return false;
@@ -549,10 +715,14 @@ const Cloud = (() => {
   const newerErr = () => err('newer', '雲端存檔比這個網頁新');
 
   // 雲端那份（data 字串）可不可以蓋掉：雲端沒有、舊格式沒有 saveId、或 saveId 在 allow 名單裡
-  function canOverwrite(dataStr, allow) {
+  // newStr（T15）：要寫上去的那份。雲端那份「還原次數」比較大＝老闆幫他還原過、這台是還原前的舊進度 → 不能蓋（重新比對會換成雲端那份）
+  function canOverwrite(dataStr, allow, newStr) {
     if (!dataStr) return true;
-    let cid = null;
-    try { cid = JSON.parse(dataStr).saveId || null; } catch (e) { return true; }
+    let c = null;
+    try { c = JSON.parse(dataStr); } catch (e) { return true; }
+    const rn = x => (x && Number.isInteger(x.restoreN) && x.restoreN > 0 ? x.restoreN : 0);
+    if (newStr) { let n = null; try { n = JSON.parse(newStr); } catch (e) { n = null; } if (rn(c) > rn(n)) return false; }
+    const cid = (c && c.saveId) || null;
     return !cid || allow.includes(cid);
   }
 
@@ -583,7 +753,8 @@ const Cloud = (() => {
     const fdoc = (a, b) => db.collection('users').doc(a).collection('friends').doc(b);   // a 的好友清單裡的 b
     const rdoc = (a, b) => db.collection('freq').doc(a + '_' + b);                       // P11c a 送給 b 的好友申請
     let off = false;
-    const wrap = u => u ? { uid: u.uid, isAnonymous: u.isAnonymous, email: u.email || (u.providerData[0] && u.providerData[0].email) || null } : null;
+    const wrap = u => u ? { uid: u.uid, isAnonymous: u.isAnonymous, email: u.email || (u.providerData[0] && u.providerData[0].email) || null,
+      created: (u.metadata && Date.parse(u.metadata.creationTime)) || null } : null;   // T4 created：帳號建立時間
     const popupCancelled = e => e && (e.code === 'auth/popup-closed-by-user' || e.code === 'auth/cancelled-popup-request');
     return {
       mode: 'real',
@@ -619,24 +790,29 @@ const Cloud = (() => {
       },
       // 有 allow → 用交易（transaction）：讀雲端那份、確認可以蓋掉才寫入，兩步一起成功或一起失敗。
       // 交易在沒網路時會直接失敗，不會像 set() 一樣排隊、等連線後才把舊進度送出去
-      async save(uid, dataStr, simServerTime, allow) {
+      // fixId（T14）：同一筆交易把補償單 fix/{uid}/items/{fixId} 標成已領；單子不是「待領」→ 整筆不寫（code='fix-gone'）
+      async save(uid, dataStr, simServerTime, allow, fixId) {
         const ref = db.collection('saves').doc(uid);
+        const fref = fixId ? db.collection('fix').doc(uid).collection('items').doc(fixId) : null;
         const doc = () => ({ data: dataStr, updatedAt: FV.serverTimestamp(), simServerTime, v: A.saveVersion });
         if (!allow) { await withTimeout(ref.set(doc())); return Date.now(); }
         let sent = false, dead = false;       // sent：送出過寫入（結果不明時，雲端可能收到了；SDK 自己重試也不能改回 false）；dead：等太久放棄了，之後不准再送
         try {
           await withTimeout(db.runTransaction(async tx => {
             const snap = await tx.get(ref);
+            const fsnap = fref ? await tx.get(fref) : null;
             if (dead) throw err('timeout', '連線逾時');
+            if (fref && (!fsnap.exists || fsnap.get('st') !== 'wait')) throw err('fix-gone', '這張補償單已經處理過了');
             if (snap.exists && docNewer(snap.get('v'))) throw newerErr();
-            if (snap.exists && !canOverwrite(snap.get('data'), allow)) throw err('conflict', '雲端有別台裝置的新進度');
+            if (snap.exists && !canOverwrite(snap.get('data'), allow, dataStr)) throw err('conflict', '雲端有別台裝置的新進度');
             tx.set(ref, doc());
+            if (fref) tx.update(fref, { st: 'done', doneAt: FV.serverTimestamp() });
             sent = true;
           }));
         } catch (e) {
           dead = true;
           // 確定沒寫進去：還沒送到寫入那一步、或伺服器明確拒絕（額度用完、規則不准）
-          if (e && typeof e === 'object') { try { e.notSent = !sent || e.code === 'resource-exhausted' || e.code === 'permission-denied'; } catch (e2) { /* 忽略 */ } }
+          if (e && typeof e === 'object') { try { e.notSent = !sent || e.code === 'resource-exhausted' || e.code === 'permission-denied' || e.code === 'fix-gone'; } catch (e2) { /* 忽略 */ } }
           throw e;
         }
         return Date.now();
@@ -855,6 +1031,103 @@ const Cloud = (() => {
         const q = await withTimeout(db.collection('raidweek').doc(String(w)).collection('p').orderBy(field, 'desc').limit(n).get());
         return q.docs.map(x => { const v = x.data(); return { uid: x.id, rw: v.rw, rb: v.rb, at: v.at && v.at.toMillis ? v.at.toMillis() : 0 }; });
       },
+      // ---- T4 玩家摘要、T12 自動備份（規則見 firestore.rules 的 players、savebak）----
+      // 時間欄位外面一律用毫秒：讀回來轉毫秒，寫入時轉成 Firestore 的時間（last／at 用伺服器時間）
+      async getPlayer(uid) {
+        const s = await withTimeout(db.collection('players').doc(uid).get({ source: 'server' }));
+        if (!s.exists) return null;
+        const v = s.data(), ms = x => (x && x.toMillis ? Math.floor(x.toMillis()) : null);   // 取整數毫秒（寫的時候也是整數，前後才對得上）
+        return Object.assign({}, v, { first: ms(v.first), last: ms(v.last) }, v.lostAt ? { lostAt: ms(v.lostAt) } : {});
+      },
+      async putPlayer(uid, doc) {
+        const TS = firebase.firestore.Timestamp;
+        const d = Object.assign({}, doc, { first: TS.fromMillis(Math.floor(doc.first)), last: FV.serverTimestamp() });
+        if (doc.lostAt != null) d.lostAt = TS.fromMillis(Math.floor(doc.lostAt));
+        await withTimeout(db.collection('players').doc(uid).set(d));
+      },
+      async putBak(uid, slot, doc) {
+        await withTimeout(db.collection('savebak').doc(uid).collection('b').doc(slot).set(Object.assign({}, doc, { at: FV.serverTimestamp() })));
+      },
+      // 刪帳號：玩家摘要＋12 格備份（固定格名，不用先讀清單；沒有的格子刪了也不會錯）
+      async deleteTrack(uid) {
+        const b = db.batch();
+        b.delete(db.collection('players').doc(uid));
+        BAK_SLOTS.forEach(k => b.delete(db.collection('savebak').doc(uid).collection('b').doc(k)));
+        await withTimeout(b.commit());
+      },
+      // ---- T14 補償單（規則見 firestore.rules 的 fix）：只讀「待領」的；時間轉成毫秒 ----
+      async fixList(uid) {
+        const q = await withTimeout(db.collection('fix').doc(uid).collection('items').where('st', '==', 'wait').get({ source: 'server' }));
+        const ms = x => (x && x.toMillis ? Math.floor(x.toMillis()) : 0);
+        return q.docs.map(x => { const v = x.data(); return Object.assign({}, v, { id: x.id, at: ms(v.at), exp: ms(v.exp), doneAt: v.doneAt ? ms(v.doneAt) : null }); });
+      },
+      async fixGet(uid, id) {
+        const x = await withTimeout(db.collection('fix').doc(uid).collection('items').doc(id).get({ source: 'server' }));
+        if (!x.exists) return null;
+        const v = x.data(), ms = t => (t && t.toMillis ? Math.floor(t.toMillis()) : 0);
+        return Object.assign({}, v, { id: x.id, at: ms(v.at), exp: ms(v.exp), doneAt: v.doneAt ? ms(v.doneAt) : null });
+      },
+      // T15 還原單要還原的那份（gmbak/{uid}/b/{id}）。時間轉毫秒
+      async fixBak(uid, id) {
+        const x = await withTimeout(db.collection('gmbak').doc(uid).collection('b').doc(id).get({ source: 'server' }));
+        if (!x.exists) return null;
+        const v = x.data(), ms = t => (t && t.toMillis ? Math.floor(t.toMillis()) : typeof t === 'number' ? t : 0);
+        return { data: typeof v.data === 'string' ? v.data : '', v: v.v, sst: typeof v.sst === 'number' ? v.sst : 0, saveAt: ms(v.saveAt), at: ms(v.at) };
+      },
+      async fixMark(uid, id, st) {
+        await withTimeout(db.collection('fix').doc(uid).collection('items').doc(id).update({ st, doneAt: FV.serverTimestamp() }));
+      },
+      // ---- T6 回報＋截圖（同一批寫入：規則要求截圖跟那則回報同時建立）、GM 來信（規則見 firestore.rules 的 feedback、feedbackimg、mail）----
+      async fbSend(uid, id, doc, img) {
+        const b = db.batch();
+        b.set(db.collection('feedback').doc(id), Object.assign({}, doc, { at: FV.serverTimestamp() }));
+        if (img != null) b.set(db.collection('feedbackimg').doc(id), { uid, img });
+        await withTimeout(b.commit(), 40);   // 截圖最多約 200KB，慢的網路要久一點
+      },
+      // 自己的回報：一定要帶 where uid == 我（規則只讓玩家讀自己的）。
+      //   只拿最近 mineDays 天：文件 ID ＝ {uid}_{遊戲日}_{n}，用「文件 ID ≥ {uid}_{那天}」篩，一天最多 5 則 → 最多 mineDays×5 則，limit 剛好全拿到（含今天用掉的格子）。
+      //   不寫 orderBy：「等於＋文件 ID 範圍（由小到大）」用 Firestore 自動建的單欄索引就夠，不用另外建索引；拿回來自己依時間排
+      async fbMine(uid) {
+        const from = fbFrom(uid, CONFIG_FB.mineDays), n = CONFIG_FB.mineDays * CONFIG_FB.perDay;
+        const q = await withTimeout(db.collection('feedback').where('uid', '==', uid).where(firebase.firestore.FieldPath.documentId(), '>=', from).limit(n).get({ source: 'server' }));
+        const ms = x => (x && x.toMillis ? Math.floor(x.toMillis()) : 0);
+        return q.docs.map(x => { const v = x.data(); return Object.assign({}, v, { id: x.id, at: ms(v.at), replyAt: v.replyAt ? ms(v.replyAt) : null }); });
+      },
+      async mailList(uid, n) {
+        const q = await withTimeout(db.collection('mail').doc(uid).collection('items').orderBy('at', 'desc').limit(n).get({ source: 'server' }));
+        const ms = x => (x && x.toMillis ? Math.floor(x.toMillis()) : 0);
+        return q.docs.map(x => { const v = x.data(); return Object.assign({}, v, { id: x.id, at: ms(v.at) }); });
+      },
+      // 未讀幾封：只查 seen == false（沒有未讀時只算 1 次讀取）
+      async mailUnread(uid) {
+        const q = await withTimeout(db.collection('mail').doc(uid).collection('items').where('seen', '==', false).limit(100).get({ source: 'server' }));
+        return q.size;
+      },
+      async mailSeen(uid, id) { await withTimeout(db.collection('mail').doc(uid).collection('items').doc(id).update({ seen: true })); },
+      // ---- T8 線上公告 app/live、T9 自己的停權 banned/{uid}（各 1 次讀取；時間轉毫秒）----
+      async liveGet() {
+        const x = await withTimeout(db.collection('app').doc('live').get({ source: 'server' }));
+        if (!x.exists) return null;
+        const v = x.data(), ms = t => (t && t.toMillis ? Math.floor(t.toMillis()) : null);
+        return Object.assign({}, v, { newsFrom: ms(v.newsFrom), newsTo: ms(v.newsTo), newsAt: ms(v.newsAt) });
+      },
+      async banGet(uid) {
+        const x = await withTimeout(db.collection('banned').doc(uid).get({ source: 'server' }));
+        if (!x.exists) return null;
+        const v = x.data(), ms = t => (t && t.toMillis ? Math.floor(t.toMillis()) : null);
+        return Object.assign({}, v, { until: ms(v.until), at: ms(v.at), liftAt: ms(v.liftAt) });
+      },
+      // 刪帳號：先列出自己的回報（有截圖的才刪截圖：規則要讀得到那份才准刪，不存在的刪不掉）、信件，再一批刪
+      async deleteFb(uid) {
+        const [fq, mq] = await Promise.all([
+          withTimeout(db.collection('feedback').where('uid', '==', uid).get({ source: 'server' })),
+          withTimeout(db.collection('mail').doc(uid).collection('items').get({ source: 'server' })),
+        ]);
+        const refs = [];
+        fq.docs.forEach(x => { refs.push(x.ref); if (x.get('shot') === true) refs.push(db.collection('feedbackimg').doc(x.id)); });
+        mq.docs.forEach(x => refs.push(x.ref));
+        for (let i = 0; i < refs.length; i += 400) { const b = db.batch(); refs.slice(i, i + 400).forEach(r => b.delete(r)); await withTimeout(b.commit()); }
+      },
       setOffline(v) { off = v; v ? db.disableNetwork() : db.enableNetwork(); },
       get offline() { return off || navigator.onLine === false; },
       async debugPut(uid, dataStr, simServerTime) { return this.save(uid, dataStr, simServerTime, null); },
@@ -894,7 +1167,8 @@ const Cloud = (() => {
   const ok = () => { if (halted) throw newerErr(); };
   const load = async () => { ok(); return be.load(user.uid); };
   // allow：可以蓋掉的雲端 saveId 名單（null＝不檢查，直接蓋）
-  const save = async (data, simServerTime, allow) => { ok(); return be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null); };
+  // fixId（T14）：同一筆交易把這張補償單標成已領（一定要有 allow）
+  const save = async (data, simServerTime, allow, fixId) => { ok(); return be.save(user.uid, JSON.stringify(data), simServerTime == null ? 0 : simServerTime, allow || null, fixId || null); };
   // 向伺服器要現在時間（記下當時的 performance.now()，之後用經過時間推算，不受裝置時間影響）
   async function serverNow() {
     const t = await be.serverNow(user.uid);
@@ -907,6 +1181,10 @@ const Cloud = (() => {
   // 刪雲端資料：先刪 P7 社交資料（遊戲 ID、公開資料、好友清單），再刪存檔
   async function deleteData() {
     if (be.deleteSocial) await be.deleteSocial(user.uid);
+    // T4／T12：玩家摘要、自動備份一起刪。規則還沒發布時會被拒：不擋刪帳號（沒有規則＝本來就寫不進去，也沒東西可刪）
+    if (be.deleteTrack) await be.deleteTrack(user.uid).catch(e => { if (e && e.code !== 'permission-denied') throw e; });
+    // T6：自己的回報、截圖、GM 來信（同上：規則還沒發布時被拒不擋）
+    if (be.deleteFb) await be.deleteFb(user.uid).catch(e => { if (e && e.code !== 'permission-denied') throw e; });
     await be.deleteData(user);
   }
   // ---- P7 ----
@@ -949,12 +1227,39 @@ const Cloud = (() => {
     weekGet: (w, uid) => be.raidWeekGet(w, uid),
     weekTop: (w, field, n) => be.raidWeekTop(w, field, n),
   };
+  // ---- T4 玩家摘要、T12 自動備份（只能寫自己的；失敗由 js/sync.js 安靜重試，不影響遊戲）----
+  // async：擋門後 needUid 丟出的錯也變成「失敗的 Promise」，呼叫的地方用 .then/.catch 接得到
+  const track = {
+    getPlayer: async () => be.getPlayer(needUid()),
+    putPlayer: async doc => be.putPlayer(needUid(), doc),
+    putBak: async (slot, doc) => be.putBak(needUid(), slot, doc),
+  };
+  // ---- T14 補償單（玩家只能讀自己的、標成已領或不要；開單只有 GM 後台）----
+  const fix = {
+    list: async () => be.fixList(needUid()),
+    mark: async (id, st) => be.fixMark(needUid(), id, st),
+    get: async id => be.fixGet(needUid(), id),
+    bak: async id => be.fixBak(needUid(), id),   // T15：還原單的那份備份
+  };
+  // ---- T6 回報問題、GM 來信（js/feedback.js 用；玩家只能送自己的回報、讀自己的回報和信、把信標成看過）----
+  const fb = {
+    send: async (id, doc, img) => be.fbSend(needUid(), id, doc, img),
+    mine: async () => be.fbMine(needUid()),
+    mail: async n => be.mailList(needUid(), n || 30),
+    unread: async () => be.mailUnread(needUid()),
+    seen: async id => be.mailSeen(needUid(), id),
+  };
+  // ---- T8 線上公告、T9 自己的停權（js/live.js 用；玩家只能讀）----
+  const live = {
+    get: async () => { needUid(); return be.liveGet(); },
+    ban: async () => be.banGet(needUid()),
+  };
   async function deleteUser() { await be.deleteUser(user); user = null; }
   async function signOut() { await be.signOut(); user = null; }
 
   return {
     init, ensureUser, linkGoogle, signInGoogle, load, save, serverNow, serverEstimate, signOut,
-    needsReauth, reauth, deleteData, deleteUser, social, raid, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
+    needsReauth, reauth, deleteData, deleteUser, social, raid, track, fix, fb, live, publicOk, ID_RE, inboxBad, twDay, REQ_EXP_DAYS, REQ_COOL_DAYS,
     halt: () => { halted = true; },
     get backend() { return be; },   // 測試用（模擬多帳號）
     setOffline: v => be && be.setOffline(v),

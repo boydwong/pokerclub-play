@@ -11,6 +11,7 @@ const SuitUI = (() => {
   const SU = id => SuitPx.SUITS[id];
   const reduced = () => typeof Scene !== 'undefined' && Scene.reducedMotion;
   const hiId = id => id === 'spade' || id === 'diamond';
+  const atHi = e => hiId(e.id) && e.where && e.where !== 'svip';   // P13i 坐天字號的不在高額桌
 
   // ================= 場景跳字（.sfloat，1.6 秒往上淡出）=================
   function sfloat(lx, ly, text, cls) {
@@ -29,6 +30,7 @@ const SuitUI = (() => {
   const cards = new Map();   // id → { el, e }
   function effectHtml(e) {
     const C = CONFIG_LEFT.suits;
+    if (e.where === 'svip') return `<span class="r">坐${CONFIG_LEFT.svip.short}・底池 ×${CONFIG_LEFT.svip.suits[e.id].pot}</span>`;   // P13i
     if (e.id === 'spade') return `<span class="r">她那桌下注 ×${C.spade.tableBetMult}</span>・店 <span class="${e.pl < 0 ? 'b' : 'g'}">${money(e.pl)}</span>`;
     if (e.id === 'heart') return `<span class="g">來客 ×${C.heart.arrivalMult}、餐飲 ×${C.heart.foodOrderMult}</span>`;
     if (e.id === 'diamond') return `<span class="r">下注 ×${C.diamond.tableBetMult}</span>・這趟 <span class="${e.pl < 0 ? 'b' : 'g'}">${money(e.pl)}</span>`;
@@ -38,6 +40,7 @@ const SuitUI = (() => {
   }
   // 點小卡：鏡頭移到他在的位置
   function focusOf(e) {
+    if (e.where === 'svip') return Scene.svipCy ? Scene.svipCy() : Scene.sceneH() / 2;
     if (hiId(e.id)) return Scene.hiTableGeom(e.where).gy - 10;
     if (e.id === 'heart') return Scene.slotCy(Math.max(0, e.where)) - 20;
     return Scene.sceneH() - 40;
@@ -129,7 +132,7 @@ const SuitUI = (() => {
     const H = Scene.sceneH(), DX = Scene.DOOR_X, n = now();
     for (let i = auras.length - 1; i >= 0; i--) { if (n > auras[i].until) auras.splice(i, 1); else SuitPx.drawAura(c, auras[i].id, DX + 6, H - 14, t, 1); }
     // 高額桌邊：黑桃紫黑小黑桃往上飄、方塊冰藍閃光沿桌邊跑
-    if (Scene.hiRow()) Suits.present().forEach(e => { if (hiId(e.id) && e.where) SuitPx.drawTableFx(c, e.id, Scene.hiTableGeom(e.where), t); });
+    if (Scene.hiRow()) Suits.present().forEach(e => { if (atHi(e)) SuitPx.drawTableFx(c, e.id, Scene.hiTableGeom(e.where), t); });
     // 往門外走的人
     for (let i = exits.length - 1; i >= 0; i--) {
       const x = exits[i], y = x.y0 + (n - x.t0) / 1000 * 26;
@@ -153,13 +156,13 @@ const SuitUI = (() => {
   }
   function glow(ctx, SS, cam, t) {
     if (!on() || !Scene.hiRow()) return;
-    Suits.present().forEach(e => { if (hiId(e.id) && e.where) { const g = Scene.hiTableGeom(e.where); SuitPx.drawTableGlow(ctx, SS, g.gx, g.gy - cam, 48, e.id, t); } });
+    Suits.present().forEach(e => { if (atHi(e)) { const g = Scene.hiTableGeom(e.where); SuitPx.drawTableGlow(ctx, SS, g.gx, g.gy - cam, 48, e.id, t); } });
   }
   function tags(setTag) {
     if (!on() || !Scene.hiRow()) return;
     const C = CONFIG_LEFT.suits;
     Suits.present().forEach(e => {
-      if (!hiId(e.id) || !e.where) return;
+      if (!atHi(e)) return;
       const g = Scene.hiTableGeom(e.where);
       setTag('sbet' + e.where, g.tx, g.ty, 'sbet ' + e.id, e.id === 'spade' ? `♠ 下注 ×${C.spade.tableBetMult}` : `♦ 下注 ×${C.diamond.tableBetMult}`);
     });
@@ -192,6 +195,7 @@ const SuitUI = (() => {
     if (id === 'diamond') {
       if (why === 'win') P9UI.banner({ suit: 'diamond', sub: T().diamondWin });
       else if (why === 'lose') P9UI.banner({ suit: 'diamond', sub: T().diamondLose });
+      else if (e.where === 'svip') { /* P13i 坐天字號：店不跟他賭，沒有輸贏可說 */ }
       else if (e.where && Scene.hiRow()) { const g = Scene.hiTableGeom(e.where); sfloat(g.gx, g.gy - 34, T().diamondOut.replace('{pl}', money(e.pl)), e.pl < 0 ? 'bad' : 'good'); }
       else UI.toast(T().diamondOut.replace('{pl}', money(e.pl)));
     }

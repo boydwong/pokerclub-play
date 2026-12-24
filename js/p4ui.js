@@ -41,9 +41,9 @@ const P4UI = (() => {
   };
   // 名氣段位面板：每段解鎖什麼（美術規範 h1）
   const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '活動（即將開放）；新客人：直播主、老 K、觀光客',
-    '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區、開分店（即將開放）；名人牆'];
+    '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區；大門旁出現分店籌備牌；名人牆'];
   // P6：娛樂桌開啟時，段位 5 改成「百家樂桌開放」（企劃 28-3）
-  if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；開分店（即將開放）；名人牆';
+  if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；大門旁出現分店籌備牌；名人牆';
   // P13g 段位 6（企劃 96-3）：之後加段位 7 以上就在這裡補一列；沒寫的顯示空白
   TIER_UNLOCK[5] = 'VIP 高額廳開張（高額 21 點、高額百家樂）；花色貴客登場';
   // P13h（企劃 124-3）：段位 6 下面一行小字，左欄的 2 號桌在這個段位裡用累計手數錯開；數字照 CONFIG_LEFT.column.unlock
@@ -153,7 +153,22 @@ const P4UI = (() => {
     x.globalCompositeOperation = 'lighter'; Px.drawGlow(x, K * dpr, 22, 36, 30, .3); Px.drawGlow(x, K * dpr, tb.cx, tb.cy - 4, 70, .28); x.globalCompositeOperation = 'source-over';
     return t ? `<div class="tag ev-tag"><span class="dot"${t.guests.length >= CONFIG.table.seats ? ' style="background:var(--bad)"' : ''}></span>${t.id} 號桌<span class="seat num">${t.guests.length}/${CONFIG.table.seats}${t.guests.length >= CONFIG.table.seats ? ' 滿' : ''}</span></div>` : '';
   }
+  // 企劃 17 新插圖（js/cardpx.js，美術規範 25）：那位荷官（沒有就那桌的荷官）、那位客人、娛樂桌的桌布
+  function picOpts(P) {
+    const o = {};
+    const d = P.dealer || (P.table != null && typeof Dealers !== 'undefined' && Dealers.on() && Dealers.atTable(P.table) ? Dealers.atTable(P.table).id : null);
+    if (d && typeof Dealers !== 'undefined' && Dealers.byId(d)) o.dealer = d;   // 被開除 → 代班荷官
+    if (P.guest) o.guest = P.guest;
+    if (P.casino) o.felt = ({ bac: 'baccarat', bj: 'blackjack', sg: 'sg', nn: 'nn' })[P.casino];
+    return o;
+  }
   // 選項右邊的花費（企劃 8 第 74 節：不再出現「M」，一律實際金額）
+  // 有機會的選項：一種結果一列，左「有機會」右邊寫結果；那一邊沒效果寫「沒事」（不寫百分比）
+  function rollHtml(r) {
+    const T = C().events.text;
+    const row = (w, l) => `<div class="roll"><i>${esc(w)}</i><span>${l.length ? l.map(x => `<b class="${x.cls}">${esc(x.text)}</b>`).join('') : `<b>${esc(T.rollNone)}</b>`}</span></div>`;
+    return row(T.rollWin, r.win) + row(T.rollLose, r.lose);
+  }
   const costHtml = v => (v.afford ? `<div class="cost pay num">花 ${Fmt.num(v.pay)}</div>` : `<div class="cost off">金幣不足<small class="num">要 ${Fmt.num(v.pay)}</small></div>`);
   function cardHtml() {
     const P = st().events.pending, card = P4.cardOf(P.id);
@@ -162,14 +177,19 @@ const P4UI = (() => {
       const v = P4.optionView(card, i, P);
       const off = !v.afford;
       const cost = v.pay ? costHtml(v) : '<div class="cost free">免費</div>';
-      const tags = v.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('') || '<span class="fx">照平常營業</span>';
+      // 企劃 17：roll 的兩邊另外畫成「有機會／也可能」兩列（美術規範 25-4），不放在一般小標裡
+      const plain = v.tags.filter(x => !x.br);
+      const rolls = v.rolls.length ? `<div class="rolls">${v.rolls.map(rollHtml).join('')}</div>` : '';
+      const tags = plain.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('') || (rolls ? '' : '<span class="fx">照平常營業</span>');
       return `<div class="opt px${v.isDefault ? ' def' : ''}${off ? ' off' : ''}" data-opt="${i}"><span class="no">${letters[i]}</span>
-        <div><div class="ot">${esc(v.label)}${v.isDefault ? ' <span class="star">★ 預設</span>' : ''}</div><div class="fxs">${tags}</div></div>${cost}</div>`;
+        <div><div class="ot">${esc(v.label)}${v.isDefault ? ' <span class="star">★ 預設</span>' : ''}</div><div class="fxs">${tags}</div>${rolls}</div>${cost}</div>`;
     }).join('');
     const text = esc(P4.cardText(card, P)).replace(/(\d+ 號桌)/g, '<b>$1</b>');
+    const prev = P4.prevText(card, P);
     return `<div class="ev-front">
       <div class="ev-top"><span class="ev-kind">${C().cardKinds[card.id] || '店裡狀況'}</span><span class="ev-left">點選項就會馬上生效</span></div>
       <div class="ev-picwrap"><canvas class="ev-pic"></canvas><span class="ev-tagslot"></span></div>
+      ${prev ? `<div class="ev-prev"><i>${esc(C().events.text.prev)}</i><span>${esc(prev)}</span></div>` : ''}
       <div class="ev-title">${esc(card.title)}</div>
       <div class="ev-desc">「${text}」</div>
       ${opts}
@@ -185,6 +205,7 @@ const P4UI = (() => {
     card.className = 'evcard px';
     card.innerHTML = cardHtml();
     card.querySelector('.ev-tagslot').outerHTML = drawCardPic(card.querySelector('.ev-pic'), P4.cardOf(P.id), P);
+    if (typeof CardPx !== 'undefined') { try { CardPx.paint(card.querySelector('.ev-pic'), P.id, picOpts(P), 2); } catch (e) { /* 新插圖畫失敗就留舊插圖 */ } }
     $('#p4Scrim').classList.remove('hidden');
     updateEnv();
   }
@@ -216,8 +237,9 @@ const P4UI = (() => {
     const card = $('#p4Card');
     card.classList.add('flip');
     card.innerHTML = `<div class="ev-back"><div class="ev-kind">結果</div><div class="ev-res">${esc(r.text)}</div>
-      <div class="fxs center">${r.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('')}</div></div>`;
-    setTimeout(closeCard, C().events.resultFlipSec * 1000);
+      <div class="fxs center">${r.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('')}</div>${r.more ? `<div class="ev-more"><canvas data-icon="env" width="14" height="11"></canvas>${esc(C().events.text.more)}</div>` : ''}</div>`;
+    paintIcons(card);
+    setTimeout(closeCard, (C().events.resultFlipSec + (r.more ? C().events.moreExtraSec : 0)) * 1000);
   }
   function closeCard() {
     cardOpen = false; flipping = false;
@@ -239,6 +261,7 @@ const P4UI = (() => {
     if (!noteQueue.length) { el.classList.add('hidden'); return; }
     el.innerHTML = noteQueue[0];
     el.querySelectorAll('canvas.nh').forEach(cv => Px.drawHeart(cv.getContext('2d'), 0, 0));
+    if (Px.paintMgr) el.querySelectorAll('canvas[data-mgr]').forEach(Px.paintMgr);   // 經理半身像（企劃 15）
     el.classList.remove('hidden');
     clearTimeout(noteTimer);
     noteTimer = setTimeout(() => { noteQueue.shift(); showNext(); }, C().proto.noticeSec * 1000);
@@ -268,8 +291,8 @@ const P4UI = (() => {
     if (lv === 4) out.push({ kind: 'lock', uk: '即將開放', un: '錦標賽區' });
     if (lv === 5) {
       // P13g（企劃 96-6）：第 3 格改成「即將開放｜VIP 高額廳」（開分店移到名氣面板）
-      if (typeof Casino !== 'undefined' && Casino.on()) { out.push({ kind: 'icon', icon: 'bac', w: 14, h: 14, uk: '新桌子', un: '百家樂桌' }); out.push({ kind: 'lock', uk: '即將開放', un: hallOn() ? 'VIP 高額廳' : '開分店' }); }
-      else out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區・開分店' });
+      if (typeof Casino !== 'undefined' && Casino.on()) { out.push({ kind: 'icon', icon: 'bac', w: 14, h: 14, uk: '新桌子', un: '百家樂桌' }); out.push(hallOn() ? { kind: 'lock', uk: '即將開放', un: 'VIP 高額廳' } : { kind: 'lock', uk: '大門旁', un: '分店籌備牌' }); }   // P13i 開分店入口搬到大門旁
+      else out.push({ kind: 'lock', uk: '即將開放', un: '娛樂桌區' }, { kind: 'lock', uk: '大門旁', un: '分店籌備牌' });
     }
     // P13g 段位 6：新區域 VIP 高額廳、新桌子（兩張高額桌圖示並排）（依段位的 unlocks 查，之後段位 7 以上照樣加）
     const ul = (C().fameTiers[lv - 1] || {}).unlocks || [];
@@ -662,7 +685,14 @@ const P4UI = (() => {
       UI.refreshSheet();
     });
     // P9：有場務經理時寫「蘇經理幫你處理了」（改名後用暱稱）
-    Bus.on('autoResolved', () => { notice(esc(P4.managerDid && typeof Dealers !== 'undefined' ? Dealers.staffName('manager') + '幫你處理了。' : C().hints.autoResolved)); if (cardOpen) closeCard(); });
+    // 企劃 15：經理代選 → 「蘇經理處理了「下雨天」：門口放傘架、送熱茶」（前面放半身像）
+    Bus.on('autoResolved', () => {
+      const x = typeof Mgr !== 'undefined' ? Mgr.takeNote() : null;
+      if (P4.managerDid && x && typeof MgrUI !== 'undefined') notice(MgrUI.noteHtml(x));
+      else notice(esc(P4.managerDid && typeof Dealers !== 'undefined' ? Dealers.staffName('manager') + '幫你處理了。' : C().hints.autoResolved));
+      Game.save();
+      if (cardOpen) closeCard();
+    });
     Bus.on('eventPending', () => updateEnv());
   }
   function frame(dtMs) {

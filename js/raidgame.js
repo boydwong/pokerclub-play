@@ -251,6 +251,7 @@ const RaidGame = (() => {
   // 回傳 { ok, err:'busy'|why|'shield'|'used'|'net'|'user', ...結果 }
   async function dispatch(p, kind, style, rvEntry, rnd) {
     const rv = !!rvEntry;
+    if (typeof Live !== 'undefined' && Live.banned()) return { ok: false, err: 'banned' };   // T9 停權中不能踢館
     if (sending) return { ok: false, err: 'busy' };
     if (!C().gamblers[kind]) return { ok: false, err: 'kind' };
     const b = block(p, rv);

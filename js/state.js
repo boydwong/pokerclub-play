@@ -125,13 +125,23 @@ const Tab = (() => {
     return v;
   }
   let solo = false;      // 記不下「輪到我」（儲存空間壞掉、滿了）：當作只有自己，不然會一直停住、沒辦法玩
+  let soloSaw = null;    // 記不下時，那個位置原本寫的是哪個分頁（舊的、可能已經關掉）
   const claim = () => {
     setIdle(false);
     try { localStorage.setItem(KEY(), me); } catch (e) { try { localStorage.removeItem(KEY()); } catch (e2) { /* 忽略 */ } }
     solo = get(KEY()) !== null && get(KEY()) !== me;
+    soloSaw = solo ? get(KEY()) : null;
   };
+  // 12/22：solo 時每次存檔前重試。位置被別的分頁改寫過 → 那是後來真的記得下的分頁，輪到它（不再 solo，照常判斷）；
+  //   還是原本那個舊值 → 再試著記成自己，記得下就恢復正常
+  function retrySolo() {
+    const o = get(KEY());
+    if (o !== soloSaw) { solo = false; return; }
+    try { localStorage.setItem(KEY(), me); } catch (e) { return; }
+    if (get(KEY()) === me) solo = false;
+  }
   // 現在輪到別的分頁嗎（每次存檔、上傳前都會問）
-  function check() { const o = get(KEY()); return setIdle(!solo && !!o && o !== me); }
+  function check() { if (solo) retrySolo(); const o = get(KEY()); return setIdle(!solo && !!o && o !== me); }
   // 玩家回到這個分頁：存檔被別的分頁更新過 → 重新整理（回傳 true，呼叫的地方不要再做事）；沒有就接手
   //   這裡先不記「輪到我」：等重新整理完開機時才記，別的分頁切到背景時的最後一次存檔才寫得進去
   function resume() {
@@ -173,7 +183,16 @@ const Game = (() => {
   // t：只算全店的效果＋這張桌的效果；不給 t：只算全店的
   function modMult(key, t) {
     const ti = t ? S.tables.indexOf(t) : -2;
-    let m = activeMods().reduce((m, x) => (x.table == null || x.table === ti) ? m * (x[key] == null ? 1 : x[key]) : m, 1);
+    // 企劃 17 第 143-5 節：事件卡來源（src 'event'）的同一種「全店」加成相乘後夾在 ×0.6～×1.5；其他效果照舊相乘
+    let ev = 1;
+    let m = activeMods().reduce((m, x) => {
+      if (!(x.table == null || x.table === ti)) return m;
+      const v = x[key] == null ? 1 : x[key];
+      if (x.src === 'event' && x.table == null && key !== 'betMult') { ev *= v; return m; }
+      return m * v;
+    }, 1);
+    const EC = p4On() && CONFIG_P4.events.eventBuffClamp;
+    m *= EC ? Math.max(EC[0], Math.min(EC[1], ev)) : ev;
     // P13e 花色人物的來客倍率（已夾在 ×0.7～×1.25）：只算撲克桌（有給 t），娛樂桌、高額桌不受影響
     if (key === 'arrivalMult' && t && typeof Suits !== 'undefined') m *= Suits.arrivalMult();
     // P10a 每日方針：和事件卡效果相乘，同一種效果夾在 ×0.5～×2（沒選方針時照舊，不夾）
@@ -205,7 +224,48 @@ const Game = (() => {
   function newEvents() {
     // pending：目前的事件卡（同時最多 1 張）；nextAt：畫面開著累計到第幾秒出下一張（null＝還沒排）
     // recent：最近抽過的卡號（新的在前）；cooldown：{卡號: 俱樂部秒數，在這之前不再出現}
-    return { pending: null, nextAt: null, recent: [], cooldown: {}, firstDone: false };
+    // mgr：場務經理處理信封的設定與紀錄（企劃 15 第 118 節；js/mgr.js）
+    // seen：{卡號: [上次出現的俱樂部秒數, 上次用第幾種內文]}（-1＝很久以前，舊存檔推不出時間）；cats：最近 2 張的分類
+    // later：等待中的連續事件後續（最多 1 筆）{ id, at（到期的俱樂部秒數）, table, dealer, from }（企劃 17 第 142-4 節）
+    return { pending: null, nextAt: null, recent: [], cooldown: {}, firstDone: false, mgr: newMgr(), seen: {}, cats: [], later: null };
+  }
+  // 經理處理信封：mode 'wait'／'now'；log 每筆 { at 伺服器毫秒, id 卡號, o 選項, r 機率選項有沒有發生, tb 桌, g 客人, p 花費, e 收入, h 熱度, off 離線 }
+  // boost：上次報告以來「熱度變高約多賺」累計；seenAt：看過的最後一筆時間；offAt：近 24 小時離線信封的時刻（算 24 小時上限）
+  function newMgr() {
+    const M = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.staff && CONFIG_P5.staff.manager;
+    return { mode: (M && M.defaultMode) || 'wait', log: [], boost: 0, seenAt: 0, offAt: [] };
+  }
+  // 讀檔清洗（舊存檔沒有 mgr → 空的、模式預設）。壞的那筆丟掉：卡號／選項不存在、金額不是 0 以上的數字、時間在未來 1 天以後
+  function sanitizeMgr(m, cards, nowMs) {
+    const o = newMgr();
+    if (!m || typeof m !== 'object') return o;
+    const M = typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.staff && CONFIG_P5.staff.manager;
+    const modes = M && M.waitSec ? Object.keys(M.waitSec) : ['wait', 'now'];
+    if (modes.includes(m.mode)) o.mode = m.mode;
+    const lim = nowMs + 86400e3;
+    const okN = v => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 1e300;
+    const okT = v => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= lim;
+    const keep = (M && M.log && M.log.max) || 30, days = (M && M.log && M.log.days) || 7;
+    if (Array.isArray(m.log)) m.log.forEach(x => {
+      if (!x || typeof x !== 'object' || !okT(x.at)) return;
+      const card = cards.find(c => c.id === x.id);
+      if (!card || !Number.isInteger(x.o) || !card.options[x.o]) return;
+      if (!okN(x.p || 0) || !okN(x.e || 0)) return;
+      const h = typeof x.h === 'number' && Number.isFinite(x.h) && Math.abs(x.h) <= 1000 ? x.h : 0;
+      const r = { at: x.at, id: x.id, o: x.o, p: x.p || 0, e: x.e || 0, h, off: x.off === true };
+      if (typeof x.r === 'boolean') r.r = x.r;
+      if (Number.isInteger(x.tb) && x.tb >= 0 && x.tb < 100) r.tb = x.tb;
+      if (typeof x.g === 'string' && x.g.length <= 40 && typeIdOk(x.g)) r.g = x.g;
+      o.log.push(r);
+    });
+    o.log.sort((a, b) => a.at - b.at);
+    if (o.log.length) { const newest = o.log[o.log.length - 1].at; o.log = o.log.filter(x => x.at >= newest - days * 86400e3); }
+    o.log = o.log.slice(-keep);
+    o.boost = num(m.boost, 0, 0, 1e300);
+    o.seenAt = okT(m.seenAt) ? m.seenAt : 0;
+    const cap = (M && M.offline && M.offline.maxPer24h) || 12;
+    o.offAt = (Array.isArray(m.offAt) ? m.offAt : []).filter(okT).sort((a, b) => a - b).slice(-cap);
+    return o;
   }
   function newState() {
     const now = DeviceClock.now();
@@ -241,6 +301,9 @@ const Game = (() => {
       roots: [],              // 這條進度線從雲端接過來的版本代號（換裝置接續時記下）
       simServerTime: null,    // 模擬已經跑到的「伺服器時間」（毫秒）；離線收益＝伺服器現在 − 這個
       playSec: 0,             // 實際在畫面前玩了幾秒（綁定提示用）
+      // ---- P13i T14 補償單（存檔版本 3）----
+      fixDone: [],            // 已經套用（或領過）的補償單號，新的在前，最多 50 張：重開、重複按、斷線重試都不會再給一次
+      restoreN: 0,            // 還原整份的次數（T15 才用）：次數大的那份優先，另一台舊裝置不能蓋回去
       // ---- P4 留存四項 ----
       fameTierLv: 1,          // 名氣段位 1～5（巷口小牌室 → 全國聯賽指定場地）
       events: newEvents(),    // 隨機事件卡
@@ -264,6 +327,8 @@ const Game = (() => {
       // ---- P13d 高額百家樂、高額 21 點（js/hicasino.js；不在 casino 的四張普通桌裡）----
       hs: typeof HiCasino !== 'undefined' ? HiCasino.newState() : null,
       suits: typeof Suits !== 'undefined' ? Suits.newState() : null,   // P13e 四花色人物（js/suits.js）
+      cats: typeof Cat !== 'undefined' ? Cat.fresh() : null,           // P13i 店貓（js/cat.js）：{ orange: 收編時間或 null, nick, shown }；沒有＝沒有貓
+      svip: typeof Svip !== 'undefined' ? Svip.newState() : null,      // P13i 天字號桌（js/svip.js；不在 tables、不在 xt：不算桌數、不算大盲加總）
       // ---- P7 俱樂部名稱、遊戲 ID（js/social.js）----
       ownerTag: String(Math.floor(Math.random() * 10000)).padStart(4, '0'),   // 老闆暱稱「老闆 3721」的 4 位數字（開新局時抽一次，之後固定）
       clubName: null,         // 自己取的店名；null＝用預設「老闆 3721 的俱樂部」
@@ -452,6 +517,7 @@ const Game = (() => {
   function spend(amount) {
     if (S.coins + 1e-6 < amount) return false;
     S.coins = Math.max(0, S.coins - amount);
+    if (typeof Sync !== 'undefined' && Sync.spent) Sync.spent();   // 12/22：記下「同步後花過錢」（js/sync.js 3 分鐘規則）
     return true;
   }
 
@@ -531,9 +597,10 @@ const Game = (() => {
   let saveOff = false; // 重置存檔時關掉，避免關頁前又把舊進度存回去
   // 存到本機（localStorage 當快取）。離線收益不看 lastSaveTime（裝置時間），看 simServerTime（伺服器時間）。
   // 換成雲端那份時，被放棄的那份放這裡（js/sync.js keepPrev；只留一份、不上傳）
+  // T12：留最近 2 份（_prev 最新、_prev2 前一份）
   const prevKey = () => CONFIG.save.key + '_prev';
   const localStorageHas = k => { try { return localStorage.getItem(k) != null; } catch (e) { return false; } };
-  const dropPrev = () => { try { localStorage.removeItem(prevKey()); } catch (e) { /* 忽略 */ } };
+  const dropPrev = () => { try { localStorage.removeItem(prevKey()); localStorage.removeItem(prevKey() + '2'); } catch (e) { /* 忽略 */ } };
   let prevRoom = true;    // 丟過備份再存還是失敗 → 不要一直重試
   function save() {
     if (saveOff) return false;
@@ -550,7 +617,7 @@ const Game = (() => {
       return true;
     } catch (e) {
       // 空間不夠：先把「被放棄的那份」備份丟掉再存一次（正常存檔最重要）
-      if (prevRoom && localStorageHas(prevKey())) { prevRoom = false; dropPrev(); return save(); }
+      if (prevRoom && (localStorageHas(prevKey()) || localStorageHas(prevKey() + '2'))) { prevRoom = false; dropPrev(); return save(); }
       console.warn('存檔失敗（不影響遊戲）', e);
       return false;
     }
@@ -564,6 +631,7 @@ const Game = (() => {
     return v;
   };
   const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
+  const FIX_DONE_MAX = 50;
   function sanitizeGuest(g, used) {
     const o = sanitizeGuest0(g, used);
     if (o && o.typeId && typeof CONFIG_P4 !== 'undefined') {   // 大戶由種類決定（P4）
@@ -638,6 +706,9 @@ const Game = (() => {
     s.roots = ids(d.roots);
     s.simServerTime = (typeof d.simServerTime === 'number' && Number.isFinite(d.simServerTime) && d.simServerTime > 0) ? d.simServerTime : null;
     s.playSec = num(d.playSec, 0, 0);
+    // T14：已領的補償單號（只收單號格式的字串，不重複，最多 50 張）；T15 的還原次數
+    s.fixDone = (Array.isArray(d.fixDone) ? d.fixDone : []).filter((x, i, a) => typeof x === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(x) && a.indexOf(x) === i).slice(0, FIX_DONE_MAX);
+    s.restoreN = int(d.restoreN, 0, 0, 1e6);
     s.coins = num(d.coins, s.coins, 0);
     s.lifetimeEarned = num(d.lifetimeEarned, s.lifetimeEarned, 0);
     s.totalHands = num(d.totalHands, s.totalHands, 0);
@@ -677,6 +748,8 @@ const Game = (() => {
     if (typeof HiCasino !== 'undefined') HiCasino.sanitize(d, s);   // P13d 高額桌：舊存檔沒有 → 都還沒開；一期沒蓋的存檔不會有（只看 d、s，不碰 Game.S）
     if (typeof Suits !== 'undefined') Suits.sanitize(d, s);   // P13e 四花色人物：舊存檔沒有 → 預設值；present 一律清空（黑桃夫人在 → +30U 照給）
     if (typeof XPoker !== 'undefined') XPoker.sanitize(d, s);   // P13c 奧馬哈、短牌：舊存檔沒有 → 都還沒開；要在左側擴建之後（看二期）、荷官之前（荷官可以派到特殊桌）
+    if (typeof Cat !== 'undefined') Cat.sanitize(d, s);         // P13i 店貓：舊存檔沒有 → 沒有貓；不認得的品種、超過 3 隻、名字不合格都清掉
+    if (typeof Svip !== 'undefined') Svip.sanitize(d, s);       // P13i 天字號桌：舊存檔沒有 → 還沒開；壞的這一場整個丟掉（檔次、最大底池保留）；要在荷官之前（荷官可以派到天字號）
     if (typeof Wishes !== 'undefined') Wishes.sanitize(d, s);   // P10a 小心願：舊存檔沒有 → 預設值
     if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
@@ -705,6 +778,39 @@ const Game = (() => {
     CONFIG_P4.fameTiers.forEach(f => { if (tables >= f.needTables && hands >= f.needHands) lv = Math.max(lv, f.lv); });
     return lv;
   }
+  // 荷官 id：名冊裡有的才收（被開除的照樣收，畫面找不到人就寫「荷官」）
+  const dealerIdOk = id => typeof id === 'string' && typeof CONFIG_P5 !== 'undefined' && CONFIG_P5.dealers.roster.some(r => r.id === id);
+  // 企劃 17 第 142-4、143 節：seen（上次看到）、cats（最近分類）、later（連續事件的後續）
+  function sanitizeEvents17(e, s, cardIds) {
+    const E = s.events, cards = CONFIG_P4.events.cards, X = CONFIG_P4.events;
+    const fin = v => typeof v === 'number' && Number.isFinite(v);
+    if (e.seen && typeof e.seen === 'object' && !Array.isArray(e.seen)) {
+      Object.keys(e.seen).forEach(k => {
+        const id = Number(k), v = e.seen[k];
+        if (!cardIds.includes(id) || !Array.isArray(v) || !fin(v[0])) return;
+        E.seen[id] = [Math.max(-1, Math.min(v[0], s.clubAgeSec + 60)), int(v[1], 0, 0, 9)];
+      });
+    } else {
+      // 舊存檔（沒有 seen）：舊卡 #1～#21 當作「很久以前看過」（不給沒看過 ×2）；還在冷卻中的推回上次看到的時間（143-1）
+      cards.forEach(c => {
+        if (c.id > X.legacyMaxId) return;
+        const cd = s.events.cooldown[c.id];
+        E.seen[c.id] = [cd > 0 && c.cooldownH > 0 ? Math.max(-1, cd - c.cooldownH * 3600) : -1, 0];
+      });
+    }
+    const catOk = c => typeof c === 'string' && /^[a-z]{2,12}$/.test(c);
+    E.cats = (Array.isArray(e.cats) ? e.cats : []).filter(catOk).slice(0, X.catLast);
+    const L = e.later;
+    if (L && typeof L === 'object' && cardIds.includes(L.id) && fin(L.at)) {
+      const card = cards.find(c => c.id === L.id);
+      if (card && card.chain) E.later = {
+        id: L.id, at: Math.max(0, L.at),
+        table: Number.isInteger(L.table) && L.table >= 0 && L.table < s.tables.length ? L.table : null,
+        dealer: dealerIdOk(L.dealer) ? L.dealer : null,
+        from: cardIds.includes(L.from) ? L.from : null,
+      };
+    }
+  }
   function sanitizeP4(d, s) {
     const maxTier = typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.fameTiers.length : 5;
     // 舊存檔（P4 之前）沒有段位：直接算到該有的段位，不補放慶祝與獎勵
@@ -715,6 +821,7 @@ const Game = (() => {
     s.events = newEvents();
     s.events.nextAt = e.nextAt == null ? null : num(e.nextAt, null, 0);
     s.events.firstDone = e.firstDone === true;
+    s.events.mgr = sanitizeMgr(e.mgr, typeof CONFIG_P4 !== 'undefined' ? CONFIG_P4.events.cards : [], Math.max(DeviceClock.now(), s.simServerTime || 0));   // 企劃 15 第 118-1 節
     s.events.recent = (Array.isArray(e.recent) ? e.recent : []).filter(x => cardIds.includes(x)).slice(0, 10);
     if (e.cooldown && typeof e.cooldown === 'object') Object.keys(e.cooldown).forEach(k => { if (cardIds.includes(Number(k))) s.events.cooldown[k] = num(e.cooldown[k], 0, 0); });
     const p = e.pending;
@@ -728,7 +835,12 @@ const Game = (() => {
         offline: p.offline === true,
       };
       if ((typeof Casino !== 'undefined' ? Casino.isKind(p.casino) : ['bj','bac','sg','nn'].includes(p.casino))) s.events.pending.casino = p.casino;   // P9 #19
+      // 企劃 17：那位荷官（不在名單 → null，畫面寫「荷官」）、第幾種內文
+      s.events.pending.dealer = dealerIdOk(p.dealer) ? p.dealer : null;
+      const card = CONFIG_P4.events.cards.find(c => c.id === p.id);
+      s.events.pending.tx = int(p.tx, 0, 0, card && card.texts ? card.texts.length : 0);
     }
+    sanitizeEvents17(e, s, cardIds);
     s.codex = {};
     if (d.codex && typeof d.codex === 'object') ids.forEach(id => {
       const c = d.codex[id];

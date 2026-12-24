@@ -242,6 +242,7 @@ const Sim = (() => {
     if (typeof XPoker !== 'undefined') XPoker.tick(dt);   // P13c 奧馬哈、短牌桌
     if (typeof HiCasino !== 'undefined') HiCasino.tick(dt);   // P13d 高額桌（背景快轉＝離線時打烊）
     if (typeof Suits !== 'undefined') Suits.tick(dt);         // P13e 四花色人物（只算在線時間；背景快轉時當場離開）
+    if (typeof Svip !== 'undefined') Svip.tick(dt);           // P13i 天字號桌（只在老闆在線時組局；背景快轉、離線一律不動）
   }
   // P6 娛樂桌：每局的「期望值」算進每秒收入與 M（實際輸贏有正有負，不算進去；企劃 29-1）
   function logEV(amount) {
@@ -308,12 +309,20 @@ const Sim = (() => {
     const help = typeof Help !== 'undefined' && Help.on();
     const hLeft = help ? Help.now() - awaySec * 1000 : 0;   // P10b 借來／借出的荷官用伺服器時間算到期
     if (help) Help.noteAway(hLeft, hLeft + capSec * 1000);
+    // 企劃 15：有場務經理 → 離開期間的信封由經理處理（null＝沒請經理，和以前完全一樣）
+    const mg = typeof Mgr !== 'undefined' ? Mgr.offBegin(awaySec, capSec) : null;
+    let heat0 = st.heat;   // 「沒有信封時的熱度」：起點一樣、下降規則一樣，只是不加信封的熱度（算「約多賺」用，企劃 115-4）
+    const coins0 = st.coins;
     try {
     while (remain > 1e-6) {
       if (pol) Policy.setClock(leftAt + (capSec - remain) * 1000);   // P10a：這一分鐘有效的方針（離開時選的，算到換日為止）
       if (help) Help.setClock(hLeft + (capSec - remain) * 1000);     // P10b：客座荷官只算到他回去為止
       const w = Math.min(60, remain) / 60;     // 這一格佔幾分鐘（最後一格可能不滿）
       const dtSec = w * 60;
+      if (mg) {
+        Mgr.offStep(mg, capSec - remain, dtSec, coins0 + income);   // 這一分鐘發生的信封（熱度加在當下）
+        const hNow = st.heat; st.heat = heat0; Game.decayHeat(dtSec); heat0 = st.heat; st.heat = hNow;
+      }
       Game.decayHeat(dtSec);                    // 更新人氣
       const slotM = Game.slotMult(age);
       const fameM = Game.fameMult(st.totalHands + hands);
@@ -327,6 +336,10 @@ const Sim = (() => {
         income += inc;
         per[i].income += inc;
         per[i].nSum += n * w; per[i].mins += w;
+        if (mg && n > 0 && heat0 !== st.heat) {   // 約多賺＝這桌抽水 ×（1 − 沒信封時的人數 ÷ 現在人數）；已經在離線收益裡，只顯示
+          const n0 = fillLookup(demandD(t, heat0, slotM * polD, fameM), tier.minPlayers);
+          mg.boost += inc * (1 - n0 / n);
+        }
         if (n > 0) {
           const h = (60 / hs) * Math.min(1, n / tier.minPlayers) * w;
           hands += h;
@@ -362,6 +375,7 @@ const Sim = (() => {
     st.totalHands += hands;
     st.tables.forEach(t => { t.hands = Math.round(t.hands); t.noRake = 0; if (t.pausedUntil < st.clubAgeSec) t.pausedUntil = 0; });
     Game.earn(income);
+    const mgr = mg ? Mgr.offEnd(mg, coins0 + income) : null;   // 信封的花費、收入另外入帳（不混進「歡迎回來」的大數字）
     Game.activeMods();   // 離開期間過期的暫時效果直接移除
     repopulate();
     if (hasXp) XPoker.repopulate();
@@ -377,7 +391,7 @@ const Sim = (() => {
     return {
       awaySec, capped: awaySec > capSec, income, hands: Math.round(hands), casino: casinoIncome, casinoBy: casino,
       food, bbj: hasJp ? Jackpot.offlineSummary() : null,   // P8：餐飲收入、離線時開出的壞牌彩池（最大那次）
-      heatFrom, heatTo: st.heat,
+      heatFrom, heatTo: st.heat, mgr,
       perTable: per.concat(xper).map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
     };
   }

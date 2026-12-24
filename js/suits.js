@@ -100,10 +100,12 @@ const Suits = (() => {
     T.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? need(a) - need(b) : 0) || Sim.freeSeats(b).length - Sim.freeSeats(a).length);
     return T[0];
   }
+  // P13i 天字號桌正在組局、或還剩 8 手以上 → 黑桃夫人、方塊先生也可以坐那裡（企劃 127-2）
+  const svOk = () => typeof Svip !== 'undefined' && Svip.isOpen() && Svip.suitSeatOk();
   function eligible(id) {
     if (here(id)) return false;
-    if (id === 'spade') return legendState().lastDay !== today() && !!hiTableFor('spade');
-    if (id === 'diamond') return diaOk() && !!hiTableFor('diamond');
+    if (id === 'spade') return legendState().lastDay !== today() && (!!hiTableFor('spade') || svOk());
+    if (id === 'diamond') return (diaOk() && !!hiTableFor('diamond')) || svOk();
     if (id === 'heart') return !!heartTable();
     return true;   // 梅花夫人站門口
   }
@@ -134,7 +136,14 @@ const Suits = (() => {
     opt = opt || {};
     const x = X(), s = st(), cfg = C()[id];
     const e = { id, at: x.clock, until: x.clock + cfg.staySec, where: null, cashAtArrive: Math.max(0, s.coins), day: today(), pl: 0, stolen: 0, heat: 0, gid: null };
-    if (id === 'spade' || id === 'diamond') {
+    // P13i 天字號：50% 坐天字號（高額桌沒得坐、或方塊先生今天額度用完 → 一定坐天字號）；坐不下（滿座又沒有無名大戶）→ 照舊坐高額桌
+    const hiOk = (id === 'spade' || id === 'diamond') && !!hiTableFor(id) && (id !== 'diamond' || diaOk());
+    const svGid = (id === 'spade' || id === 'diamond') && svOk() && (!hiOk || Svip.suitJoinRoll()) ? Svip.seatSuit(id) : null;
+    if (svGid) {
+      e.where = 'svip'; e.gid = svGid;   // 坐天字號：沒有高額桌加成、不碰方塊先生的每日額度（店不跟他賭）
+      if (id === 'spade') legendState().lastDay = today();
+    } else if (id === 'spade' || id === 'diamond') {
+      if (!hiOk) return null;
       const k = hiTableFor(id);
       if (!k) return null;
       const t = HiCasino.T(k);
@@ -197,6 +206,7 @@ const Suits = (() => {
 
   // ================= 離開 =================
   function guestOf(e) {
+    if (e.where === 'svip') return typeof Svip !== 'undefined' && Svip.suitSeated(e.gid) ? { sv: true, g: { id: e.gid } } : {};   // P13i 坐天字號
     if (e.id === 'spade' || e.id === 'diamond') { const t = HiCasino.T(e.where); return t ? { t, g: t.guests.find(g => g.id === e.gid) } : {}; }
     if (e.id === 'heart') {
       for (const t of st().tables) { const g = t.guests.find(x => x.id === e.gid); if (g) return { t, g }; }
@@ -211,7 +221,9 @@ const Suits = (() => {
     x.present.splice(i, 1);
     const out = { id: e.id, why, e, coins: 0 };
     const { t, g } = guestOf(e);
-    if (e.id === 'spade' || e.id === 'diamond') {
+    if (e.where === 'svip') {
+      if (typeof Svip !== 'undefined') Svip.removeSuit(e.gid);   // P13i 從天字號起身（散場、時間到）
+    } else if (e.id === 'spade' || e.id === 'diamond') {
       if (t && g) t.guests.splice(t.guests.indexOf(g), 1);
       lastLine[e.where] = { id: e.id, pl: e.pl, stopLoss: e.stopLoss, stopWin: e.stopWin, rounds: t ? t.rounds : 0, at: Date.now(), gone: true };
     } else if (e.id === 'heart' && t && g) {
@@ -233,6 +245,8 @@ const Suits = (() => {
     else Bus.emit('suitLeave', out);
     return out;
   }
+  // P13i 天字號散場：坐那裡的花色貴客一起離開
+  function leaveAt(where, why) { if (!on() || !st() || !st().suits) return; X().present.filter(e => e.where === where).forEach(e => leave(e, why)); }
   function leaveAll(why) { if (!st() || !st().suits) return; X().present.slice().forEach(e => leave(e, why)); }
   // 梅花夫人：付錢送她走
   function buyOff() {
@@ -382,7 +396,7 @@ const Suits = (() => {
   return {
     IDS, on, newState, unlocked, present, here, arrivalMult, guestWeight, foodMult, tableMods, clubCfg, buyOffCost, buyOff,
     diaRemain, diaCap, dia, isNight, weightOf, eligible, hiChoices, leftSec, seenOne, seenCount, nameOf,
-    tick, afterOffline, takeAway, takeFlag, panelLine, sanitize, leaveAll, debug,
+    tick, afterOffline, takeAway, takeFlag, panelLine, sanitize, leaveAll, leaveAt, debug,
     get state() { return on() ? X() : null; },
   };
 })();

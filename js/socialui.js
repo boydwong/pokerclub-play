@@ -219,7 +219,7 @@ const SocialUI = (() => {
     if (Social.bound()) Social.loadFriends(false);
   }
   function render(sh, force) {
-    const b = Social.bound(), key = [tab, Social.ver, uiVer, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : '', typeof RaidUI !== 'undefined' ? RaidUI.kickKey() : ''].join('|');
+    const b = Social.bound(), key = [tab, Social.ver, uiVer, b, Social.myId(), fStatus.text, typeof Help !== 'undefined' ? Help.unlocked() : '', typeof FriendVisit !== 'undefined' ? FriendVisit.ver : '', typeof RaidUI !== 'undefined' ? RaidUI.kickKey() : '', typeof Live !== 'undefined' ? Live.ver + ':' + !!Live.banned() : ''].join('|');
     if (!force && key === builtKey) return;
     builtKey = key;
     const keepVal = sh.querySelector('.fr-in') ? sh.querySelector('.fr-in').value : '';
@@ -265,6 +265,8 @@ const SocialUI = (() => {
     h.appendChild(seg);
     // 沒網路但有舊資料：橘色條
     if (tab === 'all' && R.err && R.list) h.appendChild(el('div', 'rk-stale', '沒有網路・顯示 ' + hhmm(R.at) + ' 的排行'));
+    // T9 停權中：紅色條（點了看停權說明）
+    if (typeof Live !== 'undefined' && Live.banned()) h.appendChild(el('button', 'rk-ban px', '停權中：你的店不會出現在排行榜，也不能加好友、踢館、互助。點這裡看原因 ›', { 'data-act': 'banInfo', id: 'rkBan' }));
     return h;
   }
   // 一列（52 高；前三名 60 高、獎牌）
@@ -447,7 +449,7 @@ const SocialUI = (() => {
       setTimeout(() => { delete rqDone[uid]; uiVer++; }, 800);   // 0.8 秒後收起
     } else UI.toast(acceptMsg(r.code));
   }
-  const acceptMsg = code => code === 'myFull' ? '好友已滿 ' + CONFIG.social.friendMax + ' 位，刪掉一些才能再加'
+  const acceptMsg = code => code === 'banned' ? LiveUI.BLOCK_TXT : code === 'myFull' ? '好友已滿 ' + CONFIG.social.friendMax + ' 位，刪掉一些才能再加'
     : code === 'theirFull' ? '對方的好友已經滿了' : code === 'gone' ? '這筆申請已經不見了（可能過期或被取消）' : '連不上網路，請稍後再試';
   function lockCard() {
     const c = el('div', 'rk-lock px');
@@ -519,6 +521,7 @@ const SocialUI = (() => {
       case 'notfound': return { text: '找不到遊戲 ID ' + fmtId(d) + ' 的玩家，再確認一下', cls: 'bad' };
       case 'self': return { text: '這是你自己的 ID 喔', cls: 'warn' };
       case 'nobind': return { text: '綁定 Google 才能加好友', cls: 'warn' };
+      case 'banned': return { text: LiveUI.BLOCK_TXT, cls: 'bad', off: true };   // T9
       default: return { text: '連不上網路，請稍後再試', cls: 'bad' };
     }
   }
@@ -589,7 +592,7 @@ const SocialUI = (() => {
     const root = el('div', 'visit');
     root.id = 'visit';
     $('#app').appendChild(root);
-    V = { uid, name: nameHint || '', pub: null, state: 'loading', timer: 0, cam: 0, tick: 0, root };
+    V = { uid, name: nameHint || '', pub: null, state: 'loading', timer: 0, cam: 0, tick: 0, root, xo: 0, lw: 0, raf: 0 };
     drawVisit();
     Social.fetchVisit(uid).then(p => {
       if (!V || V.uid !== uid) return;
@@ -606,6 +609,7 @@ const SocialUI = (() => {
   function closeVisit() {
     if (!V) return;
     clearInterval(V.timer);
+    cancelAnimationFrame(V.raf);
     V.root.remove();
     V = null;
   }
@@ -729,24 +733,52 @@ const SocialUI = (() => {
   // 客人只有待機動作，點了不會有任何動作。對方沒蓋的（吧台、娛樂區）不畫；舊版（v1）資料沒有 ex → 只畫撲克大廳（照 P7）
   const VW = 195, TOP_CY = 90, GAP = 86, TCX = 78;
   const V_ARCH = { x: 106, w: 46 }, V_BJ_CX = 147, V_BAC_X = 2;
+  // P13i：對方有左欄時也能左右拖（先看手指往哪個方向動得多：橫的＝左右滑、直的＝上下捲；放開後停在主店或左欄）
   function bindMap(map) {
     let down = null;
-    map.addEventListener('pointerdown', e => { down = { y: e.clientY, cam: V ? V.cam : 0 }; });
-    map.addEventListener('pointermove', e => { if (!down || !V) return; V.cam = down.cam - (e.clientY - down.y) / V.S; paintMap(); });
-    const up = () => { down = null; };
+    map.addEventListener('pointerdown', e => { try { map.setPointerCapture(e.pointerId); } catch (_) {} if (V) cancelAnimationFrame(V.raf); down = { x: e.clientX, y: e.clientY, cam: V ? V.cam : 0, xo: V ? V.xo || 0 : 0, ax: null }; });
+    map.addEventListener('pointermove', e => {
+      if (!down || !V) return;
+      const dx = e.clientX - down.x, dy = e.clientY - down.y;
+      if (!down.ax && Math.hypot(dx, dy) > 6) down.ax = V.lw && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (down.ax === 'x') V.xo = Math.max(0, Math.min(V.lw, down.xo + dx / V.S));
+      else V.cam = down.cam - dy / V.S;
+      paintMap();
+    });
+    const up = e => {
+      const d = down; down = null;
+      if (d && V && !d.ax && e && e.type === 'pointerup' && typeof Cat !== 'undefined' && V.catList && V.catList.length) {   // P13i 點對方的店貓
+        const r = map.getBoundingClientRect(), lx = (e.clientX - r.left) / V.S - (V.xo || 0), ly = (e.clientY - r.top) / V.S + V.cam;
+        if (Cat.visitTap(V, lx, ly, V.S, V.tick, CONFIG.social.visitFrameMs)) paintMap();
+      }
+      if (!d || !V || d.ax !== 'x') return;
+      const dx = e && e.clientX != null ? e.clientX - d.x : 0, W = CONFIG_LEFT.swipe;
+      const far = Math.abs(dx) > (W.switchPx || 48);
+      visitSnap(far ? (dx > 0 ? 'left' : 'main') : (V.xo > V.lw / 2 ? 'left' : 'main'));
+    };
     map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
-    map.addEventListener('wheel', e => { if (!V) return; e.preventDefault(); V.cam += e.deltaY / (V.S || 2); paintMap(); }, { passive: false });
+    map.addEventListener('wheel', e => {
+      if (!V) return; e.preventDefault();
+      if (V.lw && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { visitSnap(e.deltaX < 0 ? 'left' : 'main'); return; }
+      V.cam += e.deltaY / (V.S || 2); paintMap();
+    }, { passive: false });
   }
   let seedOf = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const SEAT_ORDER = [0, 4, 7, 2, 5, 1, 8, 3, 6];
   // 對方店面的版面（和 js/scene.js 的 ANNEX／BAND／OY 同一套算法）
+  // P13i：對方有左欄（公開資料 lf）→ 一期蓋好娛樂區加高（CB）、下排畫高額桌（hi）、店面往左多一欄（LW）；舊版沒有 lf＝照舊只畫主店
+  const visitLeftOk = () => typeof LeftPx !== 'undefined' && typeof CONFIG_LEFT !== 'undefined' && !!CONFIG_LEFT.enabled;
   function visitLayout(p) {
     const ex = p.ex;
     const an = ex && ex.bar > 0 && typeof CONFIG_P5 !== 'undefined' ? CONFIG_P5.proto.annexH : 0;
     const band = !!(ex && ex.area && typeof CONFIG_CASINO !== 'undefined');
     const BAND = band ? (an || CONFIG_CASINO.proto.topWallH) : 0;
-    const oy = band ? BAND + CONFIG_CASINO.proto.bandH : an;
-    return { an, band, BAND, oy, casTop: BAND + 30, kitchen: ex ? ex.kitchen > 0 : false, sign: an ? { x: 100, y: 4, w: 60 } : { x: 6, y: oy + 4, w: 78 } };
+    const lf = visitLeftOk() && p.lf ? p.lf : null;
+    const wing = !!lf && (lf.phase >= 1 || lf.build > 0 || !!(p.casino & 1));   // 同 Left.wingShown：21 點開張後左邊出現圍板
+    const CB = band && wing && lf.phase >= 1 ? CONFIG_LEFT.wing.casinoBandH : band ? CONFIG_CASINO.proto.bandH : 0;
+    const oy = band ? BAND + CB : an;
+    return { an, band, BAND, CB, oy, casTop: BAND + 30, kitchen: ex ? ex.kitchen > 0 : false, sign: an ? { x: 100, y: 4, w: 60 } : { x: 6, y: oy + 4, w: 78 },
+      lf: wing ? lf : null, LW: wing ? CONFIG_LEFT.wing.width : 0, hi: band && CB > CONFIG_CASINO.proto.bandH && typeof HiPx !== 'undefined' };
   }
   const visitCy = (L, i) => L.oy + TOP_CY + GAP * i;
   // 荷官長相：名字和名冊的預設名字一樣就用那位的造型；改過名字或代班 → 代班荷官／一般荷官
@@ -769,7 +801,7 @@ const SocialUI = (() => {
       [12, 30, 48, 66].forEach(x => P5Px.drawStool(c, x, 62));
     }
     if (L.band) {
-      Px.drawCarpet(c, 0, L.BAND, VW, CONFIG_CASINO.proto.bandH);
+      Px.drawCarpet(c, 0, L.BAND, VW, L.CB);
       if (L.an) Px.drawPartition(c, L.BAND, 83, 19, VW);
       else {
         Px.drawWall(c, VW, { wallH: 34, shelfX: 4, artX: 150, lamps: [60, 130], arch: null });
@@ -807,6 +839,107 @@ const SocialUI = (() => {
     return v;
   }
   const annexLooks = [201, 202, 203, 204, 205, 206].map(n => Px.makeGuest(n));
+  // ---- P13i 左欄（照 js/scene.js wingGeom 的格式組出 LeftPx 要的資料；全部從對方的公開資料 lf 來，唯讀）----
+  // 撲克段要畫哪幾格：同 Left.column()（已開的桌＋下一張；第 1 張還沒開時第 2 張一起顯示），沒開的一律畫蓋布
+  const vxpE = (lf, k) => lf.xp[XPoker.KEYS.indexOf(k)] || null;
+  function visitCol(lf) {
+    if (typeof XPoker === 'undefined') return [];
+    const svK = k => k === 'svip' && typeof SvipPx !== 'undefined' && !!CONFIG_LEFT.svip;   // P13i 天字號桌（lf 的 ;z 段）
+    const C2 = CONFIG_LEFT.column, ks = C2.order.filter(k => XPoker.isKey(k) || svK(k)).slice(0, C2.slotMax);
+    let waiting = 0;
+    return ks.filter((k, i) => { if (svK(k) ? vsvOpen(lf) : vxpE(lf, k)) return true; const show = waiting === 0 || i === 1; waiting++; return show; });
+  }
+  // 桌名（同 XPoker.nameOf：2 號有自己的名字；同種類的 2 號開了，原本那張叫「1 號」）
+  function visitXpName(lf, k) {
+    const C2 = CONFIG_LEFT.second, me = C2[k];
+    if (me) return me.name;
+    const k2 = XPoker.KEYS.find(x => C2[x] && C2[x].kind === k && vxpE(lf, x));
+    return k2 ? C2[k2].firstName : (k === 'plo' ? CONFIG_LEFT.omaha : CONFIG_LEFT.shortdeck).name;
+  }
+  const visitXpSeats = (kind, e) => (kind === 'plo' ? CONFIG_LEFT.omaha.variants[e.v].seats : CONFIG_LEFT.shortdeck.seats);
+  function visitXpView(lf, k, i, base) {
+    const e = vxpE(lf, k);
+    if (!e) return null;
+    const kind = XPoker.kindOf(k), plo = kind === 'plo', set = XPoker.seatSetOf(visitXpSeats(kind, e));
+    const v = { state: e.run ? 'run' : 'wait', game: plo ? 'omaha' : 'short', hole: plo ? e.v : 2, seatSet: set, seated: [], guests: {}, patience: {}, leaving: {},
+      dealer: Px.tempDealerLook(plo ? 1 : 2), plaque: plo ? String(e.v) : '6+', hl: false };
+    SEAT_ORDER.filter(q => set.includes(q)).slice(0, e.n).forEach(q => { v.seated.push(q); v.guests[q] = Px.makeGuest((base + 3001 + i * 97 + q * 13) % 100000); v.patience[q] = 1; });
+    return v;
+  }
+  // 三公、妞妞（6 席）：沒開＝null（防塵布）；開著照人數坐人（只有待機動作，不發牌）
+  function visitSmall(k, n, base, tt) {
+    if (n == null) return null;
+    const v = { state: n > 0 ? 'run' : 'idle', seated: [], guests: {}, dealer: Px.tempDealerLook(k === 'sg' ? 1 : 2), hands: null, win: null, special: null, bigwin: false, k: n > 0 ? tt % 32 : null };
+    [0, 3, 5, 1, 4, 2].slice(0, n).forEach(q => { v.seated.push(q); v.guests[q] = Px.makeGuest((base + (k === 'sg' ? 1301 : 1409) + q * 17) % 100000); });
+    v.seated.sort((a, b) => a - b);
+    return v;
+  }
+  // 高額桌（5 席）：沒開＝上鎖蓋布
+  function visitHi(k, n, base, tt) {
+    if (n == null) return { state: 'locked', seated: [], guests: {}, dealer: null, k: null };
+    const v = { state: n > 0 ? 'run' : 'idle', seated: [], guests: {}, dealer: Px.dealerOf(k === 'hbac' ? 61 : 19), k: n > 0 ? tt % 32 : null,
+      allin: false, raise: false, house: null, pick: 'B', result: 'B', res: {} };
+    [2, 0, 4, 1, 3].slice(0, n).forEach(q => { v.seated.push(q); v.guests[q] = Px.makeGuest((base + (k === 'hbac' ? 1601 : 1703) + q * 17) % 100000); });
+    v.seated.sort((a, b) => a - b);
+    return v;
+  }
+  // P13i 天字號桌：開著照人數坐無名大戶（參觀看不到是誰，只看得到熱不熱鬧）；鎖著、空位一律蓋布（參觀不能開桌）
+  const vsvOpen = lf => !!(lf.sv && !['lock', 'empty'].includes(lf.sv.st));
+  function visitSv(lf, base, tt) {
+    const z = lf.sv;
+    if (!vsvOpen(lf)) return { state: 'lock' };
+    const v = { state: z.st, seated: [], guests: {}, dealer: Px.tempDealerLook(1), lv: z.lv, pot: z.pot, fx: null, win: null };
+    if (z.st === 'gather' || z.st === 'run') [1, 4, 0, 5, 2, 3].slice(0, z.n).forEach((q, j) => { v.seated.push(q); v.guests[q] = VipPx.look(VipPx.ANON[(base + q) % VipPx.ANON.length]); });
+    v.seated.sort((a, b) => a - b);
+    return v;
+  }
+  const sofaLooks = [401, 402].map(n => Px.makeGuest(n)), cafeLooks = [311, 312].map(n => Px.makeGuest(n));
+  function visitWing(L, Hs, tt, base) {
+    const lf = L.lf, ph = lf.phase;
+    return {
+      slots: visitCol(lf).map((k, i) => (k === 'svip' ? { k, kind: 'svip', cy: visitCy(L, i), v: ph >= 2 ? visitSv(lf, base, tt) : null }   // P13i
+        : { k, kind: XPoker.kindOf(k), cy: visitCy(L, i), v: ph >= 2 ? visitXpView(lf, k, i, base) : null })),
+      sg: ph >= 1 ? visitSmall('sg', lf.sg, base, tt) : null, nn: ph >= 1 ? visitSmall('nn', lf.nn, base, tt) : null, hl: null,
+      H: Hs, AH: L.an, BT: L.BAND || L.an || CONFIG_CASINO.proto.topWallH, CB: L.CB || CONFIG_LEFT.wing.casinoBandH, HY: L.oy,
+      phase: ph, vphase: lf.build ? Math.max(lf.build, ph) : ph, building: lf.build, prog: 0,
+      coffee: lf.coffee && !!L.an, sofa: lf.sofa && !!L.an, flash: false, cam: V.cam, vh: 0, lw: L.LW, at: V.xo > L.LW / 2 ? 'left' : 'main',
+      lg: [sofaLooks[0] && lf.sofa ? { g: sofaLooks[0], wait: null } : null, null, lf.sofa ? { g: sofaLooks[1], wait: null } : null, null], cg: cafeLooks,
+    };
+  }
+  // 左右滑（同自己店面的 Scene.snapX：xo＝往左滑了多少，0＝主店、LW＝左欄）
+  function visitSnap(to) {
+    if (!V || !V.lw) return;
+    cancelAnimationFrame(V.raf);
+    const target = to === 'left' ? V.lw : 0, from = V.xo, t0 = performance.now();
+    const ms = typeof Scene !== 'undefined' && Scene.reducedMotion ? 1 : CONFIG_LEFT.swipe.snapMs;
+    const step = () => {
+      if (!V) return;
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      V.xo = Math.round(from + (target - from) * (1 - Math.pow(1 - k, 3)));
+      paintMap();
+      if (k < 1) V.raf = requestAnimationFrame(step);
+    };
+    step();
+  }
+  // 左右滑把手（同自己店面的 .edge-h：停在主店＝「◀ 左欄」、停在左欄＝「主店 ▶」）
+  function visitEdge(map, lw) {
+    let e = map.querySelector('.edge-h');
+    if (!lw) { if (e) e.remove(); return; }
+    if (!e) {
+      e = el('div', 'edge-h');
+      e.addEventListener('pointerdown', ev => ev.stopPropagation());
+      e.addEventListener('pointerup', ev => { ev.stopPropagation(); if (V) visitSnap(V.xo > V.lw / 2 ? 'main' : 'left'); });
+      map.appendChild(e);
+    }
+    const left = V.xo > lw / 2, cls = 'edge-h ' + (left ? 'r' : 'l');
+    if (e.className !== cls) {
+      e.className = cls; e.textContent = '';
+      const i = el('i', null, left ? '▶' : '◀');
+      if (left) e.append(document.createTextNode('主店'), i); else e.append(i, document.createTextNode('左欄'));
+    }
+    const top = Math.round(map.clientHeight * .42) + 'px';
+    if (e.style.top !== top) e.style.top = top;
+  }
   function paintMap() {
     if (!V || V.state !== 'ok') return;
     const map = V.root.querySelector('.v-map'), cv = map.querySelector('canvas'), layer = map.querySelector('.v-layer');
@@ -816,17 +949,31 @@ const SocialUI = (() => {
     const dpr = window.devicePixelRatio || 1;
     const p = V.pub, n = p.tables.length, L = visitLayout(p), ex = p.ex, dn = p.dn;
     const viewH = r.height / S;
-    const Hs = Math.max(Math.ceil(viewH), visitCy(L, n - 1) + 70);
+    const lw = L.LW, col = L.lf ? visitCol(L.lf).length : 0;
+    V.lw = lw; V.xo = Math.max(0, Math.min(lw, V.xo || 0));
+    const Hs = Math.max(Math.ceil(viewH), visitCy(L, Math.max(n, col) - 1) + 70);
     V.cam = Math.max(0, Math.min(Hs - viewH, V.cam));
     if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) {
       cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
       cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px';
     }
-    if (!V.off || V.off.height !== Hs) { V.off = document.createElement('canvas'); V.off.width = VW; V.off.height = Hs; }
+    // P13i：有左欄時畫布往左多 LW 寬：左欄畫在 x 0～LW，主店往右移 LW（同 js/scene.js）
+    if (!V.off || V.off.height !== Hs || V.off.width !== VW + lw) { V.off = document.createElement('canvas'); V.off.width = VW + lw; V.off.height = Hs; }
     const c = V.off.getContext('2d');
     const tt = V.tick;
-    c.drawImage(visitBg(L, Hs), 0, 0);
     const base = seedOf(V.uid);
+    let wo = null;
+    if (lw) {
+      wo = visitWing(L, Hs, tt, base);
+      const wk = [Hs, wo.AH, wo.BT, wo.CB, wo.HY, wo.vphase, lw, wo.slots.map(q => q.k).join()].join('|');
+      if (!V.wbg || V.wbgKey !== wk) { V.wbgKey = wk; V.wbg = document.createElement('canvas'); V.wbg.width = lw; V.wbg.height = Hs; LeftPx.drawWingBg(V.wbg.getContext('2d'), wo); }
+      c.save(); c.beginPath(); c.rect(0, 0, lw, Hs); c.clip();
+      c.drawImage(V.wbg, 0, 0);
+      LeftPx.drawWing(c, tt * 2, wo);
+      c.restore();
+    }
+    c.save(); c.translate(lw, 0);
+    c.drawImage(visitBg(L, Hs), 0, 0);
     // 擴建區：出菜口（廚房沒蓋＝鐵捲門）、吧台、吧台前兩位客人、兩張小餐桌
     if (L.an) {
       P5Px.drawPass(c, tt, 4, 4, L.kitchen);
@@ -850,27 +997,43 @@ const SocialUI = (() => {
       const top = L.casTop, kf = tt % 32;
       CasinoPx.drawBac(c, Object.assign(visitCasView('bac', L, !!(p.casino & 2), ex.bac, dn && dn.bac, base), { x: V_BAC_X, y: top }), kf, tt);
       CasinoPx.drawBJ(c, Object.assign(visitCasView('bj', L, !!(p.casino & 1), ex.bj, dn && dn.bj, base), { cx: V_BJ_CX, top }), kf, tt);
+      // P13i 一期蓋好後娛樂區加高的下排：高額百家樂、高額 21 點（位置同 js/scene.js drawCasino）
+      if (L.hi) {
+        const lf = L.lf || {}, vb = visitHi('hbac', lf.hbac, base, tt), vj = visitHi('hbj', lf.hbj, base, tt);
+        HiPx.drawHiBac(c, Object.assign(vb, { x: 2, y: L.BAND + 100 }), vb.k, tt);
+        HiPx.drawHiBJ(c, Object.assign(vj, { cx: 147, top: L.BAND + 100 }), vj.k, tt);
+      }
     }
     // P11a：好友的化身站在店門口櫃台後面（只是擺著，每 8 秒揮一次手）
     const avOn = typeof AvatarUI !== 'undefined' && Avatar.on();
     Px.drawDesk(c, tt, 164, Hs - 36, avOn ? AvatarUI.counterDrawer(p, tt, CONFIG.social.visitFrameMs) : null);
     Px.drawDoorMat(c, 72, Hs);
+    // P13i 對方的店貓（公開資料 lf 的 ;c 段）：只畫大門左右兩邊（參觀畫面沒有施工圍板），點了會喵、冒愛心，不通知對方
+    if (typeof Cat !== 'undefined' && Cat.on()) { if (V.catList === undefined) Cat.visitInit(V, p.cats || [], base); Cat.visitDraw(c, V, Hs, tt, CONFIG.social.visitFrameMs); }
     if (p.gl) Scene.drawGuardAtDoor(c, Hs, p.gl, tt * 2);   // P12：對方的保全（公開資料 gl）
-    const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam);
+    c.restore();
+    const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam), xo = V.xo;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(V.off, 0, cam, VW, cv.height / SS, 0, 0, cv.width, cv.height);
+    ctx.drawImage(V.off, lw - xo, cam, VW, cv.height / SS, 0, 0, cv.width, cv.height);
     ctx.fillStyle = 'rgba(10,16,40,.28)'; ctx.fillRect(0, 0, cv.width, cv.height);   // 參觀：整體偏藍暗一點
     ctx.globalCompositeOperation = 'lighter';
-    p.tables.forEach((t, i) => Px.drawGlow(ctx, SS, TCX, visitCy(L, i) - 4 - cam, 70, .25));
-    [[23, 7, 18, .3], [67, 7, 18, .3]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x, y + L.oy - cam, rr, a));
-    if (L.an) [[30, 14, 26, .3], [52, 50, 40, .18], [140, 70, 34, .22]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x, y - cam, rr, a));
+    p.tables.forEach((t, i) => Px.drawGlow(ctx, SS, TCX + xo, visitCy(L, i) - 4 - cam, 70, .25));
+    [[23, 7, 18, .3], [67, 7, 18, .3]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x + xo, y + L.oy - cam, rr, a));
+    if (L.an) [[30, 14, 26, .3], [52, 50, 40, .18], [140, 70, 34, .22]].forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x + xo, y - cam, rr, a));
     if (L.band) {
-      Px.drawGlow(ctx, SS, 97, L.BAND + 50 - cam, 120, .12);
-      [[V_BJ_CX, p.casino & 1], [V_BAC_X + 40, p.casino & 2]].forEach(([x, o]) => Px.drawGlow(ctx, SS, x, L.casTop + 18 - cam, o ? 70 : 50, o ? .38 : .05));
+      Px.drawGlow(ctx, SS, 97 + xo, L.BAND + 50 - cam, 120, .12);
+      [[V_BJ_CX, p.casino & 1], [V_BAC_X + 40, p.casino & 2]].forEach(([x, o]) => Px.drawGlow(ctx, SS, x + xo, L.casTop + 18 - cam, o ? 70 : 50, o ? .38 : .05));
+      if (L.hi) [[42, 'hbac'], [147, 'hbj']].forEach(([x, k]) => { const o = L.lf && L.lf[k] != null; Px.drawGlow(ctx, SS, x + xo, L.BAND + 117 - cam, o ? 62 : 46, o ? .3 : .05); });
+    }
+    // 左欄的燈光（裁在左欄內，光不漏到主店；同 js/scene.js）
+    if (wo && xo > 0) {
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, xo * SS, cv.height); ctx.clip();
+      LeftPx.glows(wo).forEach(([x, y, rr, a]) => Px.drawGlow(ctx, SS, x - lw + xo, y - cam, rr, a));
+      ctx.restore();
     }
     ctx.globalCompositeOperation = 'source-over';
     // 浮動字（一律 textContent）：招牌店名、桌名＋荷官名字、餐飲區、娛樂桌
-    layer.style.transform = `translateY(${-cam * S}px)`;
+    layer.style.transform = `translate(${xo * S}px, ${-cam * S}px)`;
     let sign = layer.querySelector('.signtx');
     if (!sign) { sign = el('div', 'signtx'); layer.appendChild(sign); }
     fitSign(sign, p.name, S, L.sign.x, L.sign.y, L.sign.w);
@@ -894,6 +1057,7 @@ const SocialUI = (() => {
     });
     // P11a 櫃台上好友化身頭上的藍色名牌（暱稱；textContent）
     if (avOn) tag('owner', 164 + 10 + 6, Hs - 36 - 12 - 3, 'plate friend', [[null, p.ownerName]]);
+    if (typeof Cat !== 'undefined' && V.catList) Cat.visitTags(tag, V, S);   // P13i 店貓的「喵」和名牌（textContent）
     if (L.an) tag('annex', 60, 84, 'tag annex', [['dot', ''], [null, '餐飲區'], ['seat num', '吧台 Lv.' + ex.bar + (ex.kitchen ? '・廚房 Lv.' + ex.kitchen : '')]]);
     if (L.band) {
       [['bj', 140, 1, ex.bj, 7], ['bac', 45, 2, ex.bac, 9]].forEach(([k, x, bit, gn, seats]) => {
@@ -904,7 +1068,51 @@ const SocialUI = (() => {
         tag('c' + k, x, L.BAND + 8, (p.casino & bit) ? 'tag cas' : 'tag locked', parts);
       });
     }
+    if (L.hi) {
+      [['hbac', 42], ['hbj', 147]].forEach(([k, x]) => {
+        const n2 = L.lf ? L.lf[k] : null, F = CONFIG_LEFT.highStakes, nm = k === 'hbac' ? F.hiBac.short : F.hiBj.short;
+        tag('h' + k, Math.max(30, Math.min(VW - 30, x)), L.BAND + 85, n2 == null ? 'tag locked' : 'tag cas',
+          n2 == null ? [[null, nm + '・還沒開']] : n2 ? [['dot', k === 'hbac' ? 'bac' : 'bj'], [null, nm + '・營業中'], ['seat num', n2 + '/' + F.seats]] : [['dot', 'idle'], [null, nm + '・沒有客人']]);
+      });
+    }
+    if (wo) visitWingTags(tag, wo, L.lf);
+    visitEdge(map, lw);
     layer.querySelectorAll('[data-t]').forEach(e => { if (!seen.has(e.dataset.t)) e.remove(); });
+  }
+  // P13i 左欄的浮動字（座標＝左欄 x − LW；文字同 js/leftui.js tags，但沒有任何按鈕，只寫開了沒）
+  function visitWingTags(tag, o, lf) {
+    const X = x => x - o.lw, LCX = 84;
+    if (o.phase < 1) {
+      tag('lfS1', X(LCX), Math.max(40, Math.min(o.H - 130, o.cam + 24)), 'tag locked', [[null, lf.build === 1 ? '左側擴建・施工中' : '隔壁空店面・還沒擴建']]);
+      return;
+    }
+    if (o.AH) {
+      tag('lfCof', X(52), o.coffee ? 29 : 42, o.coffee ? 'tag' : 'tag locked', o.coffee ? [['dot', ''], [null, '咖啡甜點櫃']] : [[null, '咖啡甜點櫃・還沒蓋']]);
+      tag('lfSofa', X(66), o.sofa ? 64 : 84, o.sofa ? 'tag' : 'tag locked', o.sofa ? [['dot', ''], [null, '休息沙發區']] : [[null, '休息沙發區・還沒蓋']]);
+    }
+    [['sg', o.BT + 30], ['nn', o.BT + 102]].forEach(([k, top]) => {
+      const n = lf[k], F = typeof Casino !== 'undefined' ? Casino.cfg(k) : { name: k, seats: 6 };
+      if (n == null) tag('lfT' + k, X(LCX), top + 8, 'tag locked', [[null, F.name + '・還沒開']]);
+      else tag('lfT' + k, X(LCX), top - 22, 'tag cas', n ? [['dot', k === 'sg' ? 'bj' : 'bac'], [null, F.name + '・營業中'], ['seat num', n + '/' + F.seats]] : [['dot', 'idle'], [null, F.name + '・沒有客人']]);
+    });
+    if (o.phase >= 2) {
+      tag('lfCash', X(74), o.HY - 3, 'tag', [['dot', ''], [null, '籌碼兌換']]);
+      o.slots.forEach(({ k, kind, cy }) => {
+        if (k === 'svip') {   // P13i 天字號桌（不寫錢、不寫是誰）
+          const z = lf.sv, nm = CONFIG_LEFT.svip.name;
+          if (!vsvOpen(lf)) { tag('lfXsvip', X(LCX), cy - 9, 'tag locked', [[null, nm + '・還沒開']]); return; }
+          const T = { idle: ['tag sv off', '休息中'], gather: ['tag sv', '組局中'], run: ['tag sv', '打牌中'], ended: ['tag sv off', '今晚散了'] }[z.st] || ['tag sv off', '休息中'];
+          tag('lfXsvip', X(LCX), cy - 47, T[0], z.st === 'gather' || z.st === 'run' ? [[null, nm + '・' + T[1]], ['seat num', z.n + '/6']] : [[null, nm + '・' + T[1]]]);
+          return;
+        }
+        const e = vxpE(lf, k), nm = visitXpName(lf, k).replace(/桌$/, '');
+        if (!e) { tag('lfX' + k, X(LCX), cy - 8, 'tag locked', [[null, nm + '・還沒開']]); return; }
+        const lb = nm + ' ' + (kind === 'plo' ? 'PLO' + e.v : '6+');
+        tag('lfX' + k, X(LCX), cy - 47, e.run ? 'tag' : 'tag wait', e.run ? [['dot', ''], [null, lb], ['seat num', Math.min(e.n, visitXpSeats(kind, e)) + '/' + visitXpSeats(kind, e)]] : [['dot', ''], [null, lb + '・等待開桌']]);
+      });
+    } else {
+      tag('lfS2', X(LCX), Math.max(o.HY + 14, Math.min(o.H - 130, o.cam + 24)), 'tag locked', [[null, lf.build === 2 ? '撲克區擴建・施工中' : '撲克區・還沒擴建']]);
+    }
   }
 
   // ================= 面板點擊（ui.js 的 onSheetClick 先問這裡）=================
@@ -1004,6 +1212,7 @@ const SocialUI = (() => {
     openRank, render, onAct, visit, closeVisit, askUnfriend, frame, showOk,
     get renameOpen() { return rnOpen; },
     get visiting() { return V ? { uid: V.uid, state: V.state } : null; },
+    debugV: () => V,   // 測試用：參觀畫面的狀態（店貓）
     get tab() { return tab; },
   };
 })();

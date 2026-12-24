@@ -169,6 +169,7 @@ const Help = (() => {
   // 送出一次互助。arg：intro → 客人 id；lend → 荷官 id。回傳 { ok, err, fee }
   // 介紹費、借出報酬：雲端寫入成功後才發（失敗不發）
   async function send(type, f, arg) {
+    if (typeof Live !== 'undefined' && Live.banned()) return { ok: false, err: 'banned' };   // T9 停權中不能互助
     const c = canSend(type, f);
     if (!c.ok) return { ok: false, err: c.why };
     const key = type + '|' + f.uid;

@@ -107,6 +107,7 @@ const P9UI = (() => {
     if (typeof at === 'number') return at;
     const xi = typeof XPoker !== 'undefined' ? XPoker.KEYS.indexOf(at) : -1;
     if (xi >= 0) return 10000 + xi;
+    if (at === 'svip') return 10100;   // P13i 天字號桌：左欄撲克段最後一格
     const ci = typeof Casino !== 'undefined' ? Casino.KINDS.indexOf(at) : -1;
     if (ci >= 0) return 20000 + ci;
     const hi = HI_ORDER.indexOf(at);
@@ -149,6 +150,7 @@ const P9UI = (() => {
     const out = st().tables.map((t, i) => i);
     if (typeof Casino !== 'undefined' && Casino.on() && st().casino) Casino.KINDS.forEach(k => { if (Casino.isOpen(k)) out.push(k); });
     if (typeof XPoker !== 'undefined') XPoker.list().forEach(t => out.push(t.id));   // P13c 奧馬哈、短牌
+    if (typeof Svip !== 'undefined' && Svip.isOpen()) out.push('svip');               // P13i 天字號桌
     return out;
   }
   function key() {
@@ -190,6 +192,7 @@ const P9UI = (() => {
   function placeLine(d) {
     if (Dealers.isLent(d)) return fill(CONFIG_SOCIAL.hints.lendAway, { time: Help.fmtLeft(Help.lendLeftMs()) });   // P10b 外借中
     if (d.at == null) return '替補（隨時免費換桌）';
+    if (d.at === 'svip') return `${Dealers.placeName(d.at)}・每 2 級多打 1 手（現在 +${Svip.dealerHands(d)} 手）`;   // P13i
     if (xpT(d.at)) return `${Dealers.placeName(d.at)}・發牌每手 ${secTxt(XPoker.baseHandSec(xpT(d.at)))} 秒`;   // P13c 奧馬哈、短牌
     if (typeof d.at === 'string') return `${Dealers.placeName(d.at)}・每局 ${secTxt(Casino.roundSec(d.at))} 秒`;   // 娛樂桌（P13b 含三公、妞妞）
     const t = st().tables[d.at];
@@ -209,7 +212,7 @@ const P9UI = (() => {
   // 升級列（朋友回饋 2026-12-21）：上桌、娛樂桌、替補都能在這裡升級；價格照 Dealers.costOf（只看星級和等級，在哪張桌都一樣）
   // 秒數用荷官本人的速度算（客座荷官代班中也不會寫成客座的秒數）；按鈕狀態在 update 更新，不重建
   function upText(d) {
-    const x = xpT(d.at), cas = typeof d.at === 'string' && !x;
+    const x = xpT(d.at), cas = typeof d.at === 'string' && !x && d.at !== 'svip';   // P13i 天字號照撲克桌寫
     const base = cas ? Casino.cfg(d.at).roundSec : CONFIG.time.baseHandSec * (x ? XPoker.V(x).handSecMult : 1);
     const sec = base * Dealers.speedMult(d), what = (d.at == null ? '撲克桌' : '') + (cas ? '每局 ' : '每手 ');
     if (d.lv >= Dealers.maxLv(d)) return `${what}${secTxt(sec)} 秒（最快）`;
@@ -316,15 +319,18 @@ const P9UI = (() => {
     else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募正式荷官</div></div><span class="lock-cond">擁有 ${D().market.unlockAtTables} 張桌開放</span></div>`;
     if (Game.p4On()) {
       const M = CONFIG_P5.staff.manager;
-      if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div><button class="fire-btn" data-act="fireMgrAsk">開除</button></div></div>`;
+      const mc = typeof MgrUI !== 'undefined' ? MgrUI.cardHtml() : null;   // 企劃 15：經理卡（開關、處理紀錄）；美術規範 23-3
+      if (mc) h += mc;
+      else if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div><button class="fire-btn" data-act="fireMgrAsk">開除</button></div></div>`;
       else if (Dealers.managerUnlocked()) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">請場務經理・${esc(M.name)}</div><div class="ef">你不在時，事件卡照經理的建議處理（選最不吃虧的）</div></div><button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
-      else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">場務經理</div><div class="ef">你不在時幫你處理事件</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
+      else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">場務經理</div><div class="ef">${typeof MgrUI !== 'undefined' ? esc(M.text.lockedDesc) : '你不在時幫你處理事件'}</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
     }
     return h;
   }
   function updateClub(sh) {
     const b = sh.querySelector('[data-k="mgrBtn"]');
     if (b) UI.btnState(b, { cost: Dealers.managerCost() });
+    if (typeof MgrUI !== 'undefined') MgrUI.paint(sh);   // 經理半身像
   }
 
   // ================= 娛樂桌荷官卡（企劃 4 第 31-3 節）=================
@@ -554,6 +560,7 @@ const P9UI = (() => {
       case 'rnStaff': openRename({ staff: b.dataset.k2 }); return true;
       case 'fireAsk': openFire({ dealer: b.dataset.id }); return true;
       case 'fireMgrAsk': openFire({ staff: 'manager' }); return true;
+      case 'mgrMode': case 'mgrLog': return typeof MgrUI !== 'undefined' ? MgrUI.onAct(act, b) : false;   // 企劃 15 經理卡
       case 'hireMgr': if (Dealers.hireManager()) { Game.save(); UI.toast(Dealers.staffName('manager') + ' 加入了！'); } return 'render';
       case 'cDealerUp': { const d = ctx != null ? Dealers.atCasino(ctx) : null; if (d && Dealers.buyLevel(d)) Game.save(); return 'render'; }
     }

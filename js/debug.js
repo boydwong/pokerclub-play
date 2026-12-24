@@ -8,6 +8,7 @@ const Debug = (() => {
     if (!Gate.isDev()) return;   // T0：線上不放測試用的 window.PC
     // 主控台也能用：window.PC.Game.S 看存檔狀態
     window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock, CONFIG_P4, P4, P4UI };
+    if (typeof Mgr !== 'undefined') Object.assign(window.PC, { Mgr, MgrUI: typeof MgrUI !== 'undefined' ? MgrUI : null });   // 企劃 15 場務經理處理信封
     // P6 娛樂桌（測試頁沒載入時略過）
     if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
     if (typeof Casino !== 'undefined') Object.assign(window.PC, { CONFIG_CASINO, Casino, CasinoUI: typeof CasinoUI !== 'undefined' ? CasinoUI : null, CasinoPx: typeof CasinoPx !== 'undefined' ? CasinoPx : null });
@@ -26,6 +27,8 @@ const Debug = (() => {
     if (typeof HiCasino !== 'undefined') Object.assign(window.PC, { HiCasino, HiUI: typeof HiUI !== 'undefined' ? HiUI : null, HiPx: typeof HiPx !== 'undefined' ? HiPx : null });   // P13d 高額桌
     if (typeof Suits !== 'undefined') Object.assign(window.PC, { Suits, SuitUI: typeof SuitUI !== 'undefined' ? SuitUI : null, SuitPx: typeof SuitPx !== 'undefined' ? SuitPx : null });   // P13e 四花色人物
     if (typeof Hall !== 'undefined') Object.assign(window.PC, { Hall });   // P13g VIP 高額廳剪綵
+    if (typeof Cat !== 'undefined') Object.assign(window.PC, { Cat, CatPx: typeof CatPx !== 'undefined' ? CatPx : null, CONFIG_CATS });   // P13i 店貓
+    if (typeof Svip !== 'undefined') Object.assign(window.PC, { Svip, SvipUI: typeof SvipUI !== 'undefined' ? SvipUI : null, SvipPx: typeof SvipPx !== 'undefined' ? SvipPx : null, VipPx: typeof VipPx !== 'undefined' ? VipPx : null, Help: typeof Help !== 'undefined' ? Help : null });   // P13i 天字號桌
     if (!on) return;
     const btn = document.createElement('button');
     btn.id = 'dbgBtn';
