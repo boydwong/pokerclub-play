@@ -8,24 +8,39 @@ const MusicUI = (() => {
   const KEY = () => ((typeof CONFIG !== 'undefined' && CONFIG.save && CONFIG.save.key) || 'pokerclub') + '_music';
   const E = () => (typeof PCMusic !== 'undefined' ? PCMusic : null);
   const AC_OK = typeof window !== 'undefined' && !!(window.AudioContext || window.webkitAudioContext) && !!E();
-  const ids = () => C.tracks.map(t => t.id);
+  // 聖誕節期間（js/config.js 的 CONFIG_XMAS，玩家本機日期）：選單多一首聖誕歌，沒自己選過曲目的人預設放它
+  const inXmas = () => {
+    try {
+      const X = typeof CONFIG_XMAS !== 'undefined' ? CONFIG_XMAS : null, d = new Date();
+      if (!X || X.on === false || !X.from || !X.to) return false;
+      const now = (d.getMonth() + 1) * 100 + d.getDate(), a = X.from[0] * 100 + X.from[1], b = X.to[0] * 100 + X.to[1];
+      return a <= b ? now >= a && now <= b : now >= a || now <= b;   // 跨年（例如 12/20～1/1）也算得對
+    } catch (e) { return false; }
+  };
+  const XT = C.xmasTrack && inXmas() && typeof PCMusic !== 'undefined' && PCMusic._songs && PCMusic._songs[C.xmasTrack.id] ? C.xmasTrack : null;
+  const tracks = () => (XT ? [XT].concat(C.tracks) : C.tracks);
+  const ids = () => tracks().map(t => t.id);
   const validTrack = v => v === 'cycle' || ids().indexOf(v) >= 0;
 
   // ---- 設定（跟裝置走）----
   const readSet = () => {
-    const d = { on: C.defaultOn !== false, track: C.defaultTrack || 'jazz', vol: C.defaultVolume == null ? 0.6 : C.defaultVolume };
+    const def = C.defaultTrack || 'jazz';
+    const d = { on: C.defaultOn !== false, track: XT ? XT.id : def, vol: C.defaultVolume == null ? 0.6 : C.defaultVolume, picked: false };
     try {
       const o = JSON.parse(localStorage.getItem(KEY()) || 'null');
       if (o && typeof o === 'object') {
         if (typeof o.on === 'boolean') d.on = o.on;
-        if (validTrack(o.track)) d.track = o.track;
+        // picked＝玩家自己點過曲目。舊設定沒有這個欄位：存的不是原本預設曲，就當作玩家選過
+        const picked = o.picked === true || (o.picked === undefined && typeof o.track === 'string' && o.track !== def);
+        // 存的曲目現在不存在（例如過了聖誕節的聖誕歌）→ 退回預設；聖誕期間沒選過的人放聖誕歌
+        if (picked && validTrack(o.track)) { d.track = o.track; d.picked = true; }
         if (typeof o.vol === 'number' && isFinite(o.vol)) d.vol = Math.max(0, Math.min(1, o.vol));
       }
     } catch (e) { /* 忽略：用預設 */ }
     return d;
   };
   const set = readSet();
-  function saveSet() { try { localStorage.setItem(KEY(), JSON.stringify({ on: set.on, track: set.track, vol: set.vol })); } catch (e) { /* 忽略 */ } }
+  function saveSet() { try { localStorage.setItem(KEY(), JSON.stringify({ on: set.on, track: set.track, vol: set.vol, picked: !!set.picked })); } catch (e) { /* 忽略 */ } }
 
   // ---- 播放控制 ----
   let halted = false;       // 擋門畫面出現後：不再放任何音樂（重新整理才恢復）
@@ -107,7 +122,7 @@ const MusicUI = (() => {
   }
   function pick(id) {
     if (!validTrack(id)) return;
-    set.track = id; set.on = true; saveSet();
+    set.track = id; set.on = true; set.picked = true; saveSet();
     const M = E(), cur = M ? safe(() => M.current()) : null;
     if (id === 'cycle' && cur) {   // 改成輪流：正在放的這首不中斷，放完一輪再換下一首
       cycleId = cur; cycleStart = safe(() => M.ctx.currentTime) || 0; ensureCycle(); refresh(); return;
@@ -160,7 +175,7 @@ const MusicUI = (() => {
     const row = (id, nm, ds) => `<button class="mus-row" data-act="music" data-v="${id}"><span class="mus-mid"><span class="mus-nm">${esc(nm)}</span><span class="mus-ds">${esc(ds)}</span></span><span class="mus-st"></span></button>`;
     return `<div class="mus-box px">
       <div class="mus-h"><canvas data-icon="note" width="14" height="14"></canvas>背景音樂<button class="mus-tg" data-act="musicToggle"></button></div>
-      <div class="mus-list">${C.tracks.map(t => row(t.id, t.name, t.desc)).join('')}${row('cycle', C.cycle.name, C.cycle.desc)}</div>
+      <div class="mus-list">${tracks().map(t => row(t.id, t.name, t.desc)).join('')}${row('cycle', C.cycle.name, C.cycle.desc)}</div>
       <label class="mus-vol"><span>音量</span><input type="range" min="0" max="100" step="1" value="${Math.round(set.vol * 100)}" aria-label="背景音樂音量"><b class="mus-vv num">${Math.round(set.vol * 100)}</b></label>
       <div class="mus-tip">音樂設定只記在這台裝置。</div>
     </div>`;

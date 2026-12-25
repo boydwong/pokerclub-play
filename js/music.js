@@ -635,6 +635,50 @@
         });
       },
     },
+    // 聖誕限定（老闆 2026-12-25）：Jingle Bells（1857 年 J. Pierpont 作曲，公有領域），自己重新編的簡單版：鐘聲＋鋼琴＋輕鼓＋雪橇鈴
+    // 只在 CONFIG_XMAS（js/config.js）的日期內出現在選單（js/musicui.js 判斷），引擎這邊永遠都有這首
+    {
+      id: 'xmas', name: '聖誕鈴聲', desc: '叮叮噹的鐘聲＋鋼琴，雪橇鈴輕輕搖', use: '聖誕節期間（12/20～12/31）',
+      bpm: 112, swing: 0.5, key: 'G 大調', seed: 25, human: 0.008, gain: 1.15,
+      scale: [7, 9, 11, 0, 2, 4, 6],
+      mix: { lead: [0.5, 0.06, 0.26], bell: [0.42, -0.12, 0.32], piano: [0.42, -0.16, 0.2], bass: [0.8, 0.04, 0.04], kick: [0.42, 0, 0], rim: [0.22, 0.12, 0.08], shaker: [0.2, 0.3, 0.08] },
+      sec: {
+        V: { ch: ['G', 'G', 'G', 'C', 'Am', 'D7', 'D7', 'G', 'G', 'G', 'G', 'C', 'Am', 'D7', 'Am7 D7', 'G'],
+          mel: 'D4:1 B4:1 A4:1 G4:1  D4:3 D4:0.5 D4:0.5  D4:1 B4:1 A4:1 G4:1  E4:4  E4:1 C5:1 B4:1 A4:1  F#4:4  D5:1 D5:1 C5:1 A4:1  B4:4  ' +
+            'D4:1 B4:1 A4:1 G4:1  D4:4  D4:1 B4:1 A4:1 G4:1  E4:3 E4:1  E4:1 C5:1 B4:1 A4:1  D5:1 D5:1 D5:1 D5:1  E5:1 D5:1 C5:1 A4:1  G4:2 D5:2' },
+        C: { ch: ['G', 'G', 'G', 'G', 'C', 'G', 'A7', 'D7', 'G', 'G', 'G', 'G', 'C', 'G', 'D7', 'G'],
+          mel: 'B4:1 B4:1 B4:2  B4:1 B4:1 B4:2  B4:1 D5:1 G4:1.5 A4:0.5  B4:4  C5:1 C5:1 C5:1.5 C5:0.5  C5:1 B4:1 B4:1 B4:0.5 B4:0.5  B4:1 A4:1 A4:1 B4:1  A4:2 D5:2  ' +
+            'B4:1 B4:1 B4:2  B4:1 B4:1 B4:2  B4:1 D5:1 G4:1.5 A4:0.5  B4:4  C5:1 C5:1 C5:1.5 C5:0.5  C5:1 B4:1 B4:1 B4:0.5 B4:0.5  D5:1 D5:1 C5:1 A4:1  G4:4' },
+        I: { ch: ['G', 'C', 'G', 'D7'] },
+      },
+      form: ['V', 'C', 'I'],
+      arrange(H) {
+        H.bars.forEach(b => {
+          const chorus = b.sec === 'C', intro = b.sec === 'I';
+          b.ch.forEach(seg => {
+            // 鋼琴：每拍一下輕輕的和弦（第 1、3 拍重一點）
+            const vo = H.vo(seg.c, 52, 67, 'pn', { max: 3 });
+            for (let k = 0; k < seg.d; k++) H.hit(b, seg.t + k, 'piano', vo, 0.8, k % 2 ? 0.26 : 0.36, { spread: 0.012 });
+            // 低音：根音＋五度
+            const r = H.root(seg.c, 'bs', 36, 50);
+            H.add(b, seg.t, 'bass', r, 1.6, 0.85, { c: 'bass' });
+            if (seg.d >= 4) H.add(b, seg.t + 2, 'bass', r + 7 <= 52 ? r + 7 : r - 5, 1.6, 0.7, { c: 'bass' });
+          });
+          // 輕鼓：大鼓 1、3 拍，邊擊 2、4 拍，雪橇鈴八分音符
+          H.add(b, 0, 'kick', 0, 0.3, 0.7, { f0: 110, f1: 48, tc: 0.12 });
+          H.add(b, 2, 'kick', 0, 0.3, 0.55, { f0: 110, f1: 48, tc: 0.12 });
+          if (!intro) [1, 3].forEach(t => H.add(b, t, 'rim', 0, 0.1, 0.5));
+          for (let k = 0; k < 8; k++) H.add(b, k * 0.5, 'shaker', 0, 0.1, k % 2 ? 0.4 : 0.6);
+          if (b.mel.length) {
+            H.mel(b, 'piano', 0.5, { c: 'lead' });                    // 旋律：鋼琴
+            H.mel(b, 'bell', chorus ? 0.55 : 0.35, { c: 'bell' }, 12);  // 高八度鐘聲疊上去（副歌亮一點）
+          } else {
+            // 間奏：鐘聲輕輕敲和弦音
+            b.ch.forEach(seg => { const v = H.vo(seg.c, 74, 88, 'bl', { max: 3 }); v.forEach((n, k) => H.add(b, seg.t + k * 1.333, 'bell', n, 1, 0.4, { c: 'bell' })); });
+          }
+        });
+      },
+    },
   ];
 
   // ───────────── 播放工作階段 ─────────────
