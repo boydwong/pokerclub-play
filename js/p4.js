@@ -197,6 +197,9 @@ const P4 = (() => {
   const textsOf = card => [card.text].concat(card.texts || []);
   const hasPh = (card, ph) => textsOf(card).some(t => t.indexOf(ph) >= 0);
   const isChainCat = card => !!card && card.cat === 'chain';
+  // 企劃 18 第 172 節：貓的信封（#45 貓坐上牌桌、#46 貓的第二天）不代選、不套預設，一直等玩家親自決定（#47 不算）
+  const CAT_CARDS = [45, 46];
+  const isCatCard = idOrCard => CAT_CARDS.includes(idOrCard && typeof idOrCard === 'object' ? idOrCard.id : idOrCard);
   const serverNow = () => (st().simServerTime != null ? st().simServerTime : (typeof DeviceClock !== 'undefined' ? DeviceClock.now() : Date.now()));
   // 正式荷官坐在撲克桌（代班、好友借來的客座荷官、外借中的都不算）→ [{ ti, id }]
   function seatedDealers() {
@@ -370,6 +373,11 @@ const P4 = (() => {
     if (!e.firstDone) {
       const first = cardOf(C().events.firstCardId), ctx = first && condCtx(first);
       if (ctx) { startCard(first, ctx, offline); return true; }
+    }
+    // 企劃 18 第 172-4 節：從沒看過橘貓（seen[45] 沒有）且 #45 條件成立 → 這封直接是 #45（只限線上）
+    if (!offline && !e.seen[CAT_CARDS[0]]) {
+      const cat = cardOf(CAT_CARDS[0]), cctx = cat && condCtx(cat);
+      if (cctx) { startCard(cat, cctx, false); return true; }
     }
     const pool = [];
     C().events.cards.forEach(card => {
@@ -549,6 +557,7 @@ const P4 = (() => {
   function autoResolve() {
     const P = E().pending, card = P && cardOf(P.id);
     if (!card) { E().pending = null; return; }
+    if (isCatCard(card)) return;   // 企劃 18 第 172 節：貓的信封不代選（保險）
     // 企劃 15 第 116 節：有場務經理 → 照經理建議清單選；花費超過當時現金一成（或錢不夠）→ 改選免費選項
     managerDid = MG();
     let idx;
@@ -663,6 +672,7 @@ const P4 = (() => {
     const e = E();
     const cardOpen = typeof P4UI !== 'undefined' && P4UI.cardOpen;
     if (e.pending) {
+      if (isCatCard(e.pending.id)) return;   // 企劃 18 第 172 節：貓的信封一直等玩家親自選，期間其他信封暫停
       if (!cardOpen && !away) e.pending.shown += dt;
       // 有場務經理：等 60 秒（「馬上處理」3 秒）；沒請經理：5 分鐘照預設（企劃 15 第 114-1 節）
       const limit = MG() ? Mgr.waitSec() : C().events.autoResolveSec;
@@ -677,6 +687,28 @@ const P4 = (() => {
   // 離線回來：離開超過 30 分鐘，收下離線收益後給 1 張「離線安全卡」（只有沒請經理的人；有經理時離線信封由 js/mgr.js 處理）
   function onOffline(awaySec) {
     if (eventsUnlocked() && awaySec >= C().events.offline.minAwaySec && !E().pending && !MG()) offlineDue = true;
+  }
+
+  // 企劃 18 第 172-3 節：俱樂部分頁「去找牠」→ 馬上開出 #45（不看冷卻、次數不限）。回傳 toast 文字
+  function callCat() {
+    const e = E();
+    if (!eventsUnlocked()) return null;
+    if (e.pending) return '先處理右上角的信封，再去找牠';
+    if (e.later) return '店裡還有一件事在等後續，忙完再去找牠';
+    const card = cardOf(CAT_CARDS[0]), ctx = card && condCtx(card);
+    if (!ctx) return '等有桌子在打牌，牠才會溜進來';
+    startCard(card, ctx, false);
+    return '橘貓溜進來了！點右上角信封';
+  }
+  // 俱樂部分頁那一列要顯示什麼：null＝不顯示；{ text, btn }
+  function catRow() {
+    if (!eventsUnlocked()) return null;
+    if (typeof Cat !== 'undefined' && Cat.adopted()) return null;
+    const e = E();
+    if (e.pending && isCatCard(e.pending.id)) return { text: '右上角信封裡有橘貓的消息', btn: false };
+    if (e.later && e.later.id === 46) return { text: '橘貓今晚睡在店裡，明天就知道牠的決定', btn: false };
+    if (e.later && e.later.id === 47) return { text: '找主人的公告貼出去了，等消息中', btn: false };
+    return { text: '橘貓還在附近', btn: true };
   }
 
   // ================= 除錯 =================
@@ -718,7 +750,7 @@ const P4 = (() => {
   return {
     typeOf, typeName, needOf, pickType, tableStayTick, M, addHeat, addBuff, tierInfo, nextTierProgress, checkFame,
     codexOf, got, seeType, isNpc, noName, rollBigPot, eventsUnlocked, cardOf, choose, optionView, cardText, prevText, costOf, tableName,
-    textsOf, hasPh, isChainCat, condMisc, seatedDealers, guestOfPool, weighPick, weightOf, pickTx, markSeen, dealerName, fillText,
+    textsOf, hasPh, isChainCat, isCatCard, callCat, catRow, condMisc, seatedDealers, guestOfPool, weighPick, weightOf, pickTx, markSeen, dealerName, fillText,
     tick, onOffline, debug, KIND_NAME, casinoName,
     get managerDid() { return managerDid; },
     get offlineDue() { return offlineDue; },

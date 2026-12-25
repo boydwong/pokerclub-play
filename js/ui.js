@@ -393,6 +393,7 @@ const UI = (() => {
     // P13g：點「還差」標籤 → 捲到那一列並閃；點「已到這級上限」→ 捲到升盲那格並閃（娛樂桌、高額桌沒有升盲 → 跳說明）
     if (act === 'needGo') { flashRow($("#sheet"), `[data-row="${b.dataset.row}"]:not(.need)`); return; }
     if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
+    if (act === 'callCat') { const m = P4.callCat(); if (m) toast(m); renderSheet(); return; }   // 企劃 18 第 172-3 節：去找牠
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof FbUI !== 'undefined' && FbUI.onAct(act, b)) return;   // T6 回報問題、GM 來信
     if (typeof MusicUI !== 'undefined' && MusicUI.onAct(act, b)) return;   // M3 背景音樂（選曲、開關）
@@ -486,6 +487,14 @@ const UI = (() => {
     // 圖鑑按鈕：第一位客人被收錄後才出現（企劃 16-1）
     if (s.flags.firstCollect || n > 0) html += row('codex', '<canvas data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas>',
       '客人圖鑑・收錄 ' + n + ' / ' + CONFIG_P4.guests.types.length, '抽水永久 +' + (Game.codexRakeBonus() * 100).toFixed(1) + '%');
+    // 企劃 18 第 172-3 節：店貓「去找牠」（事件解鎖後、還沒收編才顯示）
+    const cr = P4.catRow ? P4.catRow() : null;
+    if (cr) {
+      const ic = '<div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>';
+      const mid = `<div class="up-mid"><div class="nm">店貓</div><div class="ef">${esc(cr.text)}</div></div>`;
+      html += cr.btn ? `<button class="up px p4row" data-act="callCat">${ic}${mid}<span class="lock-cond ok-cond">去找牠</span></button>`
+        : `<div class="up px">${ic}${mid}</div>`;
+    }
     return html;
   }
   // ---- P6 俱樂部分頁：娛樂桌區、百家樂的開放條件與進度（美術規範 12-2）----

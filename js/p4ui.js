@@ -193,7 +193,7 @@ const P4UI = (() => {
       <div class="ev-title">${esc(card.title)}</div>
       <div class="ev-desc">「${text}」</div>
       ${opts}
-      <div class="ev-foot">${Math.round(C().events.autoResolveSec / 60)} 分鐘沒點開，店員會照 ★ 預設處理</div></div>`;
+      <div class="ev-foot">${P4.isCatCard && P4.isCatCard(card) ? '這封要你親自決定，不會自動處理。' : `${Math.round(C().events.autoResolveSec / 60)} 分鐘沒點開，店員會照 ★ 預設處理`}</div></div>`;
   }
   function openCard() {
     const P = on() && st().events.pending;
