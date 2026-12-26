@@ -799,7 +799,7 @@ const Sync = (() => {
     return true;
   }
 
-  // ---- 帳號動作（給俱樂部分頁）----
+  // ---- 帳號動作（給設定分頁）----
   async function bindGoogle() {
     if (!Cloud.user) { UI.toast('還沒連上伺服器，請稍後再試'); return; }
     if (!tryLock()) return;
@@ -858,18 +858,19 @@ const Sync = (() => {
     lsDel(KEY('_lost')); lsDel(KEY('_act'));   // T4、12/22 的小紀錄也清掉（下一個帳號重新算）
     location.reload();
   }
-  async function signOut() {
+  // okUid（界面整理 12/26）：js/ui.js 的遊戲視窗已經問過這個帳號 → 不再用瀏覽器視窗問一次；沒給、或帳號已經換了 → 照舊問
+  async function signOut(okUid) {
     const u = Cloud.user;
     if (!u) { UI.toast('還沒連上伺服器'); return; }
     if (deleting) return;
     if (u.isAnonymous) {
-      if (!confirm('你現在是訪客，進度還沒綁定 Google。登出後這份進度會消失，無法找回。確定要登出嗎？')) return;
+      if (okUid !== u.uid && !confirm('你現在是訪客，進度還沒綁定 Google。登出後這份進度會消失，無法找回。確定要登出嗎？')) return;
       deleting = true;                       // 停止上傳，免得刪到一半又傳回去
       try { await Cloud.deleteData(); } catch (e) { /* 沒網路：留在雲端的訪客存檔沒人能讀，不影響 */ }
       // 訪客沒辦法重新驗證：刪不掉（例如 requires-recent-login）就直接登出，只留下沒有資料的空帳號
       try { await Cloud.deleteUser(); } catch (e) { try { await Cloud.signOut(); } catch (e2) { /* 忽略 */ } }
     } else {
-      if (!confirm('登出後，這台裝置會變成新的訪客。你的進度存在 Google 帳號裡，之後登入就能接著玩。確定要登出嗎？')) return;
+      if (okUid !== u.uid && !confirm('登出後，這台裝置會變成新的訪客。你的進度存在 Google 帳號裡，之後登入就能接著玩。確定要登出嗎？')) return;
       const ok = await uploadNow();
       if (Gate.halted) return;               // T0：雲端比這個網頁新：先重新整理，不登出（免得清掉本機）
       if (!ok && !confirm('目前連不上伺服器，最近的進度可能還沒上傳。仍然要登出嗎？')) return;
@@ -880,11 +881,13 @@ const Sync = (() => {
   }
 
   // ---- 刪除帳號：先確認刪得掉（需要的話先重新驗證），才開始刪資料 ----
-  async function deleteAccount() {
+  // okUid：同 signOut；遊戲視窗已經問過兩次（第一次要等 5 秒）
+  async function deleteAccount(okUid) {
     if (!Cloud.user) { UI.toast('還沒連上伺服器'); return; }
     if (busy || deleting) { UI.toast('正在同步雲端，請稍候再試'); return; }
-    if (!confirm('刪除帳號會把雲端存檔和這台裝置上的進度全部刪掉，無法復原。確定要刪除嗎？')) return;
-    if (!confirm('最後確認：真的要永久刪除帳號和所有進度嗎？')) return;
+    const asked = okUid === Cloud.user.uid;
+    if (!asked && !confirm('刪除帳號會把雲端存檔和這台裝置上的進度全部刪掉，無法復原。確定要刪除嗎？')) return;
+    if (!asked && !confirm('最後確認：真的要永久刪除帳號和所有進度嗎？')) return;
     if (busy || deleting) { UI.toast('正在同步雲端，請稍候再試'); return; }
     deleting = true;                         // 從這裡開始不再上傳
     let need;

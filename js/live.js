@@ -141,7 +141,7 @@ const LiveUI = (() => {
         <div class="ban-l"><span>到期</span><b id="banUntil">${esc(Live.untilTxt(b))}</b></div>
       </div>
       <div class="ban-what">停權期間<b>不能</b>：上排行榜、踢館、加好友、好友互助、送一般回報。<br>你的店<b>照常營業</b>，可以自己玩，進度照常存到雲端。</div>
-      <div class="ban-ap">覺得停錯了？按「我要申訴」寫給老闆（一天最多 ${CONFIG_FB.perDay} 則），老闆的回覆會寄到「俱樂部 › GM 來信」。</div>
+      <div class="ban-ap">覺得停錯了？按「我要申訴」寫給老闆（一天最多 ${CONFIG_FB.perDay} 則），老闆的回覆會寄到「設定 › GM 來信」。</div>
       <div class="two"><button class="btn btn-ghost px" data-live="banOk">知道了</button><button class="btn btn-gold px" data-live="appeal">我要申訴</button></div>`, 'ban');
     showing = 'ban';
     return true;
@@ -185,6 +185,7 @@ const LiveUI = (() => {
   }
   if (typeof document !== 'undefined') init();
   // 被擋下時的一句話（排行榜、好友、互助、踢館的提示用）
-  const BLOCK_TXT = '停權中，不能使用這個功能（俱樂部分頁可以看原因、申訴）';
-  return { showNews, showBan, close, tick, paintBar, BLOCK_TXT, get showing() { return showing; } };
+  const BLOCK_TXT = '停權中，不能使用這個功能（設定分頁可以看原因、申訴）';
+  const unseen = () => { const n = Live.active(); return !!n && !newsSeen(n); };   // 設定紅點、設定頁「新」標
+  return { showNews, showBan, close, tick, paintBar, unseen, BLOCK_TXT, get showing() { return showing; } };
 })();

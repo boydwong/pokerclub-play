@@ -309,23 +309,35 @@ const P9UI = (() => {
     if (bb && m.bonus) UI.btnState(bb, Dealers.isFull() ? { disabledText: '人數已滿' } : { cost: Dealers.hireCost(m.bonus.id), label: '招募', col: true });
   }
 
-  // ================= 俱樂部分頁：人力市場、場務經理 =================
-  function clubRows() {
-    if (!on()) return '';
+  // ================= 俱樂部「店務」小分頁：人力市場、場務經理 =================
+  // 給 js/ui.js 的 opsItems()：html＝已開放的那一列；沒開放的給條件和進度（nm、ef、cond、now、pips）
+  function clubItems() {
+    if (!on()) return [];
     const icon = n => `<canvas data-icon="${n}" width="14" height="14" style="width:28px;height:28px"></canvas>`;
-    let h = '';
-    if (Dealers.marketUnlocked()) h += `<button class="up px p4row" data-act="market" data-v="hire"><div class="ic px">${icon('dealer')}</div>
-      <div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募荷官、換桌・荷官 ${Dealers.list().length} / ${Dealers.cap()}</div></div><span class="go">›</span></button>`;
-    else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募正式荷官</div></div><span class="lock-cond">擁有 ${D().market.unlockAtTables} 張桌開放</span></div>`;
+    const out = [], need = D().market.unlockAtTables, have = Math.min(st().tables.length, need);
+    if (Dealers.marketUnlocked()) out.push({ k: 'market', html: `<button class="up px p4row" data-act="market" data-v="hire"><div class="ic px">${icon('dealer')}</div>
+      <div class="up-mid"><div class="nm">人力市場</div><div class="ef">招募荷官、換桌・荷官 ${Dealers.list().length} / ${Dealers.cap()}</div></div><span class="go">›</span></button>` });
+    else out.push({ k: 'market', nm: '人力市場', ef: '招募正式荷官', cond: `擁有 ${need} 張桌開放`, now: `現在 ${have}/${need}`, pips: [have, need] });
     if (Game.p4On()) {
-      const M = CONFIG_P5.staff.manager;
-      const mc = typeof MgrUI !== 'undefined' ? MgrUI.cardHtml() : null;   // 企劃 15：經理卡（開關、處理紀錄）；美術規範 23-3
-      if (mc) h += mc;
-      else if (st().manager) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div><button class="fire-btn" data-act="fireMgrAsk">開除</button></div></div>`;
-      else if (Dealers.managerUnlocked()) h += `<div class="up px" data-row="manager"><div class="ic px">${icon('club')}</div><div class="up-mid"><div class="nm">請場務經理・${esc(M.name)}</div><div class="ef">你不在時，事件卡照經理的建議處理（選最不吃虧的）</div></div><button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
-      else h += `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">場務經理</div><div class="ef">${typeof MgrUI !== 'undefined' ? esc(M.text.lockedDesc) : '你不在時幫你處理事件'}</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
+      // 場務經理：收成一列，點進去（面板 mgr）才是原本那張經理卡
+      const M = CONFIG_P5.staff.manager, mu = typeof MgrUI !== 'undefined', pic = mu ? MgrUI.pic : icon('club');
+      const row = (nm, ef, right) => `<button class="up px p4row mgr-row" data-act="mgrPage" data-row="manager"><div class="ic px">${pic}</div>
+      <div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div>${right}</button>`;
+      if (st().manager) out.push({ k: 'manager', news: mu && Mgr.unseen().length > 0, html: (mu && Mgr.unseen().length ? row('場務經理・' + esc(Dealers.staffName('manager')), '有還沒看過的處理紀錄', '<span class="go">›</span>').replace('<div class="ic', '<i class="dotnew"></i><div class="ic')
+        : row('場務經理・' + esc(Dealers.staffName('manager')), mu ? '信封來了：' + esc(M.text.modes[Mgr.mode()]) : '你不在時幫你處理事件', '<span class="go">›</span>')) });
+      else if (Dealers.managerUnlocked()) out.push({ k: 'manager', can: true, html: row('場務經理', '信封來了幫你處理，你不在也會', '<span class="lock-cond ok-cond">可以請了</span>') });
+      else { const lv = Math.min(st().fameTierLv, M.unlockFameLv); out.push({ k: 'manager', nm: '場務經理', ef: mu ? esc(M.text.lockedDesc) : '你不在時幫你處理事件', cond: `名氣段位 ${M.unlockFameLv} 開放`, now: `現在 Lv.${lv}/${M.unlockFameLv}`, pips: [lv, M.unlockFameLv] }); }
     }
-    return h;
+    return out;
+  }
+  // 場務經理小頁的內容（面板 mgr）：原本俱樂部裡的那張經理卡，功能不變
+  function managerHtml() {
+    const M = CONFIG_P5.staff.manager, icon = '<canvas data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas>';
+    const mc = typeof MgrUI !== 'undefined' ? MgrUI.cardHtml() : null;   // 企劃 15：經理卡（開關、處理紀錄）；美術規範 23-3
+    if (mc) return mc;
+    if (st().manager) return `<div class="up px" data-row="manager"><div class="ic px">${icon}</div><div class="up-mid"><div class="nm">場務經理・${esc(Dealers.staffName('manager'))}</div><div class="ef">你不在時，事件卡照經理的建議處理</div><button class="fire-btn" data-act="fireMgrAsk">開除</button></div></div>`;
+    if (Dealers.managerUnlocked()) return `<div class="up px" data-row="manager"><div class="ic px">${icon}</div><div class="up-mid"><div class="nm">請場務經理・${esc(M.name)}</div><div class="ef">你不在時，事件卡照經理的建議處理（選最不吃虧的）</div></div><button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
+    return `<div class="up px locked-row"><div class="up-mid"><div class="nm">場務經理</div></div><span class="lock-cond">名氣段位 ${M.unlockFameLv} 開放</span></div>`;
   }
   function updateClub(sh) {
     const b = sh.querySelector('[data-k="mgrBtn"]');
@@ -621,7 +633,7 @@ const P9UI = (() => {
 
   return {
     init, banner, get bannerShown() { return bnEl ? bnEl.querySelector('.bp-t').textContent : null; }, get bannerQueue() { return bnQ.length; },
-    checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubRows, updateClub, updateCasino, onAct, openRename, openFire, paintPortraits,
+    checkNotice, noticeText, tableCardHtml, updateTableCard, dealerRowState, open, render, clubItems, managerHtml, updateClub, updateCasino, onAct, openRename, openFire, paintPortraits,
     get tab() { return tab; }, get rnOpen() { return rnOpen; }, get fireOpen() { return fireOpen; },
   };
 })();

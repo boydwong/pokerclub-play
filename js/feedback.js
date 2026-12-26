@@ -7,8 +7,8 @@
 //   打開「GM 來信」才讀信件清單（最多 30 封）、「我的回報」才讀自己的回報（10 分鐘內不重讀）
 // 安全：GM 寫的信、玩家自己寫的回報，一律 esc() 後才放進畫面；截圖只在玩家自己這台縮好、預覽用本機的圖
 // 訪客也能回報（匿名登入一樣有 uid）；還沒連上雲端時不能送
-// T9：停權中（js/live.js Live.banned()）類別只剩「停權申訴」（規則只放行這一種）；俱樂部分頁多一列紅色「停權中」
-// T8：有線上公告時，俱樂部分頁多一列「老闆的公告」（看過也能再點開）
+// T9：停權中（js/live.js Live.banned()）類別只剩「停權申訴」（規則只放行這一種）；設定分頁多一列紅色「停權中」
+// T8：有線上公告時，設定分頁多一列「老闆的公告」（看過也能再點開）
 const FB = (() => {
   const C = CONFIG_FB;
   const KIND = Object.fromEntries(C.kinds.concat([C.appeal]).map(x => [x.k, x]));   // T9：停權申訴也算一種（只有停權中才出現在類別裡）
@@ -32,13 +32,13 @@ const FB = (() => {
     try { if (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) app = '・主畫面 App'; } catch (e) { /* 忽略 */ }
     return (os + '・' + br + app).slice(0, 200);
   }
-  // 目前畫面：入口在俱樂部分頁，所以多記「剛剛看的是哪一個面板」（10 分鐘內）
-  const SCR = { table: '撲克桌', casino: '娛樂桌', rank: '排行榜', events: '活動', codex: '客人圖鑑', fame: '名氣段位', market: '人力市場', defense: '防守',
+  // 目前畫面：入口在設定分頁，所以多記「剛剛看的是哪一個面板」（10 分鐘內）
+  const SCR = { table: '撲克桌', casino: '娛樂桌', rank: '排行榜', club: '俱樂部', clubStats: '營業數據', mgr: '場務經理', codex: '客人圖鑑', fame: '名氣段位', market: '人力市場', defense: '防守',
     defAce: '王牌荷官', cat: '店貓', xp: '奧馬哈／短牌', svip: '天字號桌', svipBuy: '天字號桌', jackpot: '壞牌彩池', food: '餐飲區' };
   function screen() {
     const L = typeof UI !== 'undefined' ? UI.lastSheet : null;
     const prev = L && Date.now() - L.at < 10 * 60000 ? (SCR[L.kind] || String(L.kind)) : '';
-    return ('俱樂部分頁' + (prev ? '（之前看：' + prev + '）' : '')).slice(0, 40);
+    return ('設定分頁' + (prev ? '（之前看：' + prev + '）' : '')).slice(0, 40);
   }
   function gid() {
     const s = st(), u = Cloud.user;
@@ -228,25 +228,27 @@ const FbUI = (() => {
   // 玩家看到的狀態：已收到（藍）／處理中（橘）／已處理（綠）；不處理顯示「已看過」（灰），不說「已處理」騙他
   const ST = { new: ['已收到', 'a'], read: ['已收到', 'a'], doing: ['處理中', 'b'], done: ['已處理', 'c'], wont: ['已看過', 'd'] };
 
-  // ---- 俱樂部分頁的兩列（js/ui.js renderSheet 每 0.2 秒呼叫；內容沒變就不重畫）----
+  // ---- 設定分頁的停權通知、老闆的公告、GM 來信、回報問題（js/ui.js renderSettings 每 0.2 秒呼叫；內容沒變就不重畫）----
   const banned = () => (typeof Live !== 'undefined' ? Live.banned() : null);
   const kindsNow = () => (banned() ? [C.appeal] : C.kinds);
+  // T9 停權中：設定頁最上面一列紅色（點開停權說明）
+  function banHtml() {
+    const ban = banned();
+    return ban ? `<button class="up px p4row ban-row" data-act="banInfo" data-row="ban"><div class="ic px ban-ic">!</div>
+        <div class="up-mid"><div class="nm">帳號停權中</div><div class="ef">到期：${esc(Live.untilTxt(ban))}・點這裡看原因、申訴</div></div><span class="go">›</span></button>` : '';
+  }
   function rowsHtml() {
     const n = FB.unreadN(), isNew = lsGet(NEW_KEY) !== '1', ban = banned(), live = typeof Live !== 'undefined' ? Live.active() : null;
-    // T9 停權中：最上面一列紅色（點開停權說明）；T8 線上公告：一列（點開看全文）
-    const banRow = ban ? `<button class="up px p4row ban-row" data-act="banInfo" data-row="ban"><div class="ic px ban-ic">!</div>
-        <div class="up-mid"><div class="nm">帳號停權中</div><div class="ef">到期：${esc(Live.untilTxt(ban))}・點這裡看原因、申訴</div></div><span class="go">›</span></button>` : '';
+    // T8 線上公告：一列（點開看全文）
     const liveRow = live ? `<button class="up px p4row live-row" data-act="liveOpen" data-row="live"><div class="ic px">${envl(2)}</div>
-        <div class="up-mid"><div class="nm">老闆的公告</div><div class="ef">${esc(live.t || live.body.slice(0, 30))}</div></div><span class="go">›</span></button>` : '';
-    return banRow + liveRow + `<button class="up px p4row fb-row${isNew ? ' new' : ''}" data-act="fbOpen" data-row="feedback"><div class="ic px">${pen(3)}</div>
-        <div class="up-mid"><div class="nm">${ban ? '停權申訴・給老闆的話' : '回報問題・給老闆的話'}${isNew ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">${ban ? '停權中只能送申訴，老闆會回覆到 GM 來信' : '遇到 bug、有建議都可以跟老闆說'}</div></div><span class="go">›</span></button>
-      <button class="up px p4row fb-row" data-act="mailOpen" data-row="gmmail"><div class="ic px fb-ic">${crown(2)}${n ? `<span class="fb-cnt num">${n > 99 ? '99+' : n}</span>` : ''}</div>
-        <div class="up-mid"><div class="nm">GM 來信</div><div class="ef">老闆的回覆、通知都寄到這裡${n ? `・<span class="fb-unread">${n} 封未讀</span>` : ''}</div></div><span class="go">›</span></button>`;
+        <div class="up-mid"><div class="nm">老闆的公告${liveUnseen() ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">${esc(live.t || live.body.slice(0, 30))}</div></div><span class="go">›</span></button>` : '';
+    return liveRow + `<button class="up px p4row fb-row" data-act="mailOpen" data-row="gmmail"><div class="ic px fb-ic">${crown(2)}${n ? `<span class="fb-cnt num">${n > 99 ? '99+' : n}</span>` : ''}</div>
+        <div class="up-mid"><div class="nm">GM 來信</div><div class="ef">老闆的回覆、通知都寄到這裡${n ? `・<span class="fb-unread">${n} 封未讀</span>` : ''}</div></div><span class="go">›</span></button>
+      <button class="up px p4row fb-row${isNew ? ' new' : ''}" data-act="fbOpen" data-row="feedback"><div class="ic px">${pen(3)}</div>
+        <div class="up-mid"><div class="nm">${ban ? '停權申訴・給老闆的話' : '回報問題・給老闆的話'}${isNew ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">${ban ? '停權中只能送申訴，老闆會回覆到 GM 來信' : '遇到 bug、有建議都可以跟老闆說'}</div></div><span class="go">›</span></button>`;
   }
-  function updateClub(el) {
-    if (!el) return;
-    const html = rowsHtml();
-    if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  function updateSettings(banEl, el) {
+    [[banEl, banHtml()], [el, rowsHtml()]].forEach(([e, html]) => { if (e && e._html !== html) { e.innerHTML = html; e._html = html; } });
   }
   function onAct(act) {
     if (act === 'fbOpen') { open('form'); return true; }
@@ -255,17 +257,20 @@ const FbUI = (() => {
     if (act === 'liveOpen') { if (typeof LiveUI !== 'undefined') LiveUI.showNews(); return true; }
     return false;
   }
-  // 底部「俱樂部」分頁的紅點（有未讀信）
+  // 底部「設定」的點：紅＝有未讀信、沒看過的公告（老闆的公告、更新公告）、停權中；
+  // 橘＝有進度了還沒綁定 Google（打開過設定就消失，js/ui.js bindDot）。兩種都有就只放紅的
+  const liveUnseen = () => typeof LiveUI !== 'undefined' && LiveUI.unseen();
   function navDot() {
-    const tab = $('.tab[data-tab="club"]');
+    const tab = $('.tab[data-tab="settings"]');
     if (!tab) return;
     let d = tab.querySelector('.dotnew.fb-dot');
     if (!d) { d = document.createElement('i'); d.className = 'dotnew fb-dot hidden'; tab.appendChild(d); }
-    const want = FB.unreadN() > 0;
+    const red = FB.unreadN() > 0 || !!banned() || liveUnseen() || UI.newsUnseen(), want = red || UI.bindDot();
+    d.classList.toggle('warn', want && !red);
     if (d.classList.contains('hidden') === want) d.classList.toggle('hidden', !want);
   }
 
-  // ---- 整頁面板（蓋住整個畫面；右上 × 關掉回到俱樂部分頁）----
+  // ---- 整頁面板（蓋住整個畫面；右上 × 關掉回到設定分頁）----
   let page = null, view = null, tab = 'mail', letterId = null;
   const form = { kind: null, text: '', img: null, err: '' };
   function el() {
@@ -378,7 +383,7 @@ const FbUI = (() => {
     const box = document.createElement('div');
     box.className = 'fb-done'; box.id = 'fbDone';
     box.innerHTML = `<div class="fb-dbox px"><div class="ribbon px">送出了！</div><div class="fb-env">${envl(4)}</div>
-      <p>謝謝你！老闆會看每一則回報。<br>回覆會寄到 <b>俱樂部 › GM 來信</b>。</p>
+      <p>謝謝你！老闆會看每一則回報。<br>回覆會寄到 <b>設定 › GM 來信</b>。</p>
       <button class="btn btn-gold px" data-fb="toMine">看我的回報</button><button class="btn btn-ghost px" data-fb="close">回到遊戲</button></div>`;
     page.appendChild(box);
   }
@@ -490,5 +495,5 @@ const FbUI = (() => {
     }, 1000);
   }
   if (typeof document !== 'undefined') init();
-  return { updateClub, onAct, open, close, navDot, get isOpen() { return isOpen(); }, get view() { return view; }, _form: form };
+  return { updateSettings, onAct, open, close, navDot, get isOpen() { return isOpen(); }, get view() { return view; }, _form: form };
 })();

@@ -1387,7 +1387,7 @@ const Scene = (() => {
   function movers() {
     const out = [];
     if (!st()) return out;
-    if (!reducedMotion && ambient) ambient.forEach(wk => { if (wk.hold) return; const p = wk.path[(tick + wk.off) % wk.path.length]; if (p) out.push({ x: p.x, y: p.y }); });
+    if (!reducedMotion && ambient) ambient.forEach(wk => { if (wk.hold) return; const p = wk.path[(tick + wk.off) % wk.path.length]; if (p) out.push({ x: p.x, y: p.y, amb: 1 }); });   // amb＝裝飾用的人（不是真的在進出的客人）
     st().tables.forEach(t => t.guests.forEach(g => {
       if (g.phase !== 'walkIn' || !g._path) return;
       const p = g._path[Math.min(g._path.length - 1, Math.floor(g.d || 0))];

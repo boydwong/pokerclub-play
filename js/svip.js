@@ -138,17 +138,15 @@ const Svip = (() => {
     for (const t of tbs) { const gi = t.guests.find(x => x.typeId === id); if (gi) return { t, g: gi }; }
     const wi = (s.waitlist || []).findIndex(w => w && w.typeId === id);
     if (wi >= 0) return { wait: wi };
-    const sq = typeof Left !== 'undefined' && Array.isArray(Left.sofaQ) ? Left.sofaQ : [];
-    const si = sq.findIndex(w => w && w.typeId === id);
-    if (si >= 0) return { sofa: si };
-    if (typeof Npc !== 'undefined' && Npc.inClub().has(id)) return { busy: true };   // 娛樂桌、高額桌、沙發、走出門中
+    if (typeof Left !== 'undefined' && (Left.sofaList || []).some(w => w && w.typeId === id)) return { sofa: true };   // sofaList 是複本，只用來找人
+    if (typeof Npc !== 'undefined' && Npc.inClub().has(id)) return { busy: true };   // 娛樂桌、高額桌、走出門中
     return null;
   }
   function canPull(id) {
     const w = whereIs(id);
     if (!w) return true;
     if (w.busy) return false;
-    if (w.wait != null || w.sofa != null) return true;
+    if (w.wait != null || w.sofa) return true;
     const t = w.t, minP = t.kind && typeof XPoker !== 'undefined' && XPoker.isKey(t.id) ? XPoker.minPlayers(t) : Game.tierOf(t).minPlayers;
     const n = t.guests.filter(x => x.phase === 'seated').length;
     return !(t.state === 'playing' && w.g.phase === 'seated' && n - 1 < minP);
@@ -157,7 +155,7 @@ const Svip = (() => {
     const w = whereIs(id);
     if (!w) return;
     if (w.wait != null) { st().waitlist.splice(w.wait, 1); return; }
-    if (w.sofa != null) { Left.sofaQ.splice(w.sofa, 1); Bus.emit('sofaChange', {}); return; }
+    if (w.sofa) { Left.takeSofa(id); return; }
     if (w.t) { const i = w.t.guests.indexOf(w.g); if (i >= 0) w.t.guests.splice(i, 1); Bus.emit('guestLeave', { table: w.t, guest: w.g, why: 'svip' }); }
   }
   const pickW = obj => { const ks = Object.keys(obj), sum = ks.reduce((a, k) => a + obj[k], 0); let r = Math.random() * sum; for (const k of ks) { r -= obj[k]; if (r < 0) return Number(k); } return Number(ks[ks.length - 1]); };

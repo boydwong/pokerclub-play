@@ -339,23 +339,25 @@ const P8UI = (() => {
     return false;
   }
 
-  // ================= 俱樂部分頁的兩列 =================
-  function clubRows() {
-    let html = '';
+  // ================= 俱樂部「店務」小分頁的兩列（給 js/ui.js 的 opsItems()；沒開放＝條件和進度）=================
+  function clubItems() {
+    const out = [];
     const icon = n => `<canvas data-icon="${n}" width="14" height="14" style="width:28px;height:28px"></canvas>`;
+    const tea = '<canvas data-food="tea" width="12" height="12" style="width:28px;height:28px;image-rendering:pixelated"></canvas>';
     const go = (act, ic, nm, ef, right) => `<button class="up px p4row" data-act="${act}"><div class="ic px">${ic}</div><div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div>${right || '<span class="go">›</span>'}</button>`;
-    const lock = (nm, ef, cond) => `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div><div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div><span class="lock-cond">${cond}</span></div>`;
     if (foodOn()) {
-      const f = st().food, C = CONFIG_P5.food;
-      if (f.bar.built) html += go('food', '<canvas data-food="tea" width="12" height="12" style="width:28px;height:28px;image-rendering:pixelated"></canvas>', '餐飲區', `吧台 Lv.${f.bar.lv}${f.kitchen.built ? '・廚房 Lv.' + f.kitchen.lv : '・下一步：簡餐廚房'}`);
-      else if (Food.barUnlocked()) html += go('food', '<canvas data-food="tea" width="12" height="12" style="width:28px;height:28px;image-rendering:pixelated"></canvas>', '餐飲區', '可以蓋飲料吧台了', '<span class="lock-cond ok-cond">已開放・可以蓋</span>');
-      else html += lock('餐飲區', '飲料吧台、簡餐廚房（第二份收入）', `累計賺 ${Fmt.num(C.bar.unlockLifetime)}${Game.p4On() ? '・名氣段位 ' + C.bar.unlockFameLv : ''}`);
+      const f = st().food, C = CONFIG_P5.food, p4 = Game.p4On();
+      if (f.bar.built) out.push({ k: 'food', html: go('food', tea, '餐飲區', `吧台 Lv.${f.bar.lv}${f.kitchen.built ? '・廚房 Lv.' + f.kitchen.lv : '・下一步：簡餐廚房'}`) });
+      else if (Food.barUnlocked()) out.push({ k: 'food', can: true, html: go('food', tea, '餐飲區', '可以蓋飲料吧台了', '<span class="lock-cond ok-cond">已開放・可以蓋</span>') });
+      else out.push({ k: 'food', nm: '餐飲區', ef: '飲料吧台、簡餐廚房（第二份收入）', cond: `累計賺 ${Fmt.num(C.bar.unlockLifetime)}${p4 ? '・名氣段位 ' + C.bar.unlockFameLv : ''}`,
+        now: `現在 ${Fmt.num(Math.min(st().lifetimeEarned, C.bar.unlockLifetime))}${p4 ? '・Lv.' + Math.min(st().fameTierLv, C.bar.unlockFameLv) : ''}` });
     }
     if (jpOn()) {
-      if (Jackpot.unlocked()) html += go('bbj', icon('coin'), '壞牌彩池', `每手提撥 ${st().bbj.dropBB ? st().bbj.dropBB + ' 個大盲' : '（不辦）'}・開出 ${st().bbj.hits} 次`);
-      else html += lock('壞牌彩池', '拿到大牌還輸掉，彩池分給客人', `擁有 ${CONFIG_P5.bbj.unlockAtTables} 張撲克桌開放`);
+      const need = CONFIG_P5.bbj.unlockAtTables, have = Math.min(st().tables.length, need);
+      if (Jackpot.unlocked()) out.push({ k: 'bbj', html: go('bbj', '<canvas data-icon="coin" width="9" height="9" style="width:27px;height:27px"></canvas>', '壞牌彩池', `每手提撥 ${st().bbj.dropBB ? st().bbj.dropBB + ' 個大盲' : '（不辦）'}・開出 ${st().bbj.hits} 次`) });
+      else out.push({ k: 'bbj', nm: '壞牌彩池', ef: '拿到大牌還輸掉，彩池分給客人', cond: `擁有 ${need} 張撲克桌開放`, now: `現在 ${have}/${need}`, pips: [have, need] });
     }
-    return html;
+    return out;
   }
   function paintClubRows(el) { el.querySelectorAll('canvas[data-food]').forEach(cv => P5Px.paintFood(cv, cv.dataset.food)); }
 
@@ -386,7 +388,7 @@ const P8UI = (() => {
   function frame() { updateHud(); }
 
   return {
-    init, frame, updateHud, KINDS, sheetKey, build, afterRender, update, onAct, clubRows, paintClubRows, offlineLines, setOffline, replayOffline,
+    init, frame, updateHud, KINDS, sheetKey, build, afterRender, update, onAct, clubItems, paintClubRows, offlineLines, setOffline, replayOffline,
     showHit, closeOverlay, toSplit, closeSplit,
     get busy() { return busy(); },
     get overlayOpen() { return !!overlay; },

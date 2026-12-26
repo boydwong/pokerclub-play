@@ -1,4 +1,4 @@
-// 介面：頂部資訊列、底部分頁、升級面板、活動／俱樂部面板、離線收益彈窗、新手提示
+// 介面：頂部資訊列、底部分頁、升級面板、俱樂部／設定面板、離線收益彈窗、新手提示
 const UI = (() => {
   const $ = sel => document.querySelector(sel);
   const st = () => Game.S;
@@ -57,38 +57,52 @@ const UI = (() => {
       const inStore = s.tables.reduce((a, t) => a + t.guests.length, 0);
       setText($('#guestsCount'), '店內 ' + inStore + ' 人');
     }
-
-    // 活動分頁：第 3 桌前顯示「第 3 桌開放」，之後「即將開放」
-    // P4：改成名氣段位 3「城市俱樂部」後才預告（企劃第 18 節）
-    setText($('#evSoon'), Game.eventsTeaser() ? '即將開放' : Game.p4On() ? CONFIG_P4.fameTiers[2].name + '開放' : '第 ' + CONFIG.unlocks.eventsTeaserAtTables + ' 桌開放');
   }
 
   // ================= 面板（底部滑出）=================
   let sheetKind = null, sheetTable = -1, sheetKey = '';
-  let lastSheet = null;  // T6 回報問題「目前畫面」：最近一次打開的、不是俱樂部分頁的面板 { kind, at }
+  let lastSheet = null;  // T6 回報問題「目前畫面」：最近一次打開的、不是設定頁的面板 { kind, at }（回報問題的入口在設定頁）
   let sheetOpenedAt = 0; // 面板打開的時間：觸控時瀏覽器會在手指放開後補發一個 click，可能打到剛出現的遮罩
   let buyMode = 1; // 牌桌等級購買：1、10、或 'max'
+  // 俱樂部、設定和它們的小頁：停在資訊列和分頁列中間（.pg），金幣和底部四格一直看得到、按得到（美術規範 28-2）
+  const PG = ['club', 'settings', 'clubStats', 'mgr'];
+  const SUB = ['clubStats', 'mgr'];                                   // 俱樂部的小頁：× 回俱樂部
+  const PAGE = ['codex', 'market', 'cat', 'defense', 'defAce'];       // 整頁版型（分頁列以上）
+  const AC = () => CONFIG.account;
+  let clubTab = 'ops';       // 俱樂部停在哪個小分頁：ops 店務、cas 娛樂桌、fame 名氣收藏（只記在這次開遊戲，不進存檔）
+  const folds = new Set();   // 展開中的收合列（priv 隱私、adm 帳號管理、mus 選歌、ops／fame 沒開放的）；重新打開分頁就收起來
+  let guardUntil = 0;        // 防連點：這個時間之前，面板裡的 × 和帳號按鈕不算
+  const guard = ms => { guardUntil = performance.now() + ms; };
+  // 打開（或換成）某個面板時：記「最近看的面板」、設定橘點記成看過、套上那種面板的樣子
+  function dressSheet(kind) {
+    if (kind === 'settings') markBindDot(); else lastSheet = { kind, at: Date.now() };
+    const sh = $('#sheet'), sc = $('#scrim'), page = PAGE.includes(kind);
+    sh.classList.toggle('pg', PG.includes(kind));
+    sh.classList.toggle('codex', page);   // P12 防守面板也用整頁版型
+    sh.classList.toggle('rankpage', kind === 'rank');
+    sc.classList.toggle('pg', PG.includes(kind));
+    sc.classList.toggle('nf', page || kind === 'rank');               // 整頁版型：遮罩不蓋分頁列，底部四格可以直接換
+  }
   function openSheet(kind, ti) {
     closeHint(false);
+    folds.clear();
     if (kind === 'market') seeHint('market');   // P9 修正：打開人力市場＝已經學會了，market 提示收掉、不再出現
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
-    if (kind !== 'club') lastSheet = { kind, at: Date.now() };
     sheetOpenedAt = performance.now();
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();   // P7 排行榜：打開時讀資料（10 分鐘內讀過就用舊的）
     $('#scrim').classList.remove('hidden');
     const sh = $('#sheet');
     sh.classList.remove('hidden', 'closing');
     sh.classList.add('open');
+    dressSheet(kind);
     renderSheet(true);
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
     if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
     setTab(tabOf(kind));
-    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'cat' || kind === 'defense' || kind === 'defAce');   // P12 防守面板也用整頁版型
-    sh.classList.toggle('rankpage', kind === 'rank');
-    if (kind === 'rank' || kind === 'market' || kind === 'cat') sh.scrollTop = 0;
+    if (PG.includes(kind) || kind === 'rank' || kind === 'market' || kind === 'cat') sh.scrollTop = 0;
   }
   // 面板 → 底部哪一格亮起來
-  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market' || kind === 'cat' || kind === 'defense' || kind === 'defAce') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
+  const tabOf = kind => kind === 'settings' ? 'settings' : (kind === 'club' || SUB.includes(kind) || PAGE.includes(kind)) ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
     if (sheetKind === 'table' || sheetKind === 'casino' || sheetKind === 'xp' || sheetKind === 'svip' || sheetKind === 'svipBuy') Scene.unfocus();   // P13c 奧馬哈、短牌面板；P13i 天字號
@@ -141,25 +155,18 @@ const UI = (() => {
       if (force || sheetKey !== 'casino' + sheetTable) { sheetKey = 'casino' + sheetTable; sh.innerHTML = CasinoUI.build(sheetTable); paintIcons(sh); }
       CasinoUI.update(sh, sheetTable);
     } else if (sheetKind === 'club') {
-      if (force || sheetKey !== 'club') { sheetKey = 'club'; sh.innerHTML = buildClubSheet(); paintIcons(sh); }
-      const q = k => sh.querySelector(`[data-k="${k}"]`);
-      setText(q('age'), '開業 ' + Fmt.duration(st().clubAgeSec));
-      setHTML(q('stats'), clubStatsHtml());
-      setHTML(q('acct'), acctHtml());
-      if (typeof FbUI !== 'undefined') FbUI.updateClub(q('fbRows'));   // T6 回報問題、GM 來信兩列（未讀數字）
-      if (typeof MusicUI !== 'undefined') MusicUI.updateClub(sh);   // M3 背景音樂：播放中標示
-      if (typeof SocialUI !== 'undefined') SocialUI.updateClubHead(sh);   // P7 店名（textContent）、第一次取名提示
-      if (typeof AvatarUI !== 'undefined') { AvatarUI.updateClub(sh); AvatarUI.updateAcct(q('acct')); }   // P11a 頭像、紅點、第 3 張桌提示；帳號區暱稱（textContent）
-      // P4：名氣段位、客人圖鑑入口；錦標賽區寫哪一段開放（P13i「開分店」那一列搬到大門旁的分店籌備牌，這裡拿掉）
-      const p4 = Game.p4On(), lv = st().fameTierLv;
-      const p4html = p4ClubRows();
-      if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); if (typeof CatUI !== 'undefined') CatUI.paint(q('p4rows')); }
-      // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
-      setHTML(q('casRows'), casinoClubRows());
-      if (p9On()) { const h9 = P9UI.clubRows(); if (q('p9rows')._html !== h9) { setHTML(q('p9rows'), h9); } P9UI.updateClub(sh); }   // P9 人力市場、場務經理
-      if (typeof RaidUI !== 'undefined') { const hr = RaidUI.clubRow(); if (q('raidRow')._html !== hr) { setHTML(q('raidRow'), hr); RaidUI.paint(q('raidRow')); } }   // P12 防守
-      if (typeof P8UI !== 'undefined' && q('p8rows')._html !== P8UI.clubRows()) { setHTML(q('p8rows'), P8UI.clubRows()); P8UI.paintClubRows(q('p8rows')); }   // P8 餐飲區、壞牌彩池
-      setText(q('lockT'), '之後的版本推出');
+      // 骨架只在打開時建一次，之後每一塊「內容變了」才換（按鈕不會一直被換掉、捲動位置和展開的列不會跑掉）
+      if (sheetKey !== 'club') { sheetKey = 'club'; sh.innerHTML = buildClubSheet(); paintIcons(sh); }
+      renderClub(sh);
+    } else if (sheetKind === 'settings') {
+      if (sheetKey !== 'settings') { sheetKey = 'settings'; sh.innerHTML = buildSettings(); paintIcons(sh); }
+      renderSettings(sh);
+    } else if (sheetKind === 'clubStats') {
+      if (sheetKey !== 'clubStats') { sheetKey = 'clubStats'; sh.innerHTML = subHead('bars', '營業數據') + '<div class="cl-body" data-k="stats"></div>'; paintIcons(sh); }
+      setHTML(sh.querySelector('[data-k="stats"]'), clubStatsHtml());
+    } else if (sheetKind === 'mgr') {
+      if (sheetKey !== 'mgr') { sheetKey = 'mgr'; sh.innerHTML = subHead('club', '場務經理') + '<div class="cl-body" data-k="mgrBody"></div>'; paintIcons(sh); }
+      if (p9On()) { setHTML(sh.querySelector('[data-k="mgrBody"]'), P9UI.managerHtml()); P9UI.updateClub(sh); }   // 就是原本那張經理卡
     } else if (typeof P8UI !== 'undefined' && P8UI.KINDS.includes(sheetKind)) {
       // P8 壞牌彩池、餐飲區面板（內容在 js/p8ui.js；結構變了才重建，數字每次更新）
       const key = P8UI.sheetKey(sheetKind);
@@ -183,9 +190,6 @@ const UI = (() => {
       // P4：名氣段位面板、客人圖鑑（內容在 js/p4ui.js）
       const html = P4UI.sheetHtml(sheetKind);
       if (force || html !== sheetKey) { const top = sh.scrollTop; sheetKey = html; sh.innerHTML = html; paintIcons(sh); P4UI.afterRender(sheetKind, sh); sh.scrollTop = top; }
-    } else {
-      const html = buildEventsSheet();
-      if (force || html !== sheetKey) { sheetKey = html; sh.innerHTML = html; paintIcons(sh); }
     }
   }
 
@@ -391,7 +395,16 @@ const UI = (() => {
     const b = e.target.closest('[data-act]');
     if (!b) return;
     const act = b.dataset.act;
-    if (act === 'close') { closeSheet(); return; }
+    const guarded = performance.now() < guardUntil;
+    if (act === 'close') {
+      if (guarded) return;                                              // 剛從小頁回來，× 還在同一個位置：連點不算
+      if (SUB.includes(sheetKind)) { openSheetKind('club'); guard(AC().tapGuardMs); return; }   // 小頁的 × 回俱樂部，不是回地圖
+      closeSheet(); return;
+    }
+    if (act === 'clubTab') { clubTab = b.dataset.v; renderSheet(); checkHints(); return; }
+    if (act === 'clubStats') { openSheetKind('clubStats'); return; }
+    if (act === 'mgrPage') { openSheetKind('mgr'); checkHints(); return; }
+    if (act === 'fold') { toggleFold(b.dataset.v); return; }
     // P13g：點「還差」標籤 → 捲到那一列並閃；點「已到這級上限」→ 捲到升盲那格並閃（娛樂桌、高額桌沒有升盲 → 跳說明）
     if (act === 'needGo') { flashRow($("#sheet"), `[data-row="${b.dataset.row}"]:not(.need)`); return; }
     if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
@@ -410,11 +423,12 @@ const UI = (() => {
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
-    // 帳號區按鈕
+    // 帳號按鈕（設定頁）：剛展開「帳號管理」那一下連點不算
     if (act === 'bind') { Sync.bindGoogle(); return; }
+    if (guarded && (act === 'switch' || act === 'signout' || act === 'delete')) return;
     if (act === 'switch') { Sync.switchAccount(); return; }
-    if (act === 'signout') { Sync.signOut(); return; }
-    if (act === 'delete') { Sync.deleteAccount(); return; }
+    if (act === 'signout') { askSignOut(); return; }
+    if (act === 'delete') { askDelete(); return; }
     const t = st().tables[sheetTable];
     if (!t) return;
     let ok = false;
@@ -425,88 +439,144 @@ const UI = (() => {
     if (ok) { Game.save(); renderSheet(); checkHints(); }
   }
 
-  // ---- 活動分頁（鎖住，顯示解鎖條件）----
-  function buildEventsSheet() {
-    const open = Game.eventsTeaser();
-    const p4 = Game.p4On();
-    const cond = open ? '即將開放（下一個版本）' : p4 ? `名氣「${CONFIG_P4.fameTiers[2].name}」後預告` : `擁有第 ${CONFIG.unlocks.eventsTeaserAtTables} 張桌後預告`;
-    const items = [
-      ['早到獎勵', '冷門時段來的客人有小禮物，補傍晚的冷清。'],
-      ['大獎抽獎', '客人買入越多抽獎券越多，衝高人潮。'],
-      ['九宮格集點', '常來的客人集點，留住老面孔。'],
-    ];
-    return `
-      <div class="grab"></div>
+  // ---- 俱樂部分頁（老闆 12/26 選的「C 上方小分頁」，美術規範 28）：門面 → 3 個數字 → 店務／娛樂桌／名氣收藏 ----
+  // 結構固定（按鈕不會一直被重建，點擊才不會掉），只更新裡面會變的區塊；帳號、公告、音樂搬到「設定」分頁
+  const CLUB_TABS = [['ops', '店務'], ['cas', '娛樂桌'], ['fame', '名氣收藏']];
+  const CAN_OPEN = '已開放・可開桌';
+  const lkIcon = (s, n) => `<canvas class="pxicon" data-icon="${n || 'lock'}" width="14" height="14" style="width:${s}px;height:${s}px"></canvas>`;
+  const subHead = (icon, title, sub) => `
       <div class="sheet-head">
-        <div class="hic"><canvas class="pxicon" data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-        <div><h2>活動</h2><div class="sub">${CONFIG.hints.eventsLocked}</div></div>
-        <button class="x px" data-act="close" aria-label="關閉">×</button>
-      </div>
-      <p class="sheet-p">${open ? '開幕熱潮過了，' + heatWord() + '會慢慢下降。之後可以辦活動把客人找回來！' : '俱樂部再大一點，就能辦活動吸引客人。'}</p>
-      <div class="ups">${items.map(([n, d]) => `
-        <div class="up px locked-row">
-          <div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-          <div class="up-mid"><div class="nm">${n}</div><div class="ef">${d}</div></div>
-          <span class="lock-cond">${cond}</span>
-        </div>`).join('')}</div>`;
-  }
-
-  // ---- 俱樂部分頁：統計＋帳號＋鎖住的區域 ----
-  // 結構固定（按鈕不會一直被重建，點擊才不會掉），只更新裡面會變的區塊
+        <div class="hic">${lkIcon(28, icon)}</div>
+        <div class="cn-wrap"><h2>${title}</h2><div class="sub">${sub || '按 × 回到俱樂部'}</div></div>
+        <button class="x px" data-act="close" aria-label="${sub ? '關閉' : '回到俱樂部'}">×</button>
+      </div>`;
   function buildClubSheet() {
     return `
-      <div class="grab"></div>
       <div class="sheet-head">
-        ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.headHtml() : '<div class="hic"><canvas class="pxicon" data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas></div>'}
+        ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.headHtml() : `<div class="hic">${lkIcon(28, 'club')}</div>`}
         <div class="cn-wrap">${typeof SocialUI !== 'undefined' ? SocialUI.clubHeadHtml() : '<h2>俱樂部</h2>'}<div class="sub" data-k="age"></div></div>
         <button class="x px" data-act="close" aria-label="關閉">×</button>
       </div>
       <div class="cn-hint" data-k="cnHint"></div>
       <div class="cn-hint av-hint" data-k="avHint"></div>
-      <div class="brk num px" data-k="stats"></div>
-      <div class="ups" data-k="p4rows"></div>
-      ${newsList().length ? `<div class="ups news-row"><button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
-        <div class="up-mid"><div class="nm">更新公告</div><div class="ef">最新：${esc(newsList()[0].title)}</div></div><span class="go">›</span></button></div>` : ''}
-      <div class="ups fb-rows" data-k="fbRows"></div>
-      ${typeof MusicUI !== 'undefined' ? MusicUI.clubHtml() : ''}
-      <div class="ups">
-        <div data-k="p9rows" style="display:contents"></div>
-        <div data-k="raidRow" style="display:contents"></div>
-        <div data-k="p8rows" style="display:contents"></div>
-        <div data-k="casRows" style="display:contents"></div>
-        <div class="up px locked-row"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-          <div class="up-mid"><div class="nm">錦標賽區</div><div class="ef">更多撲克玩法</div></div><span class="lock-cond" data-k="lockT">即將開放</span></div>
-      </div>
-      <!-- 帳號區放最下面：面板一打開時它在下緣（蓋在分頁列上的位置），避免想點分頁卻按到帳號按鈕 -->
-      <div class="acct px" data-k="acct"></div>`;
+      <button class="cl-st num" data-act="clubStats" aria-label="看全部營業數據">
+        <span class="px"><i>累計收入</i><b class="gold" data-k="stEarn"></b></span><span class="px"><i>口碑來客</i><b data-k="stFame"></b></span><span class="px"><i>今日客滿流失</i><b data-k="stLost"></b></span><span class="all px">全部<br>數據 ›</span></button>
+      <div class="seg cl-tabs" role="group" aria-label="俱樂部分類">${CLUB_TABS.map(([v, n]) => `<button class="sg px" data-act="clubTab" data-v="${v}"><span class="tn"><u class="lk hidden">${lkIcon(14)}</u>${n}</span><i class="dotnew hidden"></i></button>`).join('')}</div>
+      <div class="cl-panes"><div class="ups cl-pane" data-pane="ops"><div data-k="opsRows" style="display:contents"></div></div>
+      <div class="ups cl-pane" data-pane="cas"><div data-k="casRows" style="display:contents"></div>
+        <div class="up px locked-row" data-row="tour"><div class="ic px">${lkIcon(28)}</div>
+          <div class="up-mid"><div class="nm">錦標賽區</div><div class="ef">更多撲克玩法</div></div><span class="lock-cond" data-k="lockT">即將開放</span></div></div>
+      <div class="ups cl-pane" data-pane="fame"><div data-k="p4rows" style="display:contents"></div></div></div>`;
   }
+  // 每一塊內容變了才換；paint：這一塊自己的小圖
+  let panesDirty = false;
+  function putRows(el, html, paint) { if (el && el._html !== html) { setHTML(el, html); if (paint) paint(el); applyFolds(el); panesDirty = true; } }
+  // 三個小分頁一樣高（照最長的那頁，最多到畫面放得下）：切換時小分頁按鈕不會上下跳，連點也不會點到底下的列
+  function evenPanes(sh) {
+    const wrap = sh.querySelector('.cl-panes'); let max = 0;
+    sh.querySelectorAll('.cl-pane').forEach(p => { const hid = p.classList.contains('hidden'); p.classList.remove('hidden'); max = Math.max(max, p.offsetHeight); p.classList.toggle('hidden', hid); });
+    const room = $('#map').clientHeight - wrap.offsetTop - parseFloat(getComputedStyle(sh).paddingBottom);
+    wrap.style.minHeight = Math.max(0, Math.min(max, room)) + 'px';
+  }
+  function renderClub(sh) {
+    const s = st(), q = k => sh.querySelector(`[data-k="${k}"]`);
+    setText(q('age'), '開業 ' + Fmt.duration(s.clubAgeSec));
+    setText(q('stEarn'), Fmt.num(s.lifetimeEarned));
+    setText(q('stFame'), '×' + Game.fameMult().toFixed(2));
+    setText(q('stLost'), s.lostToFull + ' 人');
+    if (typeof SocialUI !== 'undefined') SocialUI.updateClubHead(sh);   // P7 店名（textContent）、第一次取名提示
+    if (typeof AvatarUI !== 'undefined') AvatarUI.updateClub(sh);       // P11a 頭像、紅點、第 3 張桌提示
+    const ops = opsItems(), cas = casinoClubRows();
+    putRows(q('opsRows'), opsHtml(ops), el => {
+      if (typeof RaidUI !== 'undefined') RaidUI.paint(el);
+      if (typeof P8UI !== 'undefined') P8UI.paintClubRows(el);
+      if (typeof MgrUI !== 'undefined') MgrUI.paint(el);
+    });
+    putRows(q('casRows'), cas);
+    putRows(q('p4rows'), p4ClubRows(), el => {
+      el.querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge)));
+      if (typeof CatUI !== 'undefined') CatUI.paint(el);
+    });
+    // 小分頁：目前這個、鎖頭（娛樂桌還沒開放，照樣點得開）、紅點（被踢館沒看過）、綠點（有可以做的事）
+    const dot = { ops: ops.some(x => x.news) ? 'new' : ops.some(x => x.can) ? 'can' : '', cas: cas.includes(CAN_OPEN) ? 'can' : '', fame: '' };
+    const casLock = !(typeof Casino !== 'undefined' && Casino.on() && Casino.areaOpen());
+    sh.querySelectorAll('.cl-tabs .sg').forEach(b => {
+      const v = b.dataset.v, on = v === clubTab, d = on ? '' : dot[v], i = b.querySelector('.dotnew');
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      b.classList.toggle('dim', v === 'cas' && casLock);
+      b.querySelector('.lk').classList.toggle('hidden', !(v === 'cas' && casLock));
+      i.classList.toggle('hidden', !d); i.classList.toggle('ok', d === 'can');
+    });
+    sh.querySelectorAll('.cl-pane').forEach(p => p.classList.toggle('hidden', p.dataset.pane !== clubTab));
+    if (panesDirty) { panesDirty = false; evenPanes(sh); }
+  }
+  // 收合列：<button data-act="fold" data-v=名字>＋<div data-fold=名字>；開合只切 class，不重畫面板
+  const foldBtn = (v, t, small) => `<button class="cl-fold px" data-act="fold" data-v="${v}" aria-expanded="false">${t}${small ? `<small>${small}</small>` : ''}<u>展開 ▾</u></button>`;
+  function applyFolds(root) {
+    root.querySelectorAll('[data-act="fold"]').forEach(b => { const on = folds.has(b.dataset.v); b.setAttribute('aria-expanded', on); setText(b.querySelector('u'), on ? '收起 ▴' : b.dataset.more || '展開 ▾'); });
+    root.querySelectorAll('[data-fold]').forEach(d => d.classList.toggle('hidden', !folds.has(d.dataset.fold)));
+  }
+  function toggleFold(v) {
+    const sh = $('#sheet'), on = !folds.has(v);
+    if (on) folds.add(v); else folds.delete(v);
+    applyFolds(sh);
+    if (sheetKind === 'club') evenPanes(sh);
+    if (!on) return;
+    guard(AC().tapGuardMs);                                             // 剛展開：底下冒出來的帳號按鈕先不收連點
+    const d = sh.querySelector(`[data-fold="${v}"]`);
+    if (d) { const over = d.getBoundingClientRect().bottom - sh.getBoundingClientRect().bottom + 14; if (over > 0) sh.scrollTop += over; }   // 展開的內容捲進畫面
+  }
+  // 沒開放的項目：{ k, nm, ef, cond（條件）, now（現在進度）, pips:[有, 要] }；下一個開放的露一列，其他收在一起
+  const pipsHtml = (have, need) => { let h = '<span class="pips">'; for (let i = 0; i < need; i++) h += `<u class="${i < have ? 'on' : ''}"></u>`; return h + '</span>'; };
+  function lockedHtml(list, fold, title) {
+    if (!list.length) return '';
+    const x = list[0];
+    const h = `<div class="up px locked-row" data-row="${x.k}"><div class="ic px">${lkIcon(28)}</div><div class="up-mid"><div class="nm">${x.nm}</div><div class="ef">${x.ef}</div></div>
+      <div class="cond-col"><span class="lock-cond">${x.cond}</span>${x.now ? `<div class="cond-sub num">${x.now}${x.pips ? ' ' + pipsHtml(x.pips[0], x.pips[1]) : ''}</div>` : ''}</div></div>`;
+    return h + (list.length > 1 ? foldHtml(list.slice(1), fold, `${title}還有 ${list.length - 1} 項沒開放`) : '');
+  }
+  const foldHtml = (list, fold, title) => foldBtn(fold, title) + `<div class="cl-lk hidden" data-fold="${fold}">${list.map(y => `<div data-row="${y.k}">${y.nm}<span class="num">${y.cond}${y.now ? '・' + y.now : ''}</span></div>`).join('')}</div>`;
+  // 店務：人力市場、場務經理、防守、餐飲區、壞牌彩池（各模組自己給資料：html＝已開放的那一列；沒有 html＝沒開放）
+  // 開放的照這個順序；沒開放的照「誰先開放」排。news＝有新消息（紅點）、can＝有可以做的事（綠點）
+  const OPS_NEXT = ['market', 'raid', 'food', 'bbj', 'manager'];
+  function opsItems() {
+    return [...(p9On() ? P9UI.clubItems() : []), ...(typeof RaidUI !== 'undefined' ? RaidUI.clubItems() : []), ...(typeof P8UI !== 'undefined' ? P8UI.clubItems() : [])];
+  }
+  function opsHtml(list) {
+    const lock = list.filter(x => !x.html).sort((a, b) => OPS_NEXT.indexOf(a.k) - OPS_NEXT.indexOf(b.k));
+    return list.filter(x => x.html).map(x => x.html).join('') + lockedHtml(lock, 'ops', '店務');
+  }
+  // 名氣收藏：名氣段位、客人圖鑑、店貓
   function p4ClubRows() {
     if (!Game.p4On()) return '';
-    const s = st(), lv = s.fameTierLv, n = Game.codexGotCount();
+    const s = st(), lv = s.fameTierLv, n = Game.codexGotCount(), lock = [];
     const row = (act, icon, nm, ef) => `<button class="up px p4row" data-act="${act}"><div class="ic px">${icon}</div>
       <div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div><span class="go">›</span></button>`;
     let html = row('fame', `<canvas data-badge="${lv - 1}" width="12" height="12" style="width:28px;height:28px;image-rendering:pixelated"></canvas>`,
       '名氣段位・Lv.' + lv + ' ' + P4.tierInfo(lv).name, '看每一段解鎖什麼、大底池紀錄');
     // 圖鑑按鈕：第一位客人被收錄後才出現（企劃 16-1）
-    if (s.flags.firstCollect || n > 0) html += row('codex', '<canvas data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas>',
+    if (s.flags.firstCollect || n > 0) html += row('codex', lkIcon(28, 'book'),
       '客人圖鑑・收錄 ' + n + ' / ' + CONFIG_P4.guests.types.length, '抽水永久 +' + (Game.codexRakeBonus() * 100).toFixed(1) + '%');
+    else lock.push({ k: 'codex', nm: '客人圖鑑', cond: '等第一位常客' });
     // 店貓（企劃 18 第 157-2 節）：收編後＝名字、上班中／休息中，點了打開店貓頁（js/catui.js）
-    if (typeof CatUI !== 'undefined') html += CatUI.clubRow();
+    const cat = typeof CatUI !== 'undefined' ? CatUI.clubRow() : '';
+    html += cat;
     // 企劃 18 第 172-3 節：店貓「去找牠」（事件解鎖後、還沒收編才顯示）
     const cr = P4.catRow ? P4.catRow() : null;
     if (cr) {
-      const ic = '<div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>';
+      const ic = `<div class="ic px">${lkIcon(28, 'cat')}</div>`;
       const mid = `<div class="up-mid"><div class="nm">店貓</div><div class="ef">${esc(cr.text)}</div></div>`;
       html += cr.btn ? `<button class="up px p4row" data-act="callCat">${ic}${mid}<span class="lock-cond ok-cond">去找牠</span></button>`
         : `<div class="up px">${ic}${mid}</div>`;
-    }
+    } else if (!cat && typeof Cat !== 'undefined' && Cat.on()) lock.push({ k: 'cat', nm: '店貓', cond: '還沒遇見' });
+    if (lock.length) html += foldHtml(lock, 'fame', `名氣收藏還有 ${lock.length} 項沒開放`);
     return html;
   }
   // ---- P6 俱樂部分頁：娛樂桌區、百家樂的開放條件與進度（美術規範 12-2）----
   function casinoClubRows() {
     const s = st();
     const icon = n => `<canvas data-icon="${n}" width="14" height="14" style="width:28px;height:28px"></canvas>`;
-    const pips = (have, need) => { let h = '<span class="pips">'; for (let i = 0; i < need; i++) h += `<u class="${i < have ? 'on' : ''}"></u>`; return h + '</span>'; };
+    const pips = pipsHtml;
     const lockRow = (nm, ef, cond, sub) => `<div class="up px locked-row"><div class="ic px">${icon('lock')}</div>
       <div class="up-mid"><div class="nm">${nm}</div><div class="ef">${ef}</div></div><div class="cond-col"><span class="lock-cond">${cond}</span>${sub || ''}</div></div>`;
     const openRow = (k, nm, ef, state) => `<button class="up px p4row" data-act="casino" data-casino="${k}"><div class="ic px">${icon(k)}</div>
@@ -518,9 +588,9 @@ const UI = (() => {
       return lockRow('娛樂桌區', '21 點、百家樂（客人玩，你當店家）', `擁有 ${need} 張撲克桌開放`, `<div class="cond-sub num">現在 ${have}/${need} ${pips(have, need)}</div>`);
     }
     const bjOpen = Casino.isOpen('bj');
-    let html = openRow('bj', '娛樂桌區・21 點桌', bjOpen ? '客人和荷官對賭，店當莊家' : '已開放，在地圖上方開 21 點桌', bjOpen ? '營業中' : '已開放・可開桌');
+    let html = openRow('bj', '娛樂桌區・21 點桌', bjOpen ? '客人和荷官對賭，店當莊家' : '已開放，在地圖上方開 21 點桌', bjOpen ? '營業中' : CAN_OPEN);
     if (Casino.isOpen('bac')) html += openRow('bac', '百家樂桌', '全桌看同一手牌，起伏比 21 點大', '營業中');
-    else if (Casino.bacUnlocked()) html += openRow('bac', '百家樂桌', '已開放，在地圖上方開百家樂桌', '已開放・可開桌');
+    else if (Casino.bacUnlocked()) html += openRow('bac', '百家樂桌', '已開放，在地圖上方開百家樂桌', CAN_OPEN);
     else if (Casino.bacByFame()) {
       const lv = CONFIG_CASINO.unlock.baccaratFameLv, cur = Math.min(s.fameTierLv, lv);
       html += lockRow('百家樂桌', '全桌看同一手牌，大戶最愛', `名氣段位 ${lv} 開放`, `<div class="cond-sub num">現在 Lv.${cur}/${lv} ${pips(cur, lv)}</div>`);
@@ -531,7 +601,7 @@ const UI = (() => {
     // P13b 三公、妞妞（左欄娛樂段）：開了才列；可以開的寫「已開放・可開桌」
     [['sg', '三公桌', '一莊三閒，三張都是公最大'], ['nn', '妞妞桌', '五張牌湊牛，大戶最愛翻倍']].forEach(([k, nm, ef]) => {
       if (Casino.isOpen(k)) html += openRow(k, nm, ef, '營業中');
-      else if (Casino.canOpen(k)) html += openRow(k, nm, '已開放，往左滑到左欄娛樂段開桌', '已開放・可開桌');
+      else if (Casino.canOpen(k)) html += openRow(k, nm, '已開放，往左滑到左欄娛樂段開桌', CAN_OPEN);
     });
     // P13g（企劃 96-5 第 5 步）：VIP 高額廳兩張高額桌（一期蓋好後才列）；段位 6 前寫開放條件
     if (typeof HiCasino !== 'undefined' && HiCasino.on() && typeof Left !== 'undefined' && Left.phase() >= 1) {
@@ -542,7 +612,7 @@ const UI = (() => {
       } else ['hbj', 'hbac'].forEach(k => {
         const nm = HiCasino.cfgOf(k).name;
         if (HiCasino.isOpen(k)) html += openRow(k, nm, '只有大戶，下注大、輸贏也大', '營業中');
-        else if (HiCasino.canOpen(k)) html += openRow(k, nm, '已開放，在主店娛樂區下排開桌', '已開放・可開桌');
+        else if (HiCasino.canOpen(k)) html += openRow(k, nm, '已開放，在主店娛樂區下排開桌', CAN_OPEN);
         else html += lockRow(nm, '只有大戶，下注大、輸贏也大', `一般${k === 'hbj' ? ' 21 點' : '百家樂'}桌下注上限 Lv${HiCasino.needLv(k)}`, `<div class="cond-sub num">現在 ${HiCasino.normalLv(k) ? 'Lv' + HiCasino.normalLv(k) : '還沒開'}</div>`);
       });
     }
@@ -550,48 +620,79 @@ const UI = (() => {
   }
   // 美術規範 11-1：P4 起「人氣」改叫「熱度」
   const heatWord = () => Game.p4On() ? '熱度' : '人氣';
+  // 「全部數據」小頁：原本俱樂部的統計一行都不少，分成收入／客人／店面
   function clubStatsHtml() {
     const s = st();
     const fl = Game.fameLevel();
     const nextHands = fl < CONFIG.fame.maxLevel ? Math.pow(fl + 1, 2) * CONFIG.fame.handsPerLevelSq : null;
     const slotsOn = Game.timeSlotsUnlocked();
     const line = (k, v) => `<div><span>${k}</span><span class="num">${v}</span></div>`;
-    return line('桌子', s.tables.length + ' / ' + CONFIG.table.maxTables) +
-      line('累計收入', Fmt.num(s.lifetimeEarned)) +
+    const box = (t, h) => `<div class="cl-g">${t}</div><div class="brk num px">${h}</div>`;
+    return box('收入', line('累計收入', Fmt.num(s.lifetimeEarned)) +
       line('總手數', Fmt.num(s.totalHands)) +
-      (Game.p4On() ? line('名氣段位', 'Lv.' + s.fameTierLv + ' ' + P4.tierInfo(s.fameTierLv).name) : '') +
-      line('口碑', '來客 ×' + Game.fameMult().toFixed(2)) +
-      (nextHands ? line('口碑下次提升', '累計 ' + Fmt.num(nextHands) + ' 手（來客 +5%）') : '') +
-      (Game.heatVisible() ? line(heatWord(), Math.floor(s.heat) + '（保底 ' + CONFIG.heat.floor + '）') : line(heatWord(), '開幕熱潮中')) +
-      line('今日因客滿流失', s.lostToFull + ' 人') +
       // P6（企劃 32-3）：娛樂桌開張後，用期望值算佔收入多少（不會是負的）
       (typeof Casino !== 'undefined' && Casino.anyOpen() ? line('收入來源（開張後）', '抽水 ' + Math.round((1 - Casino.share()) * 100) + '%｜娛樂桌 ' + Math.round(Casino.share() * 100) + '%') : '') +
       // P8（企劃 22-4）：蓋了吧台後顯示「抽水 X%｜餐飲 Y%」（最近 10 分鐘）
-      (typeof Food !== 'undefined' && Food.built('bar') ? line('收入比例', '抽水 ' + (100 - Math.round(Food.ratio() * 100)) + '%｜餐飲 ' + Math.round(Food.ratio() * 100) + '%') : '') +
-      line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放');
+      (typeof Food !== 'undefined' && Food.built('bar') ? line('收入比例', '抽水 ' + (100 - Math.round(Food.ratio() * 100)) + '%｜餐飲 ' + Math.round(Food.ratio() * 100) + '%') : '')) +
+      box('客人', line('口碑', '來客 ×' + Game.fameMult().toFixed(2)) +
+      (nextHands ? line('口碑下次提升', '累計 ' + Fmt.num(nextHands) + ' 手（來客 +5%）') : '') +
+      (Game.heatVisible() ? line(heatWord(), Math.floor(s.heat) + '（保底 ' + CONFIG.heat.floor + '）') : line(heatWord(), '開幕熱潮中')) +
+      line('今日因客滿流失', s.lostToFull + ' 人') +
+      line('營業時段', slotsOn ? Game.slotAt().name + '（來客 ×' + Game.slotAt().mult + '）' : '擁有第 ' + CONFIG.timeSlots.unlockAtTables + ' 張桌開放')) +
+      box('店面', line('桌子', s.tables.length + ' / ' + CONFIG.table.maxTables) +
+      (Game.p4On() ? line('名氣段位', 'Lv.' + s.fameTierLv + ' ' + P4.tierInfo(s.fameTierLv).name) : ''));
   }
-  // 帳號區：狀態＋綁定／登入其他帳號／登出／刪除帳號
+
+  // ================= 設定分頁（美術規範 28-4）：停權 → 帳號 → 消息 → 音樂 → 其他 =================
+  function buildSettings() {
+    return subHead('gear', '設定', '帳號・消息・音樂') + `
+      <div class="ups" data-k="banRow"></div>
+      <div class="acct st-acct px" data-k="acct"></div>
+      <div class="cl-g">消息</div>
+      <div class="ups fb-rows" data-k="fbRows"></div>
+      <div class="ups news-row" data-k="newsRow"></div>
+      ${typeof MusicUI !== 'undefined' ? '<div class="cl-g">音樂</div>' + MusicUI.clubHtml() : ''}
+      <div class="cl-g">其他</div>
+      <div class="ups">
+        ${foldBtn('priv', '隱私說明')}
+        <div class="cl-lk st-priv hidden" data-fold="priv" data-k="privacy">隱私說明：雲端只存你的遊戲進度，不存 Email。為了幫你找回進度，我們會保留最近的存檔備份，管理員處理問題時可以看。</div>
+        ${foldBtn('adm', '帳號管理', '換帳號、登出、刪除')}
+        <div class="st-adm px hidden" data-fold="adm" data-k="adm"></div>
+      </div>`;
+  }
+  function renderSettings(sh) {
+    const q = k => sh.querySelector(`[data-k="${k}"]`), n = newsList()[0];
+    if (typeof FbUI !== 'undefined') FbUI.updateSettings(q('banRow'), q('fbRows'));   // 停權通知；老闆的公告、GM 來信（未讀數）、回報問題
+    setHTML(q('acct'), acctHtml());
+    if (typeof AvatarUI !== 'undefined') AvatarUI.updateAcct(q('acct'));   // 暱稱（textContent）、頭像
+    setHTML(q('newsRow'), n ? `<button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
+        <div class="up-mid"><div class="nm">更新公告${newsUnseen() ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">最新：${esc(n.title)}</div></div><span class="go">›</span></button>` : '');
+    if (typeof MusicUI !== 'undefined') MusicUI.updateClub(sh);   // M3 背景音樂：播放中標示
+    setHTML(q('adm'), admHtml());
+    applyFolds(sh);
+  }
+  // 帳號卡：頭像、暱稱、遊戲 ID、綁定與同步狀態；還沒綁定才有整行綠色「綁定 Google」
   function acctHtml() {
     const a = Sync.status();
-    let state, sync;
+    let state, sync, cls = '';
     if (!a.uid) state = a.offline ? '尚未連線（沒有網路），進度先存在這台裝置' : '連線中…';
-    else if (a.anon) state = '訪客（進度只綁在這台裝置）';
-    else state = '已綁定 Google：' + a.email;
+    else if (a.anon) { state = '訪客（進度只綁在這台裝置）'; cls = ' st-warn'; }
+    else { state = '已綁定 Google：' + esc(a.email); cls = ' st-ok'; }
     if (!a.uid || a.offline || a.error) sync = a.offline ? '離線中，恢復連線後會自動同步' : (a.error ? '同步失敗，稍後自動重試' : '');
     else if (a.lastCloudSave) sync = '已同步雲端（' + Fmt.clock(new Date(a.lastCloudSave).getHours() * 60 + new Date(a.lastCloudSave).getMinutes()) + '）';
     else sync = a.reconciled ? '' : '正在比對雲端進度…';
-    const btns = [];
-    if (a.uid && a.anon) btns.push('<button class="btn btn-felt px acct-main" data-act="bind">綁定 Google</button>');   // 不花錢：綠色（金色只給花錢的按鈕）
-    btns.push(`<button class="btn btn-ghost px" data-act="switch"${a.uid ? '' : ' disabled'}>登入其他帳號</button>`);
-    btns.push(`<button class="btn btn-ghost px" data-act="signout"${a.uid ? '' : ' disabled'}>登出</button>`);
-    btns.push(`<button class="btn btn-ghost px danger" data-act="delete"${a.uid ? '' : ' disabled'}>刪除帳號</button>`);
-    return `<div class="acct-h">帳號${a.mode === 'mock' ? '<span class="mock">模擬後端</span>' : ''}</div>
-      <div class="acct-s">${state}</div>${sync ? `<div class="acct-sync">${sync}</div>` : ''}
-      ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.acctHtml(typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : '') : typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : ''}
-      ${a.anon && a.uid ? '<div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
-      ${a.anon && a.uid && typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="acct-tip fv-tip">${CONFIG_SOCIAL.hints.noBind}</div>` : ''}
-      <div class="acct-btns">${btns.join('')}</div>
-      <div class="acct-tip privacy" data-k="privacy">隱私說明：雲端只存你的遊戲進度，不存 Email。為了幫你找回進度，我們會保留最近的存檔備份，管理員處理問題時可以看。</div>`;
+    const lines = (typeof SocialUI !== 'undefined' ? SocialUI.acctIdLine() : '') + `<div class="acct-s${cls}">${state}</div>${sync ? `<div class="acct-sync">${sync}</div>` : ''}`;
+    const guest = a.uid && a.anon;
+    return `${a.mode === 'mock' ? '<div class="acct-h"><span class="mock">模擬後端</span></div>' : ''}
+      ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.acctHtml(lines) : lines}
+      ${guest ? '<button class="btn btn-felt px acct-main" data-act="bind">綁定 Google</button><div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
+      ${guest && typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="acct-tip fv-tip">${CONFIG_SOCIAL.hints.noBind}</div>` : ''}`;
+  }
+  // 帳號管理（收合）：會影響進度的都在這裡；刪除帳號和另外兩顆隔開
+  function admHtml() {
+    const off = Sync.status().uid ? '' : ' disabled';
+    return `<div class="two"><button class="btn btn-ghost px" data-act="switch"${off}>登入其他帳號</button><button class="btn btn-ghost px" data-act="signout"${off}>登出</button></div>
+      <div class="st-del"><span>進度會全部清掉，<br>救不回來。</span><button class="px" data-act="delete"${off}>刪除帳號</button></div>`;
   }
 
   // ================= 點小人：顯示買入 =================
@@ -644,7 +745,7 @@ const UI = (() => {
       <div class="away">你離開了 <b class="num">${Fmt.duration(r.awaySec)}</b></div>
       ${r.capped ? `<div class="note">離線收益最多計算 ${CONFIG.offline.maxHours} 小時</div>` : ''}
       <div class="big num">${coinIcon()}+${Fmt.num(r.income)}<span class="unit">金幣</span></div>
-      ${r.heatTo < 80 && Game.heatVisible() ? '<div class="note warn">客人變少了……活動系統即將開放</div>' : ''}
+      ${r.heatTo < 80 && Game.heatVisible() ? '<div class="note warn">客人變少了……升盲注可以把熱度拉回來</div>' : ''}
       <div class="brk num px">${lines.join('')}</div>
       <button class="btn btn-gold px" data-act="collect">收下</button>`;
     paintIcons($('#modal'));
@@ -674,7 +775,8 @@ const UI = (() => {
     try { localStorage.setItem(NEWS_KEY, n.id); } catch (e) { /* 忽略 */ }
   }
   const newsOpen = () => modalOpen() && !!$('#modal').querySelector('[data-act="newsOk"]');
-  // all：俱樂部分頁點進來，看歷次公告（最新在上）；否則只顯示最新一則
+  const newsUnseen = () => { const n = newsList()[0]; return !!n && newsSeen() !== n.id; };   // 設定紅點、設定頁「新」標
+  // all：設定頁點進來，看歷次公告（最新在上）；否則只顯示最新一則
   function showNews(all) {
     const list = all ? newsList() : newsList().slice(0, 1);
     if (!list.length) return;
@@ -684,7 +786,7 @@ const UI = (() => {
     $('#modal').innerHTML = `
       <div class="ribbon px">${all ? '更新公告' : '遊戲更新了！'}</div>
       <div class="brk news px">${items}</div>
-      <button class="btn btn-gold px" data-act="newsOk">知道了</button>`;
+      <button class="btn btn-felt px" data-act="newsOk">知道了</button>`;
     $('#modalScrim').classList.remove('hidden');
     $('#modal').classList.remove('hidden');
     $('#modal').querySelector('.news').scrollTop = 0;
@@ -759,7 +861,7 @@ const UI = (() => {
       <div class="away">${o.text}</div>
       ${o.err ? `<div class="note warn">${o.err}</div>` : ''}
       <div class="ask-btns">
-        <button class="btn btn-gold px" data-ask="ok">${o.okText || '確定'}</button>
+        <button class="btn btn-felt px" data-ask="ok">${o.okText || '確定'}</button>
         <button class="btn btn-ghost px" data-ask="cancel">${o.cancelText || '取消'}</button>
       </div>`;
     $('#modalScrim').classList.remove('hidden');
@@ -782,12 +884,79 @@ const UI = (() => {
     const card = $('#bindCard');
     if (!card.classList.contains('hidden')) return;
     if (s.seenHints.includes('bindPrompt') || hintNow || modalOpen() || sheetKind) return;
-    const a = Sync.status();
-    if (!a.uid || !a.anon || !a.reconciled) return;
-    const A = CONFIG.account;
-    const play = s.playSec || 0;
-    if (!((s.tables.length >= A.bindPromptTables && play >= A.bindPromptMinPlayMin * 60) || play >= A.bindPromptPlayMin * 60)) return;
+    if (!bindDue()) return;
     card.classList.remove('hidden');
+  }
+  // 「有進度了但還沒綁定 Google」：綁定提示卡、設定橘點共用同一個條件
+  function bindDue() {
+    const a = Sync.status(), s = st(), c = AC();
+    if (!s || !a.uid || !a.anon || !a.reconciled) return false;
+    const play = s.playSec || 0;
+    return (s.tables.length >= c.bindPromptTables && play >= c.bindPromptMinPlayMin * 60) || play >= c.bindPromptPlayMin * 60;
+  }
+  // 設定橘點：打開過設定就消失（記在這台裝置的另一個位置，不進存檔；換一個訪客帳號會再提醒一次）
+  function bindDot() { if (!bindDue()) return false; try { return localStorage.getItem(AC().bindDotKey) !== Sync.status().uid; } catch (e) { return false; } }
+  function markBindDot() { if (!bindDue()) return; try { localStorage.setItem(AC().bindDotKey, Sync.status().uid); } catch (e) { /* 忽略 */ } }
+
+  // ================= 登出、刪除帳號的確認視窗（美術規範 28-4；防誤按）=================
+  // 綠色大鈕一律是「不要做」。這裡只管問；真的登出、刪除照舊在 js/sync.js（該重新登入 Google 的還是要）
+  // o：{ title, red, body, btns:[{ k, t, cls, wait }], on:{ k: 函式 } }；wait＝幾秒後才能按
+  function openDlg(o) {
+    const m = $('#modal'), at = performance.now();
+    m.classList.remove('mgl');
+    m.innerHTML = `<div class="dlg"><div class="ribbon${o.red ? ' red' : ''} px">${o.title}</div>${o.body}
+      ${o.btns.map(x => `<button class="btn ${x.wait ? 'btn-off num' : x.cls} px" data-dlg="${x.k}"${x.wait ? ' disabled' : ''}>${x.wait ? `${x.t}（${x.wait} 秒後可按）` : x.t}</button>`).join('')}</div>`;
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    closeHint(false);
+    const box = m.firstElementChild, mine = () => box.isConnected && !m.classList.contains('hidden');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-dlg]');
+      if (!b || b.disabled || performance.now() - at < AC().dialogGuardMs) return;   // 視窗剛跳出來：連點不算
+      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
+      const f = (o.on || {})[b.dataset.dlg];
+      if (f) f();                                                         // 同步呼叫：開 Google 視窗才不會被瀏覽器擋
+    });
+    o.btns.filter(x => x.wait).forEach(x => {
+      const b = box.querySelector(`[data-dlg="${x.k}"]`);
+      const tm = setInterval(() => {
+        if (!mine()) { clearInterval(tm); return; }                       // 視窗關了、被別的彈窗換掉
+        const left = Math.ceil(x.wait - (performance.now() - at) / 1000);
+        if (left > 0) { setText(b, `${x.t}（${left} 秒後可按）`); return; }
+        clearInterval(tm); b.disabled = false; b.className = 'btn ' + x.cls + ' px'; setText(b, x.t);
+      }, 200);
+    });
+  }
+  function askSignOut() {
+    const a = Sync.status();
+    if (!a.uid || a.deleting) { Sync.signOut(); return; }                 // 沒連上、正在刪除：照舊由 sync.js 處理
+    if (a.anon) openDlg({
+      title: '你還沒綁定', red: true, body: '<p>現在是訪客，登出後<br><b class="bad">這份進度會消失，找不回來。</b></p>',
+      btns: [{ k: 'bind', t: '先綁定 Google', cls: 'btn-felt' }, { k: 'no', t: '取消', cls: 'btn-ghost' }, { k: 'go', t: '不要進度了，登出', cls: 'btn-ghost bad sml' }],
+      on: { bind: () => Sync.bindGoogle(), go: () => Sync.signOut(a.uid) },
+    });
+    else openDlg({
+      title: '要登出嗎？', body: '<p>進度存在你的 Google 帳號裡，<br>之後登入就能接著玩。</p>',
+      btns: [{ k: 'no', t: '先不要', cls: 'btn-felt' }, { k: 'go', t: '登出', cls: 'btn-ghost' }],
+      on: { go: () => Sync.signOut(a.uid) },
+    });
+  }
+  function askDelete() {
+    const a = Sync.status(), s = st();
+    if (!a.uid || a.deleting) { Sync.deleteAccount(); return; }
+    const lose = [`金幣 ${Fmt.num(s.coins)}、${s.tables.length} 張撲克桌`,
+      [typeof Casino !== 'undefined' && Casino.anyOpen() ? '娛樂桌' : '', p9On() && Dealers.list().length ? '荷官' : '', typeof Cat !== 'undefined' && Cat.on() && Cat.roster().length ? '店貓' : ''].filter(Boolean).join('、'),
+      a.anon ? '' : '好友、排行榜名次'].filter(Boolean);
+    const last = () => openDlg({
+      title: '最後確認', red: true, body: `<p>真的要把「${esc(typeof Social !== 'undefined' ? Social.clubName() : '你的俱樂部')}」<br>永久刪除嗎？</p>`,
+      btns: [{ k: 'no', t: '不刪，回去玩', cls: 'btn-felt' }, { k: 'go', t: '永久刪除', cls: 'btn-ghost bad' }],
+      on: { go: () => Sync.deleteAccount(a.uid) },
+    });
+    openDlg({
+      title: '刪除帳號', red: true, body: `<p>刪掉就<b class="bad">救不回來</b>，這些都會消失：</p><div class="lose num px">${lose.join('<br>')}</div>`,
+      btns: [{ k: 'no', t: '先不要', cls: 'btn-felt' }, { k: 'next', t: '繼續刪除', cls: 'btn-ghost bad', wait: AC().deleteWaitSec }],
+      on: { next: last },
+    });
   }
   function closeBindCard(bind) {
     $('#bindCard').classList.add('hidden');
@@ -805,6 +974,8 @@ const UI = (() => {
 
   // ================= 新手提示（一次只教一件事）=================
   const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k]);
+  // 俱樂部裡的東西：沒開俱樂部 → 指底部「俱樂部」；開著但停在別的小分頁 → 指那顆小分頁；都對了 → 指那一列
+  const inClub = (tab, sel) => sheetKind !== 'club' ? '.tab[data-tab="club"]' : '#sheet ' + (clubTab === tab ? sel : `[data-act="clubTab"][data-v="${tab}"]`);
   const firstTableWhere = f => Math.max(0, st().tables.findIndex(f));
   const HINTS = [
     { id: 'start', when: () => true, text: () => CONFIG.hints.start, target: () => ({ map: Scene.tablePoint(0) }) },
@@ -814,7 +985,6 @@ const UI = (() => {
     { id: 'newTable', when: () => st().tables.length === 1 && (st().coins >= CONFIG.unlocks.newTableHintCoins || st().flags.firstFull), text: () => CONFIG.hints.newTable, target: () => ({ map: Scene.emptyPoint(), scrollEmpty: true }) },
     { id: 'service', when: () => Game.serviceVisible() && (p9On() || st().tables.some(t => t.serviceLv < Game.seatCap(t))),   // 非 P9：這級還不能升（座椅上限 0）時不跳，免得指向灰按鈕
        text: () => p9On() ? CONFIG_P5.hints.seat : CONFIG.hints.service, target: () => ({ el: '[data-row="service"]', map: Scene.tablePoint(0) }) },
-    // P4：熱度提示只說前半句，後半句（活動即將開放）移到段位 3（企劃第 18 節）
     { id: 'heat', when: () => Game.heatVisible(), text: () => Game.p4On() ? CONFIG_P4.hints.heatOnly : CONFIG.hints.heat, target: () => ({ el: Game.p4On() ? '#p4Heat' : '#heatWrap' }) },
     // P13g 升盲門檻：第一次被擋（指著「還差」那排）、第一次升盲成功（指著升盲那格）
     { id: 'gateBlocked', html: true, when: () => Game.gateOn() && !!sheetKind && !!$('#sheet .blind.gated .need-row:not(.hidden)') && st().seenHints.includes('tierUp') && gateBlockedReady(), text: () => fill(CONFIG.hints.gateBlocked, { andSeat: Game.serviceVisible() ? `和<span class="need-ic">${seatName()}</span>` : '' }), target: () => ({ el: '#sheet .need-row:not(.hidden)' }) },
@@ -825,8 +995,7 @@ const UI = (() => {
     // ---- P4 新提示（企劃第 18 節）----
     { id: 'bigPot', p4: true, when: () => st().flags.firstBigPot, text: () => CONFIG_P4.hints.bigPot, target: () => ({ bottom: true }) },
     { id: 'eventsUnlock', p4: true, when: () => !!st().events.pending && !$('#p4Env').classList.contains('hidden'), text: () => CONFIG_P4.hints.eventsUnlock, target: () => ({ el: '#p4Env' }) },
-    { id: 'codexUnlock', p4: true, when: () => Game.codexGotCount() > 0, text: () => { const ty = CONFIG_P4.guests.types.find(t => P4.got(t.id)); return fill(CONFIG_P4.hints.codexUnlock, { guest: ty.name, n: P4.needOf(ty) }); }, target: () => ({ el: '.tab[data-tab="club"]' }) },
-    { id: 'eventsTeaser', p4: true, when: () => st().fameTierLv >= 3, text: () => CONFIG_P4.hints.eventsTeaser, target: () => ({ el: '.tab[data-tab="events"]' }) },
+    { id: 'codexUnlock', p4: true, when: () => Game.codexGotCount() > 0, text: () => { const ty = CONFIG_P4.guests.types.find(t => P4.got(t.id)); return fill(CONFIG_P4.hints.codexUnlock, { guest: ty.name, n: P4.needOf(ty) }); }, target: () => ({ el: inClub('fame', '[data-act="codex"]') }) },
     { id: 'tournamentTeaser', p4: true, when: () => st().fameTierLv >= 4, text: () => CONFIG_P4.hints.tournamentTeaser, target: () => ({ el: '#mapLayer .tag.locked.vert' }) },
     // P6：段位 5 的提示改成「百家樂桌開放」（企劃 28-3），指著地圖上的百家樂開桌按鈕
     { id: 'lateTeaser', p4: true, when: () => st().fameTierLv >= 5 && casinoReady(), text: () => casinoOn() ? CONFIG_CASINO.hints.tier5 : CONFIG_P4.hints.lateTeaser,
@@ -842,18 +1011,18 @@ const UI = (() => {
     // ---- P8 壞牌彩池、餐飲（文字在 CONFIG_P5.hints）----
     // ---- P9 人力市場、場務經理（企劃 3 第 24 節）----
     { id: 'market', when: () => p9On() && Dealers.marketUnlocked() && st().tables.some((t, i) => !Dealers.atTable(i)) && !Dealers.list().some(d => d.at == null),
-      text: () => CONFIG_P5.hints.market, target: () => ({ el: sheetKind === 'table' ? '#sheet [data-act="market"]' : sheetKind === 'club' ? '#sheet [data-act="market"]' : '.tab[data-tab="club"]' }) },
+      text: () => CONFIG_P5.hints.market, target: () => ({ el: sheetKind === 'table' ? '#sheet [data-act="market"]' : inClub('ops', '[data-act="market"]') }) },
     { id: 'manager', p4: true, when: () => p9On() && Dealers.managerUnlocked() && !st().manager, text: () => CONFIG_P5.hints.manager,
-      target: () => ({ el: sheetKind === 'club' ? '#sheet [data-row="manager"]' : '.tab[data-tab="club"]' }) },
+      target: () => ({ el: sheetKind === 'mgr' ? '#sheet [data-act="hireMgr"]' : inClub('ops', '[data-row="manager"]') }) },
     { id: 'bbj', when: () => p8jp() && Jackpot.unlocked() && Jackpot.running(), text: () => CONFIG_P5.hints.bbj, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjHit', when: () => p8jp() && st().bbj.hits > 0 && !st().bbj.hist.every(r => r.offline), text: () => CONFIG_P5.hints.bbjHit, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjOffline', when: () => p8jp() && st().bbj.hist.some(r => r.offline) && !modalOpen(), text: () => CONFIG_P5.hints.bbjOffline, target: () => ({ el: '#bbjChip' }) },
-    { id: 'bar', when: () => p8food() && Food.barUnlocked() && !Food.built('bar'), text: () => CONFIG_P5.hints.bar, target: () => ({ el: sheetKind === 'club' ? '#sheet [data-act="food"]' : '.tab[data-tab="club"]' }) },
+    { id: 'bar', when: () => p8food() && Food.barUnlocked() && !Food.built('bar'), text: () => CONFIG_P5.hints.bar, target: () => ({ el: inClub('ops', '[data-act="food"]') }) },
     { id: 'kitchen', when: () => p8food() && Food.kitchenUnlocked() && !Food.built('kitchen') && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.kitchen, target: () => ({ map: Scene.annexPoint() }) },
     { id: 'lateNight', when: () => p8food() && Food.lateOn() && Scene.annexAnimDone(), text: () => CONFIG_P5.hints.lateNight, target: () => ({ map: Scene.annexPoint() }) },
     // ---- P12b 踢館：段位 3 第一次（企劃第 64 節）----
     { id: 'raidUnlock', when: () => typeof RaidGame !== 'undefined' && RaidGame.on() && st().fameTierLv >= CONFIG_RAID.unlockFameLv, text: () => CONFIG_RAID.text.unlock,
-      target: () => ({ el: sheetKind === 'club' ? '#sheet [data-row="raid"]' : '.tab[data-tab="club"]' }) },
+      target: () => ({ el: inClub('ops', '[data-row="raid"]') }) },
     // ---- P13a 左側擴建：開工、完工提示（js/left.js 排隊放出，舊存檔一則一則來，間隔 60 秒）----
     // P13b：一期完成後再依序跳三公、妞妞開放（leftSg、leftNn）
     // ---- P13d 高額桌：開放（各一次）、第一次大輸（企劃 93-9）----
@@ -914,7 +1083,16 @@ const UI = (() => {
     const tg = h.target();
     if (tg.scrollEmpty) Scene.scrollToEmptySlot();
     // （P13a：提示不再自動滑鏡頭）
+    showInSheet(tg.el);
     placeHint();
+  }
+  // 俱樂部面板比較矮：提示要指的那一列在看不到的地方時，先捲進來
+  function showInSheet(sel) {
+    const sh = $('#sheet'), t = sel && PG.includes(sheetKind) ? sh.querySelector(sel) : null;
+    if (!t) return;
+    const a = sh.getBoundingClientRect(), b = t.getBoundingClientRect();
+    if (b.bottom > a.bottom - 8) sh.scrollTop += b.bottom - a.bottom + 16;
+    else if (b.top < a.top + 8) sh.scrollTop -= a.top - b.top + 16;
   }
   function placeHint() {
     if (!hintNow) return;
@@ -1016,6 +1194,7 @@ const UI = (() => {
     el.classList.toggle('mute', kind === 'mute');
     el.classList.toggle('warn', kind === 'warn');   // P12 橘框提示（借出王牌荷官）
     el.classList.toggle('low', !$('#sheet').classList.contains('hidden'));   // 面板開著：提示條改到畫面底部，不擋頁籤
+    el.classList.toggle('abv', PG.includes(sheetKind) || PAGE.includes(sheetKind) || sheetKind === 'rank');   // 底部四格按得到的面板：提示條放在分頁列上面
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.add('hidden'), 1800);
@@ -1034,11 +1213,14 @@ const UI = (() => {
     });
     $('#hint').addEventListener('click', () => closeHint(true));
     $('#bindCard').addEventListener('click', e => { const b = e.target.closest('[data-bind]'); if (b) closeBindCard(b.dataset.bind === 'yes'); });
+    let lastTab = '', lastTabAt = -1e9;
     document.querySelectorAll('.tab').forEach(tab => tab.addEventListener('click', () => {
-      const n = tab.dataset.tab;
+      const n = tab.dataset.tab, now = performance.now();
+      if (n === lastTab && now - lastTabAt < AC().tapGuardMs) return;     // 同一格連點兩下：不要剛打開又關掉
+      lastTab = n; lastTabAt = now;
       if (n === 'tables') closeSheet();
       else if (sheetKind === n) closeSheet();
-      else if (sheetKind === 'codex' && n === 'club') openSheetKind('club');
+      else if (n === 'club' && sheetKind && tabOf(sheetKind) === 'club') openSheetKind('club');   // 在俱樂部的小頁、圖鑑、人力市場…：回俱樂部
       else { if (sheetKind) closeSheet(); openSheet(n); }
     }));
     if (typeof P4UI !== 'undefined') P4UI.init();
@@ -1061,8 +1243,8 @@ const UI = (() => {
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
     const sh = $('#sheet');
-    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'cat');
-    sh.classList.toggle('rankpage', kind === 'rank');
+    if (kind === 'club') folds.clear();
+    dressSheet(kind);
     renderSheet(true);
     sh.scrollTop = 0;
     if (kind === 'casino') Scene.focusCasino(ti, sh.getBoundingClientRect().height);
@@ -1099,7 +1281,8 @@ const UI = (() => {
   return {
     init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, levelRow, seatRow, blindRow, gateHelpHtml, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
-    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen,
+    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, bindDot, askSignOut, askDelete,
+    get clubTab() { return clubTab; },
     get hintId() { return hintNow ? hintNow.id : null; },
     get newsOpen() { return newsOpen(); },
     get sheetOpen() { return !!sheetKind; },

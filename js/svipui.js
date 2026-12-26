@@ -217,7 +217,7 @@ const SvipUI = (() => {
       <div class="sv-now"><div class="l1"><span data-k="svSt"></span><span class="num" data-k="svCnt"></span></div><div class="bar"><i data-k="svBar" style="width:0"></i></div><div class="l2" data-k="svL2"></div></div>
       <div class="sec">這場店收到的錢（誰贏誰輸，店都不會虧）</div>
       <div class="inc num"><div>場地費<b data-k="svFee"></b></div><div>抽水<b data-k="svRake"></b></div><div>大底池打賞<b data-k="svTip"></b></div></div>
-      <div class="sum"><span data-k="svSumK">這場合計</span><b class="num" data-k="svSum"></b></div>
+      <div class="sv-sum"><span data-k="svSumK">這場合計</span><b class="num" data-k="svSum"></b></div>
       <div class="sec">今晚的大戶</div><div class="ply" data-k="svPly"></div>
       <div class="sec">本店最大底池</div><div class="rec">${CRN2}<div data-k="svRec"></div></div>
       <div class="sec">升級</div>

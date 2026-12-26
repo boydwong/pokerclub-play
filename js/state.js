@@ -506,8 +506,6 @@ const Game = (() => {
   const serviceVisible = () => p9() ? Dealers.seatVisible() : S.tables.length >= CONFIG.unlocks.serviceAtTables;
   const tierUpVisible = () => S.lifetimeEarned >= CONFIG.tiers[1].unlockLifetime || S.tables.some(t => t.tierId > 1);
   const heatVisible = () => S.tables.length >= CONFIG.unlocks.heatBarAtTables;
-  // 「活動（即將開放）」：P4 開啟時改成名氣段位 3（企劃第 18 節）
-  const eventsTeaser = () => p4On() ? S.fameTierLv >= 3 : S.tables.length >= CONFIG.unlocks.eventsTeaserAtTables;
 
   // ---- 收錢 ----
   function earn(amount) {
@@ -899,7 +897,7 @@ const Game = (() => {
     rakeFor, fameLevel, fameMult, gameMinutes, timeSlotsUnlocked, slotAt, slotMult, heatMult, openingMult,
     heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods, p4On, codexGotCount, codexRakeBonus, qualifiedTier, newEvents,
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, levelCap, seatCap, gateNeed, gateOn, dealerCost, serviceCost, newTableCost, canAddTable,
-    dealerVisible, serviceVisible, tierUpVisible, heatVisible, eventsTeaser,
+    dealerVisible, serviceVisible, tierUpVisible, heatVisible,
     earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
     save, load, clearSave, prevKey, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
   };

@@ -1,4 +1,4 @@
-// M3 背景音樂：設定（開關、選曲、音量）、喇叭鈕、俱樂部分頁「背景音樂」區塊
+// M3 背景音樂：設定（開關、選曲、音量）、喇叭鈕、設定分頁「背景音樂」區塊
 // - 音樂引擎在 js/music.js（window.PCMusic）；可調數字在 js/config.js 的 CONFIG_MUSIC
 // - 設定只存在這台裝置：localStorage「<存檔 key>_music」（不放進遊戲存檔、不上雲端）
 // - 預設開：瀏覽器規定要先點一下才有聲音，所以第一次點畫面任何地方才開始放
@@ -134,8 +134,8 @@ const MusicUI = (() => {
     set.vol = Math.max(0, Math.min(1, v));
     const M = E(); if (M) safe(() => M.setVolume(set.vol));
     if (save) saveSet();
-    const box = document.querySelector('#sheet .mus-box .mus-vv');
-    if (box) box.textContent = Math.round(set.vol * 100);
+    const box = document.querySelector('#sheet .mus-box'), n = Math.round(set.vol * 100);
+    if (box && box.querySelector('.mus-vv')) { box.querySelector('.mus-vv').textContent = n; box.querySelector('.mus-vol input').style.setProperty('--v', n + '%'); }
   }
 
   // ---- 小圖（像素風，畫法同 js/pixel.js 的 ICONS）----
@@ -168,16 +168,17 @@ const MusicUI = (() => {
     btn.title = on ? '背景音樂：開' : '背景音樂：關';
   }
 
-  // ---- 俱樂部分頁「背景音樂」區塊（ui.js 的 buildClubSheet 呼叫）----
+  // ---- 設定分頁「背景音樂」區塊（ui.js 的 buildSettings 呼叫；選歌收在 data-fold="mus" 裡，開合由 ui.js 管）----
   function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
   function clubHtml() {
     if (!AC_OK) return `<div class="mus-box px"><div class="mus-h"><canvas data-icon="note" width="14" height="14"></canvas>背景音樂</div><div class="mus-na">這個瀏覽器不支援背景音樂，遊戲照常可以玩。</div></div>`;
     const row = (id, nm, ds) => `<button class="mus-row" data-act="music" data-v="${id}"><span class="mus-mid"><span class="mus-nm">${esc(nm)}</span><span class="mus-ds">${esc(ds)}</span></span><span class="mus-st"></span></button>`;
+    const v = Math.round(set.vol * 100);
     return `<div class="mus-box px">
-      <div class="mus-h"><canvas data-icon="note" width="14" height="14"></canvas>背景音樂<button class="mus-tg" data-act="musicToggle"></button></div>
-      <div class="mus-list">${tracks().map(t => row(t.id, t.name, t.desc)).join('')}${row('cycle', C.cycle.name, C.cycle.desc)}</div>
-      <label class="mus-vol"><span>音量</span><input type="range" min="0" max="100" step="1" value="${Math.round(set.vol * 100)}" aria-label="背景音樂音量"><b class="mus-vv num">${Math.round(set.vol * 100)}</b></label>
-      <div class="mus-tip">音樂設定只記在這台裝置。</div>
+      <div class="mus-h"><span class="ic px"><canvas data-icon="note" width="14" height="14"></canvas></span><span class="mus-ti">背景音樂<small class="mus-tip">只記在這台裝置</small></span><button class="mus-tg px" data-act="musicToggle"></button></div>
+      <label class="mus-vol"><span>音量</span><input type="range" min="0" max="100" step="1" value="${v}" style="--v:${v}%" aria-label="背景音樂音量"><b class="mus-vv num">${v}</b></label>
+      <button class="cl-fold mus-pick px" data-act="fold" data-v="mus" data-more="換一首 ▾" aria-expanded="false"><span class="mus-now"></span><u>換一首 ▾</u></button>
+      <div class="mus-list hidden" data-fold="mus">${tracks().map(t => row(t.id, t.name, t.desc)).join('')}${row('cycle', C.cycle.name, C.cycle.desc)}</div>
     </div>`;
   }
   // 更新播放中標示（狀態有變才改字，不會一直重畫）
@@ -194,12 +195,16 @@ const MusicUI = (() => {
       const st = r.querySelector('.mus-st');
       if (st.textContent !== txt) st.textContent = txt;
     });
+    // 收合列：現在選的是哪一首
+    const now = box.querySelector('.mus-now'), nm = (set.track === 'cycle' ? C.cycle : tracks().find(t => t.id === set.track) || C.cycle).name;
+    const nt = nm + (!set.on ? '・關著' : cur ? (set.track === 'cycle' ? '・輪流中' : cur === set.track ? '・播放中' : '') : '');
+    if (now && now.textContent !== nt) now.textContent = nt;
     const tg = box.querySelector('.mus-tg'), tt = set.on ? '開' : '關';
     if (tg && tg.textContent !== tt) { tg.textContent = tt; tg.classList.toggle('off', !set.on); }
   }
   function refresh() { paintBtn(); safe(() => updateClub()); }
 
-  // 俱樂部面板裡的點擊（ui.js 的 onSheetClick 先交給這裡；處理了回 true）
+  // 設定面板裡的點擊（ui.js 的 onSheetClick 先交給這裡；處理了回 true）
   function onAct(act, b) {
     if (act === 'music') { pick(b.dataset.v); return true; }
     if (act === 'musicToggle') { toggle(); return true; }

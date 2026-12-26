@@ -40,7 +40,7 @@ const P4UI = (() => {
     return out;
   };
   // 名氣段位面板：每段解鎖什麼（美術規範 h1）
-  const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '活動（即將開放）；新客人：直播主、老 K、觀光客',
+  const TIER_UNLOCK = ['入門桌、基本客人', '隨機事件卡；新客人：夜貓設計師、家管美玲、數學教授', '踢館和防守；新客人：直播主、老 K、觀光客',
     '錦標賽區（即將開放）；新客人：神秘大亨陳董；新事件', '店門口金色招牌；娛樂桌區；大門旁出現分店籌備牌；名人牆'];
   // P6：娛樂桌開啟時，段位 5 改成「百家樂桌開放」（企劃 28-3）
   if (typeof CONFIG_CASINO !== 'undefined' && CONFIG_CASINO.enabled) TIER_UNLOCK[4] = '店門口金色招牌；百家樂桌開放；大門旁出現分店籌備牌；名人牆';
@@ -287,7 +287,7 @@ const P4UI = (() => {
     const out = [];
     if (types.length) out.push({ kind: 'guests', ids: types.map(t => t.id), uk: '新客人 ×' + types.length, un: types.map(t => SHORT[t.id] || t.name).join('・') });
     if (lv === C().events.unlockFameLv) out.push({ kind: 'icon', icon: 'env', w: 14, h: 11, uk: '新功能', un: '隨機事件卡' });
-    if (lv === 3) out.push({ kind: 'lock', uk: '即將開放', un: '活動' });
+    if (lv === 3) out.push({ kind: 'raid', uk: '新功能', un: '踢館和防守' });
     if (lv === 4) out.push({ kind: 'lock', uk: '即將開放', un: '錦標賽區' });
     if (lv === 5) {
       // P13g（企劃 96-6）：第 3 格改成「即將開放｜VIP 高額廳」（開分店移到名氣面板）
@@ -316,12 +316,14 @@ const P4UI = (() => {
     row.innerHTML = unlockCards(lv).map((u, i) => {
       const pic = u.kind === 'guests' ? `<canvas class="ug" data-n="${i}" width="44" height="20" style="width:88px;height:40px;margin:10px auto"></canvas>`
         : u.kind === 'lock' ? '<canvas data-icon="lock" width="14" height="14" style="width:56px;height:56px;margin:4px auto"></canvas>'
+          : u.kind === 'raid' ? '<canvas data-ricon="shield" width="8" height="9" style="width:48px;height:54px;margin:5px auto"></canvas>'
           : u.kind === 'icon' ? `<canvas data-icon="${u.icon}" width="${u.w}" height="${u.h}" style="width:56px;height:44px;margin:10px auto"></canvas>`
             : u.kind === 'icons' ? `<div style="display:flex;gap:4px;justify-content:center;margin:12px auto">${u.icons.map(ic => `<canvas data-icon="${ic}" width="14" height="14" style="width:40px;height:40px"></canvas>`).join('')}</div>`
             : '<canvas data-icon="flame" width="8" height="8" style="width:48px;height:48px;margin:8px auto"></canvas>';
       return `<div class="ucard">${pic}<span class="uk"${u.kind === 'lock' ? ' style="background:var(--brass-light)"' : ''}>${u.uk}</span><div class="un num">${esc(u.un)}</div></div>`;
     }).join('');
     paintIcons(row);
+    if (typeof RaidPx !== 'undefined') RaidPx.paint(row);   // 踢館和防守：盾牌
     unlockCards(lv).forEach((u, i) => {
       if (u.kind !== 'guests') return;
       const cv = row.querySelector(`canvas.ug[data-n="${i}"]`), c = cv.getContext('2d');

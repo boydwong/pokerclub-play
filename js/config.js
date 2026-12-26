@@ -137,7 +137,6 @@ const CONFIG = {
     serviceAtTables: 2,       // 擁有第 2 張桌出現桌邊服務
     heatBarAtTables: 3,       // 擁有第 3 張桌出現人氣條
     casinoAtTables: 6,        // 俱樂部分頁「娛樂桌區」寫的開放條件：擁有 6 張撲克桌（老闆要求顯示條件與進度）
-    eventsTeaserAtTables: 3,  // 擁有第 3 張桌出現「活動（即將開放）」
     newTableHintCoins: 1500,  // 金幣到這個數（或第一次客滿）提示開新桌
   },
   hints: {
@@ -147,14 +146,13 @@ const CONFIG = {
     milestone:  'Lv{lv} 達成：底池翻倍！下一個在 Lv{next}。',
     newTable:   '客人坐不下就走了。開第二張桌，接住更多客人。',
     service:    '桌邊服務讓客人坐得更久，等人時也更有耐心。',
-    heat:       '開幕熱潮過了，人氣會慢慢下降。之後可以辦活動把客人找回來！',
+    heat:       '開幕熱潮過了，人氣會慢慢下降。開新桌、升盲注可以拉回來。',
     tierUp:     '新盲注開放！把桌子升成{name} {sb}/{bb}，每手抽水大幅提高。',
     // P13g 升盲門檻（企劃 97-7、設計稿第 6 節）：第一次被擋、第一次升盲成功（{andSeat}＝「和座椅舒適」，座椅還沒出現時是空的）
     gateBlocked:  '升盲注前，先把這張桌的<span class="need-ic">牌桌等級</span>{andSeat}升到門檻。每一級盲注也有自己的升級上限，升了盲注才能再往上升。',
     gateTierUp:   '盲注升級了！這張桌的牌桌等級{andSeat}上限也提高了。',
     fivePlayer: '高額桌要 5 位才開打，客人也比較少，記得升級桌邊服務。',
     timeSlots:  '俱樂部有營業時段了：深夜人最多，傍晚最冷清。',
-    eventsLocked: '活動系統即將開放',
   },
 
   // ===== 存檔 =====
@@ -185,6 +183,10 @@ CONFIG.account = {
   bindPromptTables: 2,        // 開到第幾張桌時，提示一次「綁定 Google」
   bindPromptPlayMin: 20,      // 或是實際遊玩幾分鐘後提示
   bindPromptMinPlayMin: 3,    // 開到第 2 張桌時，至少要已經玩了幾分鐘才提示（剛開局不打擾）
+  bindDotKey: 'pokerclub_bind_dot',   // 「設定」橘點：哪個訪客帳號已經打開過設定（只存這台裝置，不進存檔）
+  deleteWaitSec: 5,           // 刪除帳號第一步的「繼續刪除」要等幾秒才能按
+  tapGuardMs: 450,            // 防連點：剛展開「帳號管理」、剛從小頁回到俱樂部，這段時間內再點面板不算
+  dialogGuardMs: 600,         // 防連點：登出、刪除的視窗剛跳出來，這段時間內點按鈕不算
   cloudSaveSec: 60,           // 每幾秒上傳一次雲端存檔（另外切背景、關頁時也會上傳）
   retrySec: 15,               // 沒網路／登入失敗時，每幾秒重試一次
   timeoutSec: 10,             // 一次雲端動作最多等幾秒，超過當作沒網路
@@ -224,7 +226,7 @@ const CONFIG_P4 = {
   fameTiers: [
     { lv: 1, name: '巷口小牌室',       needTables: 0, needHands: 0,      unlocks: [] },
     { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
-    { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['eventsTeaser'] },       // 活動（即將開放）
+    { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['raid'] },               // 踢館和防守（js/raidgame.js 看 CONFIG_RAID.unlockFameLv；底部「活動」12/26 先拿掉）
     { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
     { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign', 'vipHallTeaser'] }, // 百家樂桌、大門旁的分店籌備牌（P13i）、VIP 高額廳（即將開放）
     // P13g（企劃 96-3）：段位 6 主打「VIP 高額廳開張」（高額 21 點、高額百家樂可以開；花色貴客跟著登場）
@@ -435,7 +437,6 @@ const CONFIG_P4 = {
     eventsUnlock:  '店裡開始有些狀況要你決定了，點右上角的信封看看。',
     codexUnlock:   '{guest} 已經來第 {n} 次了，他成了你的常客！打開圖鑑看看。',
     heatOnly:      '開幕熱潮過了，熱度會慢慢下降。',                                   // 取代 CONFIG.hints.heat
-    eventsTeaser:  '名氣傳開了！之後可以辦活動把客人找回來——活動系統即將開放。',
     tournamentTeaser: '業界都知道你的店了，錦標賽區即將開放！',
     lateTeaser:    '你的俱樂部成了全國聯賽指定場地！娛樂桌區即將開放，大門旁多了一塊分店籌備牌。',
     autoResolved:  '你沒空處理，店員照平常方式處理了。',
@@ -2487,6 +2488,10 @@ const CONFIG_CATS = {
   // 走動（企劃 152-2）：走 8～15 秒 → 坐 10～20 秒 → 一半機會睡 60～120 秒；每 3～6 分鐘換一區
   walkSec: [8, 15], sitSec: [10, 20], sleepChance: 0.5, sleepSec: [60, 120], zoneSec: [180, 360],
   walkPxPerSec: 4,           // 走路速度（地圖小格／秒）：店裡閒晃的人一半（設計稿 mockup-cats 也是這個速度）
+  trotPxPerSec: 8,           // 換地方時小跑步的速度（走出畫面、走進畫面、趕去客人旁邊）
+  edgeX: { left: -22, right: 198 },   // 換區走到這裡就完全看不到了（D 區走左邊的畫面邊緣、B 區走右邊的畫面邊緣）
+  // 玩家看著時，B 區（地上）和 C 區（圍板）之間用跳的：中間踩一下接待櫃檯 desk（x、離場景底部多少）；一跳幾格、櫃檯上停幾格、跳多高
+  jump: { desk: [165, -35], ticks: 4, rest: 4, up: 4 },
   nearPx: [14, 18],          // 走路的人離貓這麼近（x、y）就停下坐好；人永遠先走
   // 點貓（企劃 152-3、159）
   hitPx: 44,                 // 點擊範圍（螢幕 px，正方形）；按鈕、分店牌、心願泡泡、客人、牌桌都比貓優先
@@ -2502,12 +2507,21 @@ const CONFIG_CATS = {
     bossHeartsSec: [0.4, 1.1, 1.9],
     bossTripPxPerTick: 3,    // 老闆特地走過去的速度（每 125ms 幾格；巡桌是 1）
     bossMaxTripPx: 700,      // 離貓太遠（走道總長超過這個）這一圈就不去，免得一趟走太久（700 格約 30 秒）
-    guestGapSec: [40, 70],   // 逛店／排隊的客人：全店平均 40～70 秒摸一次，同時最多 1 組
+    // 客人摸貓（老闆 2026-12-27：每 2～5 分鐘至少一次；老闆人物摸的、玩家點的不算），同時最多 1 組
+    guestGapSec: [130, 235], // 上次摸完後，下一次排在第幾秒（隨機）。要留時間給「門口在忙、走到一半讓路」，所以最多不要排到 300
+    guestGapMaxSec: 300,     // 最長不超過幾秒（拿來算「還有沒有時間繞去沙發、讓老闆先摸」，真正的保證靠上面留的時間）
+    bossSpareSec: 40,        // 老闆先摸的話，至少還要留這麼多秒給客人
+    prepSec: 40,             // 客人出發前幾秒，貓先去摸得到的地方（大門左右、沙發客人旁邊）
+    prepShareA: 0.4,         // 那時去大門左邊（A）的機會；其他去大門右邊（B，有小墊子可以睡）
+    sofaDetourSec: 110,      // 玩家看著沙發區時，剩下的時間比這個多才繞去沙發給客人摸
+    leaveAfterPet: 0.5,      // 摸完後，貓在 5～20 秒內換個地方的機會（才不會一直待在門口）
     guestSec: 2,
     guestHeartsSec: [0.4, 1.1],
     guestTripPxPerTick: 4,   // 逛店客人走過去的速度（和進門客人一樣 32 格／秒）
-    giveUpSec: 3,            // 路上被擋住超過 3 秒就放棄走回去
-    retrySec: 5,             // 時機不對（貓不在大門左、客人在進出）→ 過幾秒再看一次
+    giveUpSec: 3,            // 路上被進出的客人擋住超過 3 秒就放棄走回去
+    passSec: 1,              // 前面是慢慢走的服務生：等 1 秒就直接走過去（會疊到約 1 秒）
+    doorWaitSec: 10,         // 門口有客人進出：最多晚 10 秒出發，之後照樣走（路上還是會讓客人）
+    retrySec: 1,             // 時機不對（客人在進出、老闆正在摸）→ 過幾秒再看一次
     maxAtOnce: 1,
   },
   // 貓在哪裡（美術規範 26-3；主店座標，x＝含外框的左緣、y＝腳底，H＝場景高）
@@ -2519,6 +2533,8 @@ const CONFIG_CATS = {
     C: { x0: 165, x1: 178, dy: -57, noSleep: true },
     D: { x0: 8, x1: 110, left: true, y: 112, seats: [14, 36, 74, 96], seatFoot: 92 },
   },
+  // 蓋了休息沙發區以後，換區時各區被選到的機會（數字越大越常去；現在待的那區不算）。B、C、D 優先，A 少一點但要留著：逛店、排隊的客人只摸得到 A 區的貓
+  zoneWeightSofa: { A: 2, B: 3, C: 3, D: 3 },
   wideCut: { mainecoon: 4, ragdoll: 2, british: 1, sphynx: 1 },   // 比較寬的貓：右界往內縮幾格
   // 14 種（企劃 155、148；長相照美術規範 26-2）。code＝公開資料 lf 的 ;c 段用的一個字（不能改）
   breeds: [

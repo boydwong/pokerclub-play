@@ -1,6 +1,6 @@
 // 場務經理處理信封的畫面（美術規範第 23 節、設計稿 design/mockup-manager.html；企劃 15 第 118、119 節）
-// - 「處理紀錄」視窗 .modal.mgl：離開 30 分鐘以上回來（「歡迎回來」收下之後）跳一次；俱樂部分頁的「處理紀錄」按鈕隨時能看
-// - 俱樂部分頁經理卡 .mgr-card（js/p9ui.js 的 clubRows 呼叫 cardHtml）
+// - 「處理紀錄」視窗 .modal.mgl：離開 30 分鐘以上回來（「歡迎回來」收下之後）跳一次；場務經理小頁的「處理紀錄」按鈕隨時能看
+// - 經理卡 .mgr-card：俱樂部「店務」點「場務經理」進去的小頁（js/p9ui.js 的 managerHtml 呼叫 cardHtml）
 // - 處理完的小提示（沿用 P4UI.notice 的 .p4note，前面放經理半身像）
 // 暱稱是玩家輸入的，一律 esc()；金額用 Fmt.num
 const MgrUI = (() => {
@@ -151,7 +151,7 @@ const MgrUI = (() => {
     if (wantReport && Mgr.hired() && canPop() && !open('report')) wantReport = false;
   }
 
-  // ================= 俱樂部分頁經理卡 =================
+  // ================= 經理卡（場務經理小頁）=================
   function cardHtml() {
     const M0 = M(), t = T();
     if (st().manager) {
@@ -166,7 +166,7 @@ const MgrUI = (() => {
         <button class="btn px" data-act="hireMgr" data-k="mgrBtn"></button></div>`;
     return null;   // 還沒解鎖：沿用 p9ui 的 .up.locked-row
   }
-  // 俱樂部分頁的按鈕（js/p9ui.js onAct 轉過來）
+  // 場務經理小頁的按鈕（js/p9ui.js onAct 轉過來）
   function onAct(act, b) {
     if (act === 'mgrMode') {
       if (Mgr.setMode(b.dataset.v)) { Game.save(); UI.toast(T().modeToast[b.dataset.v]); }
@@ -190,7 +190,7 @@ const MgrUI = (() => {
   }
 
   return {
-    init, frame, open, close, afterOffline, afterWelcome, cardHtml, onAct, noteHtml, paint, timeStr,
+    pic: mgrSm, init, frame, open, close, afterOffline, afterWelcome, cardHtml, onAct, noteHtml, paint, timeStr,
     get isOpen() { return isOpen; },
     get wantReport() { return wantReport; },
   };

@@ -125,6 +125,14 @@ const Left = (() => {
     Bus.emit('sofaChange', {});
     return true;
   }
+  // 把沙發上的這位請走（天字號組局，js/svip.js）：從真的名單拿掉，回傳那位（不在沙發上＝null）
+  function takeSofa(typeId) {
+    const i = typeId ? sofaQ.findIndex(w => w && w.typeId === typeId) : -1;
+    if (i < 0) return null;
+    const w = sofaQ.splice(i, 1)[0];
+    Bus.emit('sofaChange', {});
+    return w;
+  }
   // 撲克客人停留時間到要走：有回流率的機率先去沙發坐 60～120 秒；沙發滿了直接走
   if (typeof Bus !== 'undefined') Bus.on('guestLeave', e => {
     if (!on() || !Game.S || !sofaOn() || e.why !== 'stay' || !e.guest || e.guest.friend) return;
@@ -325,7 +333,7 @@ const Left = (() => {
     on, newState, column, wingShown, phase, building, bjOpenSec, p1Conds, p2Conds, condsOf, ready, buildCost, startBuild, buildProgress, buildLeftSec,
     facUnlocked, foodOk, coffeeOn, sofaOn, facCost, upCost, maxLv, buildFac, upgradeFac,
     coffeeMenu, coffeePriceBB, coffeeAvgBB, teaTime, teaMult, pokerRate, casinoCapScale, casinoEvPerGuestMin, returnRate, sofaPatience,
-    casinoWait, sofaFree, noteSale, noticeShown, NOTICE_IDS,
+    casinoWait, takeSofa, sofaFree, noteSale, noticeShown, NOTICE_IDS,
     tick, offlineCasinoFill, offlineStayMult, offlineMinute, afterOffline, sanitize, debug,
     get S() { return L(); },
     get sofaList() { return sofaQ.slice(); },

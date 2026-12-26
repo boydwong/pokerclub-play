@@ -9,11 +9,13 @@
 // 公開資料：lf 字串後面接一段 ;c{品種代號}[.{品種代號}…]（最多 3 隻；代號見 CONFIG_CATS.breeds 的 code）；改過名字的再接一段 ;n{品種代號}{編碼的名字}
 //
 // 畫面（都不寫進存檔）：
-//   - 貓在 A 大門左邊、B 大門右邊（小墊子）、C 施工圍板上緣走、坐、睡；換區只在貓不在畫面內時換（不在玩家眼前瞬移）
-//   - 蓋了休息沙發區就優先用 B、C、D；D 在左欄：走地毯、睡沙發空位，客人要坐時馬上跳下來（只看 Left.sofaList，不佔位子、不碰任何遊戲資料）
+//   - 貓在 A 大門左邊、B 大門右邊（小墊子）、C 施工圍板上緣走、坐、睡。換區不在玩家眼前瞬移：看不到時直接換；
+//     看得到時 B、C 之間用跳的（中間踩一下接待櫃檯），其他的從畫面邊緣走出去、走進來（go、stepTrek、stepJump）
+//   - 蓋了休息沙發區多一個 D 區；B、C、D 優先、A 機會少一點（CONFIG_CATS.zoneWeightSofa）；D 在左欄：走地毯、睡沙發空位，客人要坐時馬上跳下來（只看 Left.sofaList，不佔位子、不碰任何遊戲資料）
 //   - 點貓：坐好瞇眼、「喵」泡泡、名牌、紅色愛心（最快每 0.6 秒一顆）。點擊排在最後：按鈕、分店牌、心願泡泡、客人、牌桌都先
 //   - 老闆巡完一圈有機會特地走過去蹲下摸（走路在 js/avatarui.js，這裡給目標、畫蹲下的樣子）
-//   - 逛店的客人、排隊第 3 位的客人偶爾彎腰摸（全店同時最多 1 組）
+//   - 客人摸貓（老闆 12/27：每 2～5 分鐘至少一次）：逛店的客人走到 A、B 區摸，排隊第 3 位、沙發上的客人在位子上摸，全店同時最多 1 組。
+//     用「離上次多久」排時間（gapT、gapGoal）；時間快到時貓會先去客人摸得到的地方（prepCat）
 //   - 不用遊戲共用的亂數（用自己的亂數），所以開不開這個功能，客人和收入都一樣
 const Cat = (() => {
   const C = () => CONFIG_CATS, PC = () => CONFIG_CATS.petCat;
@@ -176,27 +178,31 @@ const Cat = (() => {
       left: !!Z.left, seats: Z.seats || null, seatFoot: Z.seatFoot };
   }
   // 一隻貓在畫面上的狀態（不存檔）
-  function newActor(id, r) { return { id, r, zone: 'A', x: 0, dir: 1, mode: 'sit', left: 1, zoneLeft: 1, acc: 0, tx: null, bed: false, seat: null, bedSeat: null, paused: false, hold: null, tapUntil: 0, plateUntil: 0, lastHeart: -1e9, box: null }; }
-  // 放進一個合法位置（坐著）：zones＝這個畫面能用的區，一區最多 1 隻
-  // canLand（換區時才給）：玩家現在看不到的區才能去，全部看得到就不換（回傳 false）
-  function place(a, zones, H, list, canLand) {
+  function newActor(id, r) { return { id, r, zone: 'A', x: 0, dir: 1, mode: 'sit', left: 1, zoneLeft: 1, acc: 0, tx: null, bed: false, seat: null, bedSeat: null, trek: null, jump: null, fast: false, paused: false, hold: null, tapUntil: 0, plateUntil: 0, lastHeart: -1e9, box: null }; }
+  // 從 pool 挑一區（r＝0～1 的亂數）：自己店裡 A～D 都能用時照 zoneWeightSofa 的比例，其他時候每區一樣
+  function pickZone(r, pool, zones) {
+    const w = z => (zones.length > 3 ? Math.max(0, C().zoneWeightSofa[z] || 0) : 1), sum = pool.reduce((n, z) => n + w(z), 0);
+    let k = r * sum;
+    for (const z of pool) { k -= w(z); if (k < 0) return z; }
+    return pool[pool.length - 1];
+  }
+  // 放進一個合法位置（坐著）：zones＝這個畫面能用的區，一區最多 1 隻；to＝指定去哪一區（沒給就照機會挑）
+  function place(a, zones, H, list, to) {
     const used = list.filter(b => b !== a).map(b => b.zone);
-    const open = zones.filter(z => !used.includes(z) && (!canLand || canLand(z, a.id)));
+    const open = zones.filter(z => !used.includes(z));
     const free = open.filter(z => z !== a.zone);
     const pool = free.length ? free : open;
-    if (canLand && !pool.length) return false;
-    a.zone = pool.length ? pool[Math.floor(a.r() * pool.length)] : zones[0];
+    a.zone = to || (pool.length ? pickZone(a.r(), pool, zones) : zones[0]);
     const Z = zoneOf(a.zone, H, a.id);
     a.x = Math.round(Z.x0 + a.r() * (Z.x1 - Z.x0));
     a.dir = a.r() < 0.5 ? -1 : 1;
-    a.mode = 'sit'; a.left = T(span(a.r, C().sitSec)); a.zoneLeft = T(span(a.r, C().zoneSec)); a.tx = null; a.bed = false; a.seat = null; a.acc = 0;
-    return true;
+    a.mode = 'sit'; a.left = T(span(a.r, C().sitSec)); a.zoneLeft = T(span(a.r, C().zoneSec)); a.tx = null; a.bed = false; a.seat = null; a.trek = null; a.jump = null; a.acc = 0;
   }
-  // 沙發上隨機挑一個空位（沒有空位＝null）
-  function freeSeat(a, Z, opt) { const s = Z.seats.map((_, i) => i).filter(i => opt.seatFree(i)); return s.length ? s[Math.floor(a.r() * s.length)] : null; }
+  // 沙發上隨機挑一個空位（沒有空位＝null）；自己店裡優先睡在客人旁邊（opt.mate），客人才摸得到
+  function freeSeat(a, Z, opt) { let s = Z.seats.map((_, i) => i).filter(i => opt.seatFree(i)); const m = opt.mate ? s.filter(opt.mate) : []; if (m.length) s = m; return s.length ? s[Math.floor(a.r() * s.length)] : null; }
   // 每次畫之前都檢查（不用等下一格）：那一區沒了（沙發拆掉、左欄不見）→ 換到合法位置；沙發上的位子有客人要坐 → 馬上跳到地毯上睡
   function settle(a, opt) {
-    if (!opt.legal.includes(a.zone)) place(a, opt.zones, opt.H, opt.list);
+    if (!opt.zones.includes(a.zone)) place(a, opt.zones, opt.H, opt.list);
     if (a.seat != null && (a.mode !== 'sleep' || !opt.seatFree(a.seat))) a.seat = null;
   }
   // 下一個動作：走 → 坐 →（一半機會）睡 → 走…；B 區睡小墊子、D 區睡沙發空位（坐滿就不睡，走地毯）；A 區、C 區圍板上不睡
@@ -210,29 +216,54 @@ const Cat = (() => {
     }
     a.mode = 'walk'; a.bed = false; a.tx = null; a.left = T(span(a.r, c.walkSec));
   }
-  // 走一格（125ms）。opt：{ still 減少動態, near(a, Z) 有人靠近, canHop(a, Z) 貓不在畫面內（可以換區）, canLand(z, id) 那一區玩家看不到（可以過去）,
-  //   zones 現在優先用的區, legal 全部合法的區, seatFree(i) 沙發第 i 位有沒有空, H, list }
+  // 往 tx 走一格（不超過 tx）
+  function walkTo(a, tx, px) {
+    a.acc += px / 8;
+    while (a.acc >= 1) { a.acc -= 1; if (a.x === tx) break; a.dir = tx > a.x ? 1 : -1; a.x += a.dir; }
+    return a.x === tx;
+  }
+  // B、C 之間跳上跳下（玩家看得到時才用）：起點 → 接待櫃檯上停一下 → 終點
+  function startJump(a, to, H) {
+    const dy = z => zoneOf(z, H, a.id).foot - H, Z = zoneOf(to, H, a.id);
+    a.jump = { to, k: 0, pts: [[a.x, dy(a.zone)], C().jump.desk, [Math.round(Z.x0 + (0.3 + 0.6 * a.r()) * (Z.x1 - Z.x0)), dy(to)]] };
+    a.mode = 'jump'; a.seat = null; a.bed = false; a.tx = null;
+  }
+  // 跳到哪了：[x, 腳底離場景底部多少, 在空中嗎]
+  function jumpPos(j) {
+    const { ticks, rest, up } = C().jump, seg = ticks + rest, i = j.k >= seg ? 1 : 0, t = Math.min(1, (j.k - i * seg) / ticks), [p, q] = [j.pts[i], j.pts[i + 1]];
+    return [Math.round(p[0] + (q[0] - p[0]) * t), Math.round(p[1] + (q[1] - p[1]) * t - up * 4 * t * (1 - t)), t < 1];
+  }
+  function stepJump(a) {
+    const j = a.jump, end = j.pts[2];
+    a.dir = end[0] < j.pts[0][0] ? -1 : 1;
+    if (++j.k < C().jump.ticks * 2 + C().jump.rest) return;
+    a.zone = j.to; a.x = end[0]; a.jump = null; a.mode = 'sit'; a.left = T(span(a.r, C().sitSec)); a.zoneLeft = T(span(a.r, C().zoneSec));
+    if (a.trek && a.trek.to === a.zone) a.trek = null;
+  }
+  // 走一格（125ms）。opt：{ still 減少動態, near(a, Z) 有人靠近, roam(a) 時間到了換一區（沒給＝不換區）, trek(a) 換區路上走一格,
+  //   zones 現在能用的區, seatFree(i) 沙發第 i 位有沒有空, mate(i) 第 i 位旁邊有沒有坐客人, H, list }
   function stepActor(a, opt) {
     settle(a, opt);
+    if (opt.still) { a.trek = null; a.jump = null; }
+    if (a.jump) { stepJump(a); return; }
+    if (a.trek) { opt.trek(a); return; }
     const Z = zoneOf(a.zone, opt.H, a.id);
     if (a.x < Z.x0 || a.x > Z.x1) a.x = Math.max(Z.x0, Math.min(Z.x1, a.x));   // 版面變了：收回範圍內
     if (opt.still) { a.mode = 'sit'; a.seat = null; return; }                // 減少動態：只坐著（在沙發上睡的也下來地毯坐著）
-    if (a.hold) { a.paused = true; if (a.mode === 'walk') { a.mode = 'sit'; a.left = T(4); } return; }   // 有人要來摸：停下坐好
-    // 換區：時間到、而且貓不在畫面內才換（要穿過整間店，不能在玩家眼前瞬移）
-    if (--a.zoneLeft <= 0 && opt.zones.length > 1) {
-      if (opt.canHop(a, Z) && place(a, opt.zones, opt.H, opt.list, opt.canLand)) return;
+    if (a.hold) {   // 有人要來摸：停下坐好（hold.x＝客人走過來的路上，貓先慢慢走到這一格等他；在小墊子上睡的也起來）
+      if (a.hold.x != null && a.x !== a.hold.x && !opt.near(a, Z)) { a.mode = 'walk'; a.bed = false; a.tx = null; a.paused = false; if (!walkTo(a, a.hold.x, C().walkPxPerSec)) return; }
+      a.paused = true; if (a.mode === 'walk') { a.mode = 'sit'; a.left = T(4); } return;
+    }
+    // 換區：時間到就換（不在玩家眼前瞬移，見 roam）
+    if (--a.zoneLeft <= 0 && opt.zones.length > 1 && opt.roam) {
+      if (opt.roam(a)) return;
       a.zoneLeft = T(5);
     }
     a.paused = a.mode === 'walk' && opt.near(a, Z);   // 客人走近就停下（人永遠先走）
     if (a.mode === 'walk' && !a.paused) {
       if (a.tx == null) a.tx = Math.round(Z.x0 + a.r() * (Z.x1 - Z.x0));
-      a.acc += C().walkPxPerSec / 8;
-      while (a.acc >= 1) {
-        a.acc -= 1;
-        if (a.x === a.tx) break;
-        a.dir = a.tx > a.x ? 1 : -1; a.x += a.dir;
-      }
-      if (a.x === a.tx) {
+      if (walkTo(a, a.tx, a.bed && a.fast ? C().trotPxPerSec : C().walkPxPerSec)) {
+        a.fast = false;
         if (a.bed && Z.seats) {
           if (!opt.seatFree(a.bedSeat)) {   // 走到一半位子被坐走：換別的空位，都坐滿就在地毯上坐著
             const i = freeSeat(a, Z, opt);
@@ -260,15 +291,16 @@ const Cat = (() => {
   // 一隻貓（姿勢、腳下影子、睡覺的 Z）；回傳畫在哪 [x, y, w, h]（一律換成主店座標：左欄的貓 x 是負的，lw＝左欄寬）
   // 畫布的座標：主店的區＝主店座標、左欄的 D 區＝左欄座標（呼叫的人先移好）
   function drawActor(c, a, H, t, nowMs, lw) {
-    const Z = zoneOf(a.zone, H, a.id), tap = nowMs < a.tapUntil, sleep = a.mode === 'sleep';
+    const Z = zoneOf(a.zone, H, a.id), tap = nowMs < a.tapUntil, sleep = a.mode === 'sleep', J = a.jump && jumpPos(a.jump);
     let pose = 'sit', f = 0;
-    if (sleep) { pose = tap ? 'sleeppet' : 'sleep'; f = tap ? (t >> 1) % 2 : (t >> 3) % 2; }
+    if (J) { if (J[2]) { pose = 'walk'; f = 1; } }
+    else if (sleep) { pose = tap ? 'sleeppet' : 'sleep'; f = tap ? (t >> 1) % 2 : (t >> 3) % 2; }
     else if (tap) { pose = 'pet'; f = (t >> 1) % 2; }
     else if (a.mode === 'walk' && !a.paused) { pose = 'walk'; f = (t >> 1) % 2; }
     const s = CatPx.sprite(a.id, pose, f, a.dir < 0);
     const onSofa = a.seat != null, onBed = (sleep && !!Z.cushion) || onSofa;
-    const X = Math.round(a.x), y = (onSofa ? Z.seatFoot : Z.foot - (onBed ? 3 : 0)) - s.height;
-    if (!onBed) R(c, X + 2, Z.foot - 1, s.width - 4, 1, 'rgba(0,0,0,.3)');
+    const X = J ? J[0] : Math.round(a.x), y = (J ? H + J[1] : onSofa ? Z.seatFoot : Z.foot - (onBed ? 3 : 0)) - s.height;
+    if (!onBed && !J) R(c, X + 2, Z.foot - 1, s.width - 4, 1, 'rgba(0,0,0,.3)');
     c.drawImage(s, X, y);
     if (sleep) zz(c, X + 13, y - 5 - (t >> 3) % 2);
     a.box = [X - (Z.left ? lw || 0 : 0), y, s.width, s.height];
@@ -342,21 +374,21 @@ const Cat = (() => {
   }
 
   // ================= 自己店裡 =================
-  let actors = null, actorsKey = '', last = -1, hearts = [], R0 = rng(0x5eed1);
+  let actors = null, actorsKey = '', last = -1, hearts = [], R0 = rng(0x5eed1 + Date.now() % 1000000);   // R0＝客人摸貓用的亂數，每次開遊戲都不同
   // 休息沙發區畫得出來（蓋好了、左欄一期完成、餐飲擴建區有了）才有 D 區
   const sofaReady = () => typeof Left !== 'undefined' && Left.on() && !!st() && Left.phase() >= 1 && Left.sofaOn() && Scene.LW() > 0 && Scene.ANNEX() > 0;
-  // 有沙發時優先用 B、C、D（企劃 152-2；最多 3 隻、一區 1 隻，所以用不到 A；已經在 A 的等下次換區）
-  const zonesNow = () => (sofaReady() ? ['B', 'C', 'D'] : ['A', 'B', 'C']);
-  const legalNow = () => (sofaReady() ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C']);
+  // 有沙發時多一個 D 區；A 區也留著（老闆 12/21：客人會特地走過去摸貓；A、B 區逛店客人摸得到，D 區沙發客人摸得到，C 圍板上摸不到）
+  const zonesNow = () => (sofaReady() ? ['A', 'B', 'C', 'D'] : ['A', 'B', 'C']);
   const H = () => Scene.sceneH();
   const reduced = () => !!Scene.reducedMotion;
-  let spawns = 0;   // 每次重新上班換一組亂數，不會每次都出現在同一個地方
+  // 每次開遊戲、每次重新上班都換一組亂數。起點用時間，不能從 0 開始：以前每次開遊戲貓都走同一串，那一串將近一小時不去 A 區
+  let spawns = Date.now() % 1000000;
   function ensureActors() {
     const ids = shownIds(), key = ids.join(',');
     if (actors && key === actorsKey) return actors;
     const old = actors || [];
     actorsKey = key;
-    actors = ids.map((id, i) => old.find(a => a.id === id) || newActor(id, rng(0xC47 + i * 7919 + (id.charCodeAt(0) << 8) + 104729 * spawns++)));
+    actors = ids.map((id, i) => old.find(a => a.id === id) || Object.assign(newActor(id, rng(0xC47 + i * 7919 + (id.charCodeAt(0) << 8) + 104729 * spawns++)), { zone: null }));   // 剛上班還沒有「現在待的區」，每一區都可以
     actors.forEach(a => { if (!old.includes(a)) place(a, zonesNow(), H(), actors); });
     return actors;
   }
@@ -378,20 +410,59 @@ const Cat = (() => {
   }
   // 貓在畫面內嗎（換區只在看不到時換；用現在的位置算，不用上一格畫的框）
   const inView = a => spotSeen(a.zone, a.id, a.x, a.x);
-  const canLand = (z, id) => { const Z = zoneOf(z, H(), id); return !spotSeen(z, id, Z.x0, Z.x1); };
+  const canLand = (z, id) => {   // 這一區玩家完全看不到（貓可以直接出現在那裡）
+    const Z = zoneOf(z, H(), id); return !spotSeen(z, id, Z.x0, Z.x1); };
+  // ---- 換區 ----
+  const taken = (a, z) => actors.some(b => b !== a && (b.zone === z || (b.trek && b.trek.to === z)));
+  // 從現在的地方去得了 z 嗎。A 區在門口走道旁邊，看得到時走不出去也走不進來（會擋到進出門的客人）
+  const canGo = (a, z) => z !== a.zone && !taken(a, z) && !(a.zone === 'A' && inView(a)) && (z !== 'A' || canLand('A', a.id));
+  function go(a, z) {
+    if (!inView(a) && canLand(z, a.id)) { place(a, zonesNow(), H(), actors, z); return; }
+    a.trek = { to: z, out: !inView(a), tx: null }; a.mode = 'walk'; a.seat = null; a.bed = false; a.tx = null; a.paused = false;
+  }
+  // 平常時間到了換區。玩家正看著左欄的貓時，牠不會自己走掉（只有客人都摸不到牠時才會走，見 prepCat）
+  function roam(a) {
+    if (a.zone === 'D' && inView(a)) return false;
+    const zs = zonesNow(), pool = zs.filter(z => canGo(a, z));
+    if (!pool.length) return false;
+    go(a, pickZone(a.r(), pool, zs));
+    return true;
+  }
+  // 換區的路上走一格：out＝已經走出玩家看得到的範圍。B 區走右邊的畫面邊緣、D 區走左邊的畫面邊緣
+  function stepTrek(a) {
+    const t = a.trek, px = C().trotPxPerSec, h = H(), edge = z => (z === 'D' ? C().edgeX.left : C().edgeX.right);
+    if (!zonesNow().includes(t.to)) t.to = 'B';
+    if (t.out) {
+      if (canLand(t.to, a.id)) { place(a, zonesNow(), h, actors, t.to); return; }
+      if (t.to === 'A') { t.to = 'B'; return; }   // 玩家剛好轉過來看大門：改從右邊走進 B 區
+      a.zone = t.to === 'D' ? 'D' : 'B'; a.x = edge(a.zone); t.out = false; t.tx = null;
+      return;
+    }
+    const Z = zoneOf(a.zone, h, a.id);
+    if (a.zone === t.to) {   // 走進來了：走到區裡面坐下
+      if (t.tx == null) t.tx = Math.round(Z.x0 + (0.2 + 0.7 * a.r()) * (Z.x1 - Z.x0));
+      if (walkTo(a, t.tx, px)) { a.trek = null; a.mode = 'sit'; a.left = T(4); a.zoneLeft = T(span(a.r, C().zoneSec)); }
+      return;
+    }
+    if (a.zone === 'C') { startJump(a, 'B', h); return; }
+    if (a.zone === 'B' && t.to === 'C') { if (walkTo(a, Math.max(Z.x0, Math.min(Z.x1, a.x)), px)) startJump(a, 'C', h); return; }
+    if (a.zone === 'A') { if (inView(a)) { a.trek = null; a.mode = 'sit'; } else t.out = true; return; }
+    if (walkTo(a, edge(a.zone), px) || !inView(a)) t.out = true;
+  }
   function near(a, Z) {
     if (Z.left) return false;   // 左欄地毯沒有人走動
-    const [dx, dy] = C().nearPx, top = Z.foot - 16;
-    return Scene.movers().some(m => Math.abs(m.x - a.x) < dx && Math.abs(m.y - top) < dy);
+    const [dx, dy] = C().nearPx, top = Z.foot - 16, mine = a.hold && a.hold.by === 'guest';   // 要來摸牠的那位不算
+    return Scene.movers().some(m => !(mine && m.self === 'catGuest') && Math.abs(m.x - a.x) < dx && Math.abs(m.y - top) < dy);
   }
   const seatFree = i => typeof Left !== 'undefined' && !Left.sofaList[i];   // 只看，不佔
-  const optOwn = () => ({ still: reduced(), near, canHop: a => !inView(a), canLand, zones: zonesNow(), legal: legalNow(), seatFree, H: H(), list: actors });
+  const mate = i => i % 2 === 1 && !!Left.sofaList[i - 1];   // 客人從第 1 位坐起，所以一定是左邊的客人摸右邊的貓
+  const optOwn = () => ({ still: reduced(), near, roam, trek: stepTrek, zones: zonesNow(), seatFree, mate, H: H(), list: actors });
   let heartsMade = 0;   // 測試用：總共冒過幾顆
   function addHeart(x, y, tk) { if (reduced()) return; heartsMade++; hearts.push({ x, y, t0: tk }); if (hearts.length > 12) hearts.shift(); }
   // 每格：畫在走動的人之前（地板、分店牌 → 貓 → 走路的人）
   function under(c, tick) {
     if (!home()) {
-      actors = null;
+      actors = null; resetGap();
       if (!G || G.phase !== 'back') { endGuest(); return; }   // 貓去休息了：還有客人在走回去的路上就讓他走完
     } else ensureActors();
     if (last < 0 || tick < last) last = tick;
@@ -501,7 +572,7 @@ const Cat = (() => {
   function bossTarget(ox, oy) {
     if (!home() || !actors || reduced() || G || doorBusy()) return null;
     const P = PC(), h = H(), laneTop = h - 38, t = performance.now();
-    const cand = actors.filter(a => !a.hold && (a.zone === 'A' || a.zone === 'B') && t - (bossLast[a.id] || -1e9) >= P.bossCatGapSec * 1000);
+    const cand = actors.filter(a => !a.hold && !a.trek && !a.jump && (a.zone === 'A' || a.zone === 'B') && t - (bossLast[a.id] || -1e9) >= P.bossCatGapSec * 1000);
     for (const a of cand) {
       const Z = zoneOf(a.zone, h, a.id);
       let px, foot, dir;
@@ -509,6 +580,7 @@ const Cat = (() => {
       else { px = 157; foot = Z.foot; dir = 1; }
       const dist = Math.abs(Scene.AISLE_X - ox) + Math.abs(laneTop - oy) + Math.abs(Scene.AISLE_X - px) + Math.abs(foot - 16 - laneTop);
       if (dist > P.bossMaxTripPx) continue;
+      if (gapGoal >= 0 && gapT + dist / P.bossTripPxPerTick + T(P.bossSec) + tripTicks() > T(P.guestGapMaxSec - P.bossSpareSec)) continue;   // 老闆摸完再換客人走過來會太晚（超過 5 分鐘）：等下一圈
       a.hold = { by: 'boss' };
       return { px, top: foot - 16, foot, dir, laneTop, zone: a.zone, id: a.id };
     }
@@ -523,7 +595,7 @@ const Cat = (() => {
     const P = PC(), at = (a.mode === 'sleep' ? P.bossHeartsSec.slice(0, 1) : P.bossHeartsSec).map(s => Math.round(s * 8));
     if (!at.includes(k)) return;
     const b = a.box, side = a.zone === 'A' ? -1 : 1;   // 放在人的另一邊
-    addHeart(side < 0 ? b[0] - 4 : b[0] + 10, (zoneOf(a.zone, H(), a.id).foot) - (a.mode === 'sleep' ? 17 : 15), tk);
+    addHeart(side < 0 ? b[0] - 4 : Math.min(b[0] + 10, 185), (zoneOf(a.zone, H(), a.id).foot) - (a.mode === 'sleep' ? 17 : 15), tk);
   }
   function drawBoss(c, g, px, foot, dir, tick) {
     const a = bossActor(); if (!a) return false;
@@ -538,25 +610,59 @@ const Cat = (() => {
     return Scene.movers().some(m => Math.abs(m.x - px) < 12 && Math.abs(m.y - (foot - 16)) < 16);
   }
 
-  // ================= 客人來摸（逛店的客人／排隊第 3 位）=================
-  let G = null, guestWait = -1;
+  // ================= 客人來摸（逛店的客人／排隊第 3 位／沙發上的客人）=================
+  // gapT＝離上次客人摸貓幾格（沒摸過＝從貓開始上班算）；gapGoal＝這一次排在第幾格摸到。失敗不重新等一輪，很快再試
+  let G = null, gapT = 0, gapGoal = -1, tryIn = 0, forced = false;
   const guestBusy = () => !!G;
-  function resetGuestTimer() { guestWait = T(span(R0, PC().guestGapSec)); }
-  // 逛店的客人＝店裡閒晃的那位（Scene.ambient 第 2 位）：從右側直走道借出來，走過去摸，再走回原路線
+  function resetGap(k) { gapT = k || 0; gapGoal = T(span(R0, PC().guestGapSec)); tryIn = 0; }
+  // 逛店的客人＝店裡閒晃的那位（Scene.ambient 第 2 位）：從他逛的走道借出來，走過去摸，再走回原路線
   function wanderer() { const am = Scene.ambient; const w = am && am[1]; return w && !w.staff && !w.hold ? w : null; }
-  function startGuest() {
-    // 沙發的客人：貓睡在同一張沙發的隔壁位才摸（客人從第 1 位坐起，所以一定是左邊的客人摸右邊的貓）；不離開位子
-    const L = (actors || []).find(a => a.seat != null && a.seat % 2 === 1 && !a.hold), sw = L && Left.sofaList[L.seat - 1];
-    if (sw) {
-      L.hold = { by: 'sofa', drawn: true };
-      G = { kind: 'sofa', a: L, w: sw, seat: L.seat - 1, g: Scene.sofaLook(sw), phase: 'pet', k: 0 };
-      return true;
+  const wkIdx = wk => ((Scene.tick + wk.off) % wk.path.length + wk.path.length) % wk.path.length;
+  // 他現在走到大門旁邊大約要幾格
+  function tripTicks() {
+    const wk = wanderer(), p = wk && wk.path[wkIdx(wk)];
+    return p ? Math.round((Scene.AISLE_X - p.x + Math.max(0, H() - 38 - p.y) + 60) / PC().guestTripPxPerTick) : 0;
+  }
+  // 快要輪到客人摸了：貓該去摸得到的地方、老闆先不去摸
+  const guestSoon = () => gapGoal >= 0 && gapT >= gapGoal - tripTicks() - T(PC().prepSec);
+  // 客人旁邊有空位的沙發座位（貓睡在這裡，客人不離開位子就摸得到）
+  const mateSeats = () => (sofaReady() ? [1, 3].filter(i => mate(i) && seatFree(i)) : []);
+  // 讓貓待在客人摸得到的地方：A、B 區，或沙發客人的旁邊
+  function prepCat() {
+    if (!guestSoon() || !actors.length || actors.some(a => a.trek || a.jump)) return;
+    const seats = mateSeats(), ok = actors.find(a => a.zone === 'A' || a.zone === 'B');
+    if (ok) {
+      ok.zoneLeft = Math.max(ok.zoneLeft, T(3));
+      // 玩家正看著沙發區、旁邊也有客人：時間還夠就走過去讓他摸，玩家才看得到
+      if (seats.length && !ok.hold && !canLand('D', ok.id) && gapT < T(PC().guestGapMaxSec - PC().sofaDetourSec) && canGo(ok, 'D')) go(ok, 'D');
+      return;
     }
-    const h = H(), A = (actors || []).find(a => a.zone === 'A' && !a.hold && a.mode !== 'sleep');
-    if (!A || doorBusy()) return false;
-    const q = (st().waitlist || []).filter(w => st().clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
+    const a = actors.find(b => !b.hold); if (!a) return;
+    if (a.zone === 'D' && seats.length) {
+      if (seats.includes(a.seat)) { a.left = Math.max(a.left, T(3)); a.zoneLeft = Math.max(a.zoneLeft, T(3)); return; }
+      if (a.mode === 'walk' && a.bed && seats.includes(a.bedSeat)) return;
+      const xs = C().zones.D.seats, i = seats.slice().sort((p, q) => Math.abs(xs[p] - a.x) - Math.abs(xs[q] - a.x))[0];
+      a.mode = 'walk'; a.seat = null; a.bed = true; a.fast = true; a.bedSeat = i; a.tx = xs[i]; a.left = T(40);
+      return;
+    }
+    const pool = ['A', 'B'].filter(z => canGo(a, z));
+    if (pool.length) go(a, a.r() < PC().prepShareA && pool.includes('A') ? 'A' : pool[pool.length - 1]);
+  }
+  // 沙發的客人：貓睡在同一張沙發的隔壁位才摸；不離開位子
+  function startSofa() {
+    const L = actors.find(a => a.seat != null && a.mode === 'sleep' && !a.hold && !a.trek && mate(a.seat)), sw = L && Left.sofaList[L.seat - 1];
+    if (!sw) return false;
+    L.hold = { by: 'sofa', drawn: true };
+    G = { kind: 'sofa', a: L, w: sw, seat: L.seat - 1, g: Scene.sofaLook(sw), phase: 'pet', k: 0 };
+    return true;
+  }
+  function startGuest() {
+    const h = H(), A = actors.find(a => (a.zone === 'A' || a.zone === 'B') && !a.hold && !a.trek && !a.jump);
+    // 門口有客人進出就先等一下；等太久了還是出發（路上碰到客人一樣會停下來讓）
+    if (!A || (doorBusy() && gapT < gapGoal - tripTicks() + T(PC().doorWaitSec))) return false;
+    const inB = A.zone === 'B', q = (st().waitlist || []).filter(w => st().clubAgeSec >= w.notBefore).slice(0, CONFIG_P4.proto.queueShowMax);
     // 排隊第 3 位（x41）：貓在 x 59～61 才摸得到；不離開位子
-    if (q.length >= 3 && A.x >= 59 && A.x <= 61 && R0() < 0.5) {
+    if (!inB && q.length >= 3 && A.x >= 59 && A.x <= 61 && (forced || gapT >= T(PC().guestGapSec[0])) && R0() < 0.5) {
       const w = q[2];
       A.hold = { by: 'queue', drawn: true };
       G = { kind: 'queue', a: A, w, g: Px.typedLook(w.typeId, 7 + 2, w.pc), phase: 'pet', k: 0, person: () => ({ g: G.g, boss: false, px: 45, py: h - 24, dir: 1 }) };
@@ -565,44 +671,62 @@ const Cat = (() => {
     }
     const wk = wanderer(), am = Scene.ambient;
     if (!wk) return false;
-    const idx = ((Scene.tick + wk.off) % wk.path.length + wk.path.length) % wk.path.length, p = wk.path[idx];
-    if (!p || p.x !== Scene.AISLE_X) return false;   // 只從右側直走道出發
-    const px = Math.round(A.x) + 14;
-    if (px + 11 > 88) return false;                  // 人的右緣不超過 x88
-    const laneTop = h - 38, top = h - 21 - 16;
+    const idx = wkIdx(wk), p = wk.path[idx];
+    if (!p) return false;
+    // 貓先走到 spot 等。A 區人站貓的右邊（右緣不超過 x88，客人進出門走 x90～101）；B 區人站貓的左邊（貓靠到最右邊，人才不會碰到走道 x150～161）
+    const zx = zoneOf(A.zone, h, A.id).x1, spot = inB ? Math.max(A.x, zx - 1) : Math.min(A.x, 62);
+    const px = inB ? spot - 14 : spot + 14, foot = inB ? h - 1 : h - 21, laneTop = h - 38, top = foot - 16;
     const plan = [], sp = PC().guestTripPxPerTick;
     let x = p.x, y = p.y;
-    [[Scene.AISLE_X, laneTop], [px, laneTop], [px, top]].forEach(([tx, ty]) => {
+    (inB ? [[Scene.AISLE_X, y], [Scene.AISLE_X, top], [px, top]] : [[Scene.AISLE_X, y], [Scene.AISLE_X, laneTop], [px, laneTop], [px, top]]).forEach(([tx, ty]) => {
       while (x !== tx) { x += Math.sign(tx - x) * Math.min(sp, Math.abs(tx - x)); plan.push({ x, y, m: 1, dir: 'side' }); }
       while (y !== ty) { const d = Math.sign(ty - y); y += d * Math.min(sp, Math.abs(ty - y)); plan.push({ x, y, m: 1, dir: d < 0 ? 'up' : 'down' }); }
     });
     wk.hold = true;
-    A.hold = { by: 'guest' };
-    G = { kind: 'wander', a: A, wk, am, idx, g: wk.g, phase: 'go', plan, back: [], walker: { x: p.x, y: p.y, m: 0, dir: 'down' }, wait: 0, k: 0,
-      person: () => ({ g: G.g, boss: false, px, py: h - 21, dir: -1 }) };
+    A.hold = { by: 'guest', x: spot };
+    G = { kind: 'wander', a: A, zone: A.zone, wk, am, idx, g: wk.g, phase: 'go', plan, back: [], walker: { x: p.x, y: p.y, m: 0, dir: 'down' }, wait: 0, soft: 0, k: 0,
+      person: () => ({ g: G.g, boss: false, px, py: foot, dir: inB ? 1 : -1 }) };
     return true;
+  }
+  // 摸到一半以上才算摸過一次，重新計時（從開始摸那一格算）；之後貓多半會換個地方走走
+  function countPet() {
+    if (G.phase !== 'pet' || G.k < T(PC().guestSec / 2)) return;
+    if (G.kind !== 'sofa' && G.a.r() < PC().leaveAfterPet) G.a.zoneLeft = Math.min(G.a.zoneLeft, T(5 + 15 * G.a.r()));
+    resetGap(G.k);
   }
   const sofaPetOk = () => !!actors && actors.includes(G.a) && G.a.seat === G.seat + 1 && Left.sofaList[G.seat] === G.w;
   function endGuest() {
     if (!G) return;
+    countPet();
     if (G.a) { G.a.hold = null; G.a.paused = false; }
     if (G.kind === 'wander' && G.wk) {
       // 放回原路線：同一格（tick＋off 對到借出去那一格），畫面上接得起來
       const L = G.wk.path.length; G.wk.off = (((G.idx - Scene.tick) % L) + L) % L; G.wk.hold = false;
     }
     if (G.kind === 'queue') Scene.queueHide = -1;
-    G = null; resetGuestTimer();
+    G = null; tryIn = 0;
   }
-  function blockedAt(x, y, cur) {
+  // amb＝false：只看真正的客人（進門、離場）；true：連店裡閒晃的人、服務生也算
+  function blockedAt(x, y, cur, amb) {
     const [dx, dy] = CONFIG_SOCIAL.avatarProto.yieldDist;
-    const mv = Scene.movers().filter(m => !(m.self === 'catGuest'));
+    const mv = Scene.movers().filter(m => m.self !== 'catGuest' && (amb || !m.amb));
     return mv.some(m => Math.abs(m.x - x) < dx && Math.abs(m.y - y) < dy && Math.hypot(m.x - x, m.y - y) <= Math.hypot(m.x - cur.x, m.y - cur.y));
   }
   function stepGuest() {
     if (reduced()) { if (G) endGuest(); return; }
-    if (!G) { if (guestWait < 0) resetGuestTimer(); if (--guestWait <= 0) { if (!startGuest()) guestWait = T(PC().retrySec); } return; }
     const P = PC();
-    if (G.kind === 'wander' && (Scene.ambient !== G.am || !G.am.includes(G.wk))) { G.wk = null; G.a.hold = null; G = null; resetGuestTimer(); return; }   // 版面變了（開新桌）：取消
+    if (actors) gapT++;
+    if (!G) {
+      if (!actors) return;
+      if (gapGoal < 0) resetGap(gapT);
+      if (forced) { if (!startSofa()) startGuest(); forced = false; return; }
+      prepCat();
+      if (--tryIn > 0) return;
+      if (gapT >= T(P.guestGapSec[0]) && startSofa()) return;
+      if (gapT >= gapGoal - tripTicks() && !startGuest()) tryIn = T(P.retrySec);
+      return;
+    }
+    if (G.kind === 'wander' && (Scene.ambient !== G.am || !G.am.includes(G.wk))) { G.wk = null; countPet(); G.a.hold = null; G.a.paused = false; G = null; tryIn = 0; return; }   // 版面變了（開新桌）：取消
     if (G.phase !== 'back' && (!actors || !actors.includes(G.a))) { endGuest(); return; }   // 已經在走回去的不用管貓在不在
     if (G.kind === 'sofa') {
       if (!sofaPetOk() || ++G.k >= T(P.guestSec)) { endGuest(); return; }
@@ -619,10 +743,14 @@ const Cat = (() => {
     if (G.phase === 'go' || G.phase === 'back') {
       const list = G.phase === 'go' ? G.plan : G.back, nx = list[list.length && G.phase === 'go' ? 0 : list.length - 1];
       if (!nx) {
-        if (G.phase === 'go' && G.a.hold) { G.phase = 'pet'; G.k = 0; G.a.hold.drawn = true; return; }
+        if (G.phase === 'go' && G.a.x !== G.a.hold.x) { if (++G.wait > T(P.giveUpSec)) { G.phase = 'back'; G.wait = 0; G.a.hold = null; G.a.paused = false; } return; }   // 貓還沒走到：等牠一下
+        if (G.phase === 'go') { G.phase = 'pet'; G.k = 0; G.a.hold.drawn = true; return; }
         endGuest(); return;
       }
-      if (blockedAt(nx.x, nx.y, G.walker)) {
+      const hard = blockedAt(nx.x, nx.y, G.walker, false), soft = !hard && blockedAt(nx.x, nx.y, G.walker, true);
+      if (soft && G.soft < T(P.passSec)) { G.soft++; return; }   // 前面是慢慢走的服務生：等一下就直接走過去（會疊到約 1 秒；不然會跟在後面走一分多鐘）
+      if (!soft) G.soft = 0;
+      if (hard) {
         ++G.wait;
         if (G.phase === 'go') { if (G.wait > T(P.giveUpSec)) { G.phase = 'back'; G.wait = 0; G.a.hold = null; G.a.paused = false; } return; }   // 擋住超過 3 秒就放棄走回去
         if (G.wait < CONFIG_SOCIAL.avatarProto.yieldMaxTicks) return;   // 回程：最多等 4 秒，還擋住就照走（同巡桌老闆，不會卡死）
@@ -636,10 +764,12 @@ const Cat = (() => {
     if (G.phase === 'pet') {
       G.k++;
       const at = (G.a.mode === 'sleep' ? P.guestHeartsSec.slice(0, 1) : P.guestHeartsSec).map(s => Math.round(s * 8));
-      if (at.includes(G.k) && G.a.box) addHeart(G.a.box[0] - 4, H() - 19 - 15, Scene.tick);
-      if (G.k >= T(P.guestSec)) { G.phase = 'back'; G.a.hold = null; G.a.paused = false; }
+      if (at.includes(G.k) && G.a.box) addHeart(G.zone === 'B' ? Math.min(G.a.box[0] + 10, 185) : G.a.box[0] - 4, zoneOf(G.zone, H(), G.a.id).foot - (G.a.mode === 'sleep' ? 17 : 15), Scene.tick);
+      if (G.k >= T(P.guestSec) || (G.zone === 'B' && guestShouldYield())) {   // 摸完（或 B 區有人要經過）就站起來走回去
+        countPet(); G.phase = 'back'; G.a.hold = null; G.a.paused = false; }
     }
   }
+  function guestShouldYield() { const p = G.person(); return Scene.movers().some(m => m.self !== 'catGuest' && Math.abs(m.x - p.px) < 12 && Math.abs(m.y - (p.py - 16)) < 16); }
   const flip = d => (d === 'up' ? 'down' : d === 'down' ? 'up' : d);
   // 讓老闆巡桌也會讓路給走過去摸貓的客人
   function movers(out) { if (G && G.kind === 'wander' && G.walker && G.phase !== 'pet') out.push({ x: G.walker.x, y: G.walker.y, self: 'catGuest' }); if (G && G.kind === 'wander' && G.phase === 'pet') { const p = G.person(); out.push({ x: p.px, y: p.py - 16, self: 'catGuest' }); } }
@@ -659,7 +789,7 @@ const Cat = (() => {
     const per = Math.max(1, Math.round(frameMs / 125));
     if (V.catLast < 0 || tt < V.catLast) V.catLast = tt;
     let n = Math.min(8, tt - V.catLast) * per; V.catLast = tt;
-    const opt = { still: reduced(), near: () => false, canHop: () => false, zones, legal: zones, seatFree: i => i % 2 === 1, H: Hs, list };
+    const opt = { still: reduced(), near: () => false, zones, seatFree: i => i % 2 === 1, H: Hs, list };
     while (n-- > 0) list.forEach(a => stepActor(a, opt));
     const t = reduced() ? 0 : tt * per, nowMs = performance.now();
     const Bz = zoneOf('B', Hs, 'orange');
@@ -712,7 +842,7 @@ const Cat = (() => {
     visitInit, visitDraw, visitTap, visitTags,
     // 測試用
     get actors() { return actors; }, get hearts() { return hearts; }, get guest() { return G; }, get taps() { return taps; }, get heartsMade() { return heartsMade; },
-    debugGuestNow() { guestWait = 1; }, debugEndGuest() { endGuest(); }, debugPlace(zone, x, mode, seat) { ensureActors(); const a = actors && actors[0]; if (!a) return null; a.zone = zone; a.x = x; a.seat = seat == null ? null : seat; a.mode = mode || 'sit'; a.left = T(30); a.zoneLeft = T(9999); a.tx = null; a.bed = false; return a; },
-    debugBossGapReset() { bossLast = {}; }, zoneOf, sofaReady, encName, decName, inView,
+    debugGuestNow() { forced = true; }, debugEndGuest() { endGuest(); }, debugPlace(zone, x, mode, seat) { ensureActors(); const a = actors && actors[0]; if (!a) return null; a.zone = zone; a.x = x; a.seat = seat == null ? null : seat; a.mode = mode || 'sit'; a.left = T(30); a.zoneLeft = T(9999); a.tx = null; a.bed = false; a.trek = null; a.jump = null; return a; },
+    debugBossGapReset() { bossLast = {}; }, debugSeed(n) { spawns = n; actors = null; actorsKey = ''; R0 = rng(0x5eed1 + n * 2654435); resetGap(); }, debugGo(z) { go(actors[0], z); }, debugGapReset() { resetGap(); }, get gap() { return { t: gapT / 8, goal: gapGoal / 8, soon: guestSoon() }; }, zoneOf, sofaReady, encName, decName, inView,
   };
 })();

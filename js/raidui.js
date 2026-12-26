@@ -1,4 +1,4 @@
-// P12a 踢館畫面：俱樂部分頁「防守」那一列、防守面板（總防守條、保全卡、王牌荷官卡、保險箱、紀錄分頁）、王牌荷官選擇清單
+// P12a 踢館畫面：俱樂部「店務」的「防守」那一列、防守面板（總防守條、保全卡、王牌荷官卡、保險箱、紀錄分頁）、王牌荷官選擇清單
 // 規格：docs/企劃/7_踢館.md 第 57、58、64、65 節；畫面：docs/美術規範.md 第 16-7 節、design/mockup-raid.html（RAID-6、RAID-7）
 // 別人的名字之後（P12b 紀錄）一律 textContent；這裡只有自己的荷官名字，照 P9 用 esc()
 const RaidUI = (() => {
@@ -17,18 +17,18 @@ const RaidUI = (() => {
   const hm = ms => { const m = Math.max(0, Math.ceil(ms / 60000)); return Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0'); };
   let seg = 'in';   // 紀錄分頁：in＝被踢館紀錄、out＝我的踢館
 
-  // ================= 俱樂部分頁的一列 =================
-  function clubRow() {
-    if (!on()) return '';
+  // ================= 俱樂部「店務」小分頁的一列（給 js/ui.js 的 opsItems()；沒開放＝條件和進度）=================
+  function clubItems() {
+    if (!on()) return [];
     if (!RaidGame.unlocked()) {
-      return `<div class="up px locked-row" data-row="raid"><div class="ic px"><canvas data-icon="lock" width="14" height="14" style="width:28px;height:28px"></canvas></div>
-        <div class="up-mid"><div class="nm">防守</div><div class="ef">請保全、挑王牌荷官，別人來踢館時比較難贏</div></div><span class="lock-cond">名氣段位 ${C().unlockFameLv} 開放</span></div>`;
+      const need = C().unlockFameLv, lv = Math.min(st().fameTierLv || 1, need);
+      return [{ k: 'raid', nm: '防守', ef: '請保全、挑王牌荷官，別人來踢館時比較難贏', cond: `名氣段位 ${need} 開放`, now: `現在 Lv.${lv}/${need}`, pips: [lv, need] }];
     }
-    const df = RaidGame.defense(), sh = RaidGame.shieldLeftMs(), d = RaidGame.aceDealer();
+    const df = RaidGame.defense(), sh = RaidGame.shieldLeftMs(), d = RaidGame.aceDealer(), news = RaidGame.unseen() > 0;
     const right = sh > 0 ? `<span class="lock-cond def-cond num">保護中 ${hm(sh)}</span>` : `<span class="lock-cond def-cond num">−${df.total}%</span>`;
-    const dot = RaidGame.unseen() > 0 ? '<i class="dotnew"></i>' : '';   // P12b 紅點：底部分頁 → 這一格 → 分頁數字 → 每列「新」
-    return `<button class="up px p4row" data-act="raidOpen" data-row="raid">${dot}<div class="ic px">${shieldIc(26, 29)}</div>
-      <div class="up-mid"><div class="nm">防守</div><div class="ef">保全 ${esc(RaidGame.guardName())} Lv${RaidGame.guardLv()}・王牌荷官 ${d ? esc(Dealers.nameOf(d)) : '還沒挑'}</div></div>${right}</button>`;
+    const dot = news ? '<i class="dotnew"></i>' : '';   // P12b 紅點：底部分頁 → 「店務」小分頁 → 這一格 → 分頁數字 → 每列「新」
+    return [{ k: 'raid', news, html: `<button class="up px p4row" data-act="raidOpen" data-row="raid">${dot}<div class="ic px">${shieldIc(26, 29)}</div>
+      <div class="up-mid"><div class="nm">防守</div><div class="ef">保全 ${esc(RaidGame.guardName())} Lv${RaidGame.guardLv()}・王牌荷官 ${d ? esc(Dealers.nameOf(d)) : '還沒挑'}</div></div>${right}</button>` }];
   }
 
   // ================= 防守面板 =================
@@ -815,7 +815,7 @@ const RaidUI = (() => {
   }
 
   return {
-    KINDS, clubRow, render, onAct, lendWarn, paint, get seg() { return seg; },
+    KINDS, clubItems, render, onAct, lendWarn, paint, get seg() { return seg; },
     // P12b
     kickEl, kickInfoEl, kickKey, kickClick, openDispatch, closeDispatch, openRevenge, showResult, frame,
     // P12c
