@@ -219,6 +219,8 @@ const Social = (() => {
   //   x：照 XPoker.KEYS 的順序（plo、sd、plo2、sd2；以後新桌接在後面，最多 8 張），每張 n＝沒開，或「張數＋人數＋r 打牌中／w 等開桌」（短牌張數寫 6）
   //   後面可以再接最多 4 段「;小寫字母開頭」的新區域（以後加新桌、新區域用；舊版看不懂的段落直接略過，規則不用改）
   //   P13i ;c{品種代號}[.{品種代號}…]＝正在上班的店貓（最多 3 隻；代號見 CONFIG_CATS.breeds 的 code，0＝橘貓；js/cat.js pubSeg）。放在 ;z 之後
+  //   ;n{品種代號}{編碼的名字}＝那隻貓改過的名字（沒改名就不寫；編法見 js/cat.js encName，最多 25 字）。放在 ;c 之後
+  //   目前最多用掉 3 段（;z、;c、;n）、約 95 字；規則上限 4 段、200 字
   //   P13i ;z{狀態}{包廂檔次 1～5}{在座人數 0～6}{底池大小 0～2}＝天字號桌（左欄有這一格才寫）；狀態 k 鎖著／e 可以開／i 沒開局／g 組局中／r 打牌中／d 今晚散了（不放錢）
   let lfOffUntil = 0;
   function lfStr(s) {
@@ -345,6 +347,7 @@ const Social = (() => {
       dn: parseDn(d.dn),           // P9 修正 2：null＝舊版，沒有荷官名字
       lf: parseLf(d.lf),           // P13i：null＝舊版或還沒有左欄 → 參觀畫面不畫左欄
       cats: typeof Cat !== 'undefined' ? Cat.parsePub(d.lf) : [],   // P13i 店貓：[]＝舊版、沒有貓、資料壞掉（當沒有貓）
+      catNick: typeof Cat !== 'undefined' ? Cat.parseNames(d.lf) : {},   // 店貓改過的名字 { 品種: 名字 }；沒寫、解不開、不合規則＝用預設名字
       fn: Number.isInteger(d.fn) && d.fn >= 0 ? d.fn : null,   // P11c 好友人數（null＝舊版沒傳）
       rq: Number.isInteger(d.rq) && d.rq >= 0 ? d.rq : null,   // P11c 等他回覆的申請數
       // P12 踢館：舊版沒傳 → null（企劃 54-3 第 3 條「對方還沒更新遊戲」）

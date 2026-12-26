@@ -382,13 +382,13 @@ const LeftPx = (() => {
   // ---- 餐飲段下半：休息沙發區（y 70～116，兩張雙人沙發＝4 席）----
   function drawSofa(c, x, y, w) { box(c, x, y, w, 8, '#2A5A5A', '#3E7A7A'); c.fillStyle = '#1E4040'; c.fillRect(x + (w >> 1), y + 2, 1, 6); c.fillStyle = '#D9A441'; c.fillRect(x + 3, y + 3, 3, 3); c.fillRect(x + w - 6, y + 3, 3, 3); }
   function drawSofaFront(c, x, y, w) { box(c, x, y + 9, w, 5, '#2E6464', '#4A8A8A'); c.fillStyle = '#1E4040'; c.fillRect(x, y + 13, w, 1); box(c, x - 3, y + 4, 3, 10, '#245050', '#3E7A7A'); box(c, x + w, y + 4, 3, 10, '#245050', '#3E7A7A'); }
-  // lg：4 個座位，每個 null 或 { g: 長相, wait: 0～1（娛樂桌等位的耐心；休息中的回流客沒有）}
+  // lg：4 個座位，每個 null 或 { g: 長相, wait: 0～1（娛樂桌等位的耐心；休息中的回流客沒有）, draw: 有的話改用這個畫他（正在摸店貓）}
   function drawLounge(c, t, lg) {
     const tt = t == null ? null : t >> 1, sy = 78;
     box(c, 6, 74, 122, 38, '#3A5A58'); c.fillStyle = '#E8DCC0'; c.fillRect(8, 76, 118, 34); c.fillStyle = '#C8B890'; for (let i = 12; i < 124; i += 6) { c.fillRect(i, 78, 1, 1); c.fillRect(i + 3, 107, 1, 1); }
     [[10, 0], [70, 2]].forEach(([sx, gi]) => {
       drawSofa(c, sx, sy, 48);
-      [0, 1].forEach(q => { const w = lg[gi + q]; if (w) Px.drawGuest(c, w.g, sx + 5 + q * 22, sy - 5, 'front', tt, 13); });
+      [0, 1].forEach(q => { const w = lg[gi + q]; if (w && w.draw) w.draw(c); else if (w) Px.drawGuest(c, w.g, sx + 5 + q * 22, sy - 5, 'front', tt, 13); });
       drawSofaFront(c, sx, sy, 48);
       [0, 1].forEach(q => { const w = lg[gi + q]; if (w && w.wait != null) Px.drawPatience(c, sx + 6 + q * 22, sy - 10, w.wait); });   // 等位耐心條
       box(c, sx + 12, sy + 19, 24, 5, '#B07040', '#D08A48');

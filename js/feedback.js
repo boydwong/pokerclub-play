@@ -34,7 +34,7 @@ const FB = (() => {
   }
   // 目前畫面：入口在俱樂部分頁，所以多記「剛剛看的是哪一個面板」（10 分鐘內）
   const SCR = { table: '撲克桌', casino: '娛樂桌', rank: '排行榜', events: '活動', codex: '客人圖鑑', fame: '名氣段位', market: '人力市場', defense: '防守',
-    defAce: '王牌荷官', xp: '奧馬哈／短牌', svip: '天字號桌', svipBuy: '天字號桌', jackpot: '壞牌彩池', food: '餐飲區' };
+    defAce: '王牌荷官', cat: '店貓', xp: '奧馬哈／短牌', svip: '天字號桌', svipBuy: '天字號桌', jackpot: '壞牌彩池', food: '餐飲區' };
   function screen() {
     const L = typeof UI !== 'undefined' ? UI.lastSheet : null;
     const prev = L && Date.now() - L.at < 10 * 60000 ? (SCR[L.kind] || String(L.kind)) : '';

@@ -1073,11 +1073,12 @@ const Scene = (() => {
       LeftPx.drawWingBg(wingBg.getContext('2d'), o);
     }
     const W4 = CONFIG_LEFT.sofa.casinoWaitSec;
-    o.lg = [0, 1, 2, 3].map(i => { const w = Left.sofaList[i]; return w ? { g: sofaLook(w), wait: w.who === 'cas' ? Math.max(0, w.wait / W4) : null } : null; });
+    o.lg = [0, 1, 2, 3].map(i => { const w = Left.sofaList[i]; return w ? { g: sofaLook(w), wait: w.who === 'cas' ? Math.max(0, w.wait / W4) : null, draw: typeof Cat !== 'undefined' ? Cat.sofaSitter(i) : null } : null; });   // draw：正在摸店貓的那位（js/cat.js）
     o.cg = cafeLooks;
     c.save(); c.beginPath(); c.rect(0, 0, lw, o.H); c.clip();
     c.drawImage(wingBg, 0, 0);
     LeftPx.drawWing(c, reducedMotion ? null : tick, o);
+    overlays.forEach(q => { if (q.wing) { try { q.wing(c, tick); } catch (e) { console.warn(e); } } });   // 店貓在休息沙發區（座標＝左欄自己的）
     c.restore();
   }
   // 一期蓋好娛樂區加高：下面整段往下推 → 鏡頭跟著補、走路中的客人重算路線（和娛樂區開張同一套）
@@ -1362,7 +1363,12 @@ const Scene = (() => {
   function onTap(clientX, clientY) {
     const r = mapEl.getBoundingClientRect();
     const lx = (clientX - r.left) / S - xo, ly = (clientY - r.top) / S + camY;
-    if (lx < 0) { const k = hitWing(lx + LW(), ly); if (k && onLeftTap) onLeftTap(k); return; }   // P13a 點到左欄
+    if (lx < 0) {   // P13a 點到左欄
+      const k = hitWing(lx + LW(), ly);
+      if ((!k || k === 'sofa') && overlays.some(o => o.tapWing && o.tapWing(lx, ly))) return;   // 店貓在沙發區：整塊都是沙發面板的點擊範圍，所以貓身上先問貓（桌子、咖啡櫃照樣先）
+      if (k && onLeftTap) onLeftTap(k);
+      return;
+    }
     if (overlays.some(o => o.tap && o.tap(lx, ly))) return;   // P10a：心願泡泡、選桌
     if (hitBoard(lx, ly) && onBoardTap) { onBoardTap(); return; }
     if (hitAnnex(lx, ly) && onAnnexTap) { onAnnexTap(); return; }
@@ -1498,6 +1504,7 @@ const Scene = (() => {
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     pathSeatToSeat, addOverlay, hitTable, hitGuest, TABLE_CX,   // P10a
     movers, AISLE_X, get tick() { return tick; },      // P11a 老闆巡桌
+    sofaLook,   // 店貓：沙發客人的長相
     set tick(v) { tick = v; }, get ambient() { return ambient; }, serveRoute, behindTable,   // 測試用：服務生路線檢查、指定格數截圖
     casinoFloat, focusCasino, casinoPoint, hiFx, hiRow, hitCasino, casinoAnimDone, OY, drawGuardAtDoor,
     ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8

@@ -2024,6 +2024,20 @@ canvas.ttl[data-ricon=shield]{height:18px}
 .sv-dl{font-size:12px;color:#E8CFA6;margin:6px 4px 0;font-weight:800}
 .ply .face{width:32px;height:36px}
 @media (prefers-reduced-motion: reduce){.svfx{display:none}}
+/* 店貓頁（美術規範 26-4；整頁版型沿用 .page-head）、俱樂部分頁那一列的頭像 */
+.ct-body{padding:10px;display:flex;flex-direction:column;gap:7px}
+.ct-row{background:var(--panel-2);box-shadow:inset 0 -3px 0 var(--wood-700);padding:8px 8px 12px}
+.ct-r1{display:flex;align-items:center;gap:10px}
+.ct-pic{width:56px;height:56px;flex:none;background:var(--outline);overflow:hidden}
+.ct-pic canvas{width:56px;height:56px;display:block;image-rendering:pixelated}
+.ct-row.off .ct-pic canvas{opacity:.55}
+.ct-n{flex:1;min-width:0;font-size:17px;font-weight:900;line-height:1.35;overflow-wrap:anywhere}
+.ct-n small{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--cream-2);font-weight:700}
+.ct-n small canvas{width:24px;height:22px;image-rendering:pixelated;flex:none}
+.ct-r2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}
+.ct-r2 .btn{min-height:46px;padding:0 6px}
+.ct-row .btn-ghost{background:var(--wood-500)}
+.ct-note{font-size:14px;color:var(--cream-2);line-height:1.5;padding:4px 4px 0}
 /* P13i 店貓：「喵」泡泡、名牌（美術規範 26-3；不擋點擊） */
 .ct-bub{position:absolute;transform:translate(-50%,-100%);background:var(--cream);color:var(--outline);font-weight:900;font-size:15px;line-height:1;padding:5px 9px;box-shadow:0 0 0 2px var(--outline);pointer-events:none;white-space:nowrap;z-index:2}
 .ct-plate{position:absolute;transform:translate(-50%,0);background:var(--outline);color:var(--cream);font-weight:900;font-size:13px;line-height:1;padding:6px 8px;box-shadow:inset 0 0 0 2px var(--brass);white-space:nowrap;pointer-events:none;z-index:2}

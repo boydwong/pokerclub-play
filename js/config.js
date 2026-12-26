@@ -2512,11 +2512,12 @@ const CONFIG_CATS = {
   },
   // 貓在哪裡（美術規範 26-3；主店座標，x＝含外框的左緣、y＝腳底，H＝場景高）
   // A 大門左邊、B 大門右邊（接待櫃檯下面，有小墊子）、C 右邊施工圍板上緣（只走和坐，不睡）
-  // D 休息沙發區：之後的版本再做（DECISIONS「店貓 A 批」）
+  // D 休息沙發區（蓋好才有）：left＝用左欄自己的座標；走地毯 x 8～110、腳底 y 112；睡沙發空位 seats（第 1～4 位的 x）、腳底 seatFoot
   zones: {
     A: { x0: 59, x1: 73, dy: -19 },
     B: { x0: 164, x1: 178, dy: -1, cushion: [171, -6] },
     C: { x0: 165, x1: 178, dy: -57, noSleep: true },
+    D: { x0: 8, x1: 110, left: true, y: 112, seats: [14, 36, 74, 96], seatFoot: 92 },
   },
   wideCut: { mainecoon: 4, ragdoll: 2, british: 1, sphynx: 1 },   // 比較寬的貓：右界往內縮幾格
   // 14 種（企劃 155、148；長相照美術規範 26-2）。code＝公開資料 lf 的 ;c 段用的一個字（不能改）
@@ -2536,7 +2537,17 @@ const CONFIG_CATS = {
     { id: 'mainecoon', name: '緬因貓', nick: '大王', grade: 'legendary', code: 'c', meow: '啾？' },
     { id: 'sphynx', name: '無毛貓', nick: '毛衣', grade: 'legendary', code: 'd', meow: '冷喵' },
   ],
-  nickMaxUnits: 12,          // 名字 1～12 格（6 個中文字；改名功能之後的版本才有）
+  nickMaxUnits: 12,          // 名字 1～12 格（6 個中文字）。公開資料 lf 的 ;n 段最多放 12 格（js/cat.js encName），要加長得一起改
+  // 店貓頁、俱樂部分頁那一列的字（js/catui.js）
+  text: {
+    working: '上班中', resting: '休息中', toWork: '來上班', toRest: '去休息', rename: '改名',
+    workNote: '牠會在店裡走動，點一下會喵。蓋了休息沙發區，牠也會去沙發上睡覺。',
+    restNote: '休息的時候不會出現在店裡，朋友來參觀也看不到。隨時可以叫牠回來。',
+    wentWork: '{name}來上班了', wentRest: '{name}去休息了',
+    renameSub: '點牠時會看到名字，來參觀的朋友也看得到',
+    dupName: '已經有貓叫這個名字了',
+    empty: '店裡現在沒有貓。',
+  },
 };
 
 // ================= T6 回報問題、GM 來信（docs/測試後台與存檔帶上架.md A1、A2；畫面 docs/美術規範.md 22-7）=================

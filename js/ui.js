@@ -83,12 +83,12 @@ const UI = (() => {
     if (kind === 'table') Scene.focusTable(ti, sh.getBoundingClientRect().height);
     if (kind === 'casino') { sh.scrollTop = 0; Scene.focusCasino(ti, sh.getBoundingClientRect().height); }
     setTab(tabOf(kind));
-    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'defense' || kind === 'defAce');   // P12 防守面板也用整頁版型
+    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'cat' || kind === 'defense' || kind === 'defAce');   // P12 防守面板也用整頁版型
     sh.classList.toggle('rankpage', kind === 'rank');
-    if (kind === 'rank' || kind === 'market') sh.scrollTop = 0;
+    if (kind === 'rank' || kind === 'market' || kind === 'cat') sh.scrollTop = 0;
   }
   // 面板 → 底部哪一格亮起來
-  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market' || kind === 'defense' || kind === 'defAce') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
+  const tabOf = kind => kind === 'events' ? 'events' : (kind === 'club' || kind === 'codex' || kind === 'market' || kind === 'cat' || kind === 'defense' || kind === 'defAce') ? 'club' : kind === 'rank' ? 'rank' : 'tables';
   function closeSheet() {
     if (!sheetKind) return;
     if (sheetKind === 'table' || sheetKind === 'casino' || sheetKind === 'xp' || sheetKind === 'svip' || sheetKind === 'svipBuy') Scene.unfocus();   // P13c 奧馬哈、短牌面板；P13i 天字號
@@ -153,7 +153,7 @@ const UI = (() => {
       // P4：名氣段位、客人圖鑑入口；錦標賽區寫哪一段開放（P13i「開分店」那一列搬到大門旁的分店籌備牌，這裡拿掉）
       const p4 = Game.p4On(), lv = st().fameTierLv;
       const p4html = p4ClubRows();
-      if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); }
+      if (q('p4rows')._html !== p4html) { setHTML(q('p4rows'), p4html); q('p4rows').querySelectorAll('canvas[data-badge]').forEach(cv => Px.paintBadge(cv, Number(cv.dataset.badge))); if (typeof CatUI !== 'undefined') CatUI.paint(q('p4rows')); }
       // 老闆要求：鎖住的項目寫出開放條件與進度；已開放的寫「已開放」
       setHTML(q('casRows'), casinoClubRows());
       if (p9On()) { const h9 = P9UI.clubRows(); if (q('p9rows')._html !== h9) { setHTML(q('p9rows'), h9); } P9UI.updateClub(sh); }   // P9 人力市場、場務經理
@@ -170,6 +170,8 @@ const UI = (() => {
       const key = LeftUI.sheetKey(sheetKind);
       if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = LeftUI.build(sheetKind); paintIcons(sh); LeftUI.afterRender(sheetKind, sh); sh.scrollTop = top; }
       LeftUI.update(sheetKind, sh);
+    } else if (sheetKind === 'cat') {
+      if (typeof CatUI !== 'undefined') CatUI.render(sh, force);   // 店貓頁（js/catui.js）
     } else if (typeof RaidUI !== 'undefined' && RaidUI.KINDS.includes(sheetKind)) {
       RaidUI.render(sh, sheetKind, force);   // P12 防守面板、王牌荷官清單（js/raidui.js）
     } else if (sheetKind === 'market') {
@@ -394,6 +396,7 @@ const UI = (() => {
     if (act === 'needGo') { flashRow($("#sheet"), `[data-row="${b.dataset.row}"]:not(.need)`); return; }
     if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
     if (act === 'callCat') { const m = P4.callCat(); if (m) toast(m); renderSheet(); return; }   // 企劃 18 第 172-3 節：去找牠
+    if (typeof CatUI !== 'undefined' && CatUI.onAct(act, b)) return;   // 店貓頁：打開、改名、換班
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof FbUI !== 'undefined' && FbUI.onAct(act, b)) return;   // T6 回報問題、GM 來信
     if (typeof MusicUI !== 'undefined' && MusicUI.onAct(act, b)) return;   // M3 背景音樂（選曲、開關）
@@ -487,6 +490,8 @@ const UI = (() => {
     // 圖鑑按鈕：第一位客人被收錄後才出現（企劃 16-1）
     if (s.flags.firstCollect || n > 0) html += row('codex', '<canvas data-icon="club" width="14" height="14" style="width:28px;height:28px"></canvas>',
       '客人圖鑑・收錄 ' + n + ' / ' + CONFIG_P4.guests.types.length, '抽水永久 +' + (Game.codexRakeBonus() * 100).toFixed(1) + '%');
+    // 店貓（企劃 18 第 157-2 節）：收編後＝名字、上班中／休息中，點了打開店貓頁（js/catui.js）
+    if (typeof CatUI !== 'undefined') html += CatUI.clubRow();
     // 企劃 18 第 172-3 節：店貓「去找牠」（事件解鎖後、還沒收編才顯示）
     const cr = P4.catRow ? P4.catRow() : null;
     if (cr) {
@@ -1056,7 +1061,7 @@ const UI = (() => {
     sheetKind = kind; sheetTable = ti == null ? -1 : ti; sheetKey = '';
     if (kind === 'rank' && typeof SocialUI !== 'undefined') SocialUI.openRank();
     const sh = $('#sheet');
-    sh.classList.toggle('codex', kind === 'codex' || kind === 'market');
+    sh.classList.toggle('codex', kind === 'codex' || kind === 'market' || kind === 'cat');
     sh.classList.toggle('rankpage', kind === 'rank');
     renderSheet(true);
     sh.scrollTop = 0;

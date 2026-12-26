@@ -27,7 +27,7 @@ const Debug = (() => {
     if (typeof HiCasino !== 'undefined') Object.assign(window.PC, { HiCasino, HiUI: typeof HiUI !== 'undefined' ? HiUI : null, HiPx: typeof HiPx !== 'undefined' ? HiPx : null });   // P13d 高額桌
     if (typeof Suits !== 'undefined') Object.assign(window.PC, { Suits, SuitUI: typeof SuitUI !== 'undefined' ? SuitUI : null, SuitPx: typeof SuitPx !== 'undefined' ? SuitPx : null });   // P13e 四花色人物
     if (typeof Hall !== 'undefined') Object.assign(window.PC, { Hall });   // P13g VIP 高額廳剪綵
-    if (typeof Cat !== 'undefined') Object.assign(window.PC, { Cat, CatPx: typeof CatPx !== 'undefined' ? CatPx : null, CONFIG_CATS });   // P13i 店貓
+    if (typeof Cat !== 'undefined') Object.assign(window.PC, { Cat, CatPx: typeof CatPx !== 'undefined' ? CatPx : null, CONFIG_CATS, CatUI: typeof CatUI !== 'undefined' ? CatUI : null });   // P13i 店貓
     if (typeof Svip !== 'undefined') Object.assign(window.PC, { Svip, SvipUI: typeof SvipUI !== 'undefined' ? SvipUI : null, SvipPx: typeof SvipPx !== 'undefined' ? SvipPx : null, VipPx: typeof VipPx !== 'undefined' ? VipPx : null, Help: typeof Help !== 'undefined' ? Help : null });   // P13i 天字號桌
     if (!on) return;
     const btn = document.createElement('button');

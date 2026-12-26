@@ -1008,8 +1008,11 @@ const SocialUI = (() => {
     const avOn = typeof AvatarUI !== 'undefined' && Avatar.on();
     Px.drawDesk(c, tt, 164, Hs - 36, avOn ? AvatarUI.counterDrawer(p, tt, CONFIG.social.visitFrameMs) : null);
     Px.drawDoorMat(c, 72, Hs);
-    // P13i 對方的店貓（公開資料 lf 的 ;c 段）：只畫大門左右兩邊（參觀畫面沒有施工圍板），點了會喵、冒愛心，不通知對方
-    if (typeof Cat !== 'undefined' && Cat.on()) { if (V.catList === undefined) Cat.visitInit(V, p.cats || [], base); Cat.visitDraw(c, V, Hs, tt, CONFIG.social.visitFrameMs); }
+    // P13i 對方的店貓（公開資料 lf 的 ;c、;n 段）：大門左右兩邊（參觀畫面沒有施工圍板）、對方蓋了沙發就也會在左欄沙發區；點了會喵、冒愛心，不通知對方
+    if (typeof Cat !== 'undefined' && Cat.on()) {
+      if (V.catList === undefined) Cat.visitInit(V, p.cats || [], base, p.catNick);
+      Cat.visitDraw(c, V, Hs, tt, CONFIG.social.visitFrameMs, { lw, sofa: !!(wo && wo.phase >= 1 && wo.sofa) });
+    }
     if (p.gl) Scene.drawGuardAtDoor(c, Hs, p.gl, tt * 2);   // P12：對方的保全（公開資料 gl）
     c.restore();
     const SS = S * dpr, ctx = cv.getContext('2d'), cam = Math.round(V.cam), xo = V.xo;

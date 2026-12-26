@@ -363,13 +363,17 @@ const P9UI = (() => {
   // ================= 荷官／店員改名（企劃 39-1、39-2、39-5）=================
   let rnOpen = false;
   function openRename(self) {
-    const H = CONFIG_CHARS.hints, max = CONFIG_CHARS.rename.staffMaxUnits;
-    const cur = self.dealer ? Dealers.nameOf(Dealers.byId(self.dealer)) : Dealers.staffName(self.staff);
-    const def = Dealers.defaultName(self);
+    // self：{dealer: id}、{staff: k}，或 {cat: 品種}（店貓頁 js/catui.js；同一個視窗，規則在 js/cat.js）
+    const cat = self.cat, H = cat ? Object.assign({}, CONFIG_CHARS.hints, { dupName: CONFIG_CATS.text.dupName }) : CONFIG_CHARS.hints;
+    const max = cat ? CONFIG_CATS.nickMaxUnits : CONFIG_CHARS.rename.staffMaxUnits;
+    const cur = cat ? Cat.nickOf(cat) : self.dealer ? Dealers.nameOf(Dealers.byId(self.dealer)) : Dealers.staffName(self.staff);
+    const def = cat ? Cat.defaultName(cat) : Dealers.defaultName(self);
+    const checkName = raw => (cat ? Cat.checkName(raw, cat) : Dealers.checkName(raw, self));
+    const doRename = raw => (cat ? Cat.rename(cat, raw) : Dealers.rename(self, raw));
     const m = $('#modal');
     m.innerHTML = `
       <div class="ribbon px rn-rib"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas><span class="rn-title"></span></div>
-      <div class="rn-sub">名字會顯示在桌邊、面板和提示裡</div>
+      <div class="rn-sub">${cat ? CONFIG_CATS.text.renameSub : '名字會顯示在桌邊、面板和提示裡'}</div>
       <div class="rn-box px"><input class="rn-in" type="text" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="名字"><button class="rn-clr" data-rn="clear" aria-label="清空">×</button></div>
       <div class="rn-line"><span class="rn-msg"></span><span class="rn-cnt num"></span></div>
       <button class="rn-restore" data-rn="restore"></button>
@@ -388,7 +392,7 @@ const P9UI = (() => {
       const name = Names.clean(inp.value), u = Names.units(name);
       cnt.textContent = Math.ceil(u / 2) + '／' + (max / 2);
       cnt.classList.toggle('full', u >= max - 1);
-      const r = Dealers.checkName(inp.value, self);
+      const r = checkName(inp.value);
       let err = '', cls = '';
       if (r.err === 'empty' || !name) { err = H.emptyName; cls = 'empty'; }
       else if (r.err === 'char') { err = H.badChar; cls = 'bad'; }
@@ -410,7 +414,7 @@ const P9UI = (() => {
     function submit() {
       if (ok.disabled) return;
       const before = cur;
-      const r = Dealers.rename(self, inp.value);
+      const r = doRename(inp.value);
       if (r.err) { if (r.err === 'bad') badShown = true; refresh(); return; }
       close();
       Game.save();
@@ -425,7 +429,7 @@ const P9UI = (() => {
       else if (a === 'cancel') close();
       else if (a === 'ok') submit();
       else if (a === 'restore' && !b.disabled) {
-        const r = Dealers.rename(self, null);
+        const r = doRename(null);
         if (r.err) { msg.textContent = r.err === 'dup' ? H.dupName : H.badName; msg.className = 'rn-msg err bad'; return; }
         close(); Game.save(); UI.toast(fill(H.renamed, { name: r.name })); UI.refreshSheet();
       }
