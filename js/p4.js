@@ -689,10 +689,23 @@ const P4 = (() => {
     if (eventsUnlocked() && awaySec >= C().events.offline.minAwaySec && !E().pending && !MG()) offlineDue = true;
   }
 
-  // 企劃 18 第 172-3 節：俱樂部分頁「去找牠」→ 馬上開出 #45（不看冷卻、次數不限）。回傳 toast 文字
+  // 去找牠的冷卻：走完 #46（美玲帶回家）／#47（主人領回）後 callCatCooldownH 小時內不能再找。回傳 { last: 46|47, left: 剩餘秒 } 或 null
+  function catCooldown() {
+    const e = E(), sv = e.seen || {}, H = C().events.callCatCooldownH;
+    if (!(H > 0)) return null;
+    const a = sv[46] ? sv[46][0] : null, b = sv[47] ? sv[47][0] : null;
+    let last = null, T = null;
+    if (a != null && a >= 0) { last = 46; T = a; }
+    if (b != null && b >= 0 && (T == null || b >= T)) { last = 47; T = b; }
+    if (last == null) return null;
+    const left = H * 3600 - (st().clubAgeSec - T);
+    return left > 0 ? { last, left } : null;
+  }
+  // 企劃 18 第 172-3 節：俱樂部分頁「去找牠」→ 馬上開出 #45（次數不限；只有走完 #46／#47 後有冷卻）。回傳 toast 文字
   function callCat() {
     const e = E();
     if (!eventsUnlocked()) return null;
+    if (catCooldown()) return '橘貓剛被帶回家，明天再去找牠';
     if (e.pending) return '先處理右上角的信封，再去找牠';
     if (e.later) return '店裡還有一件事在等後續，忙完再去找牠';
     const card = cardOf(CAT_CARDS[0]), ctx = card && condCtx(card);
@@ -705,9 +718,11 @@ const P4 = (() => {
     if (!eventsUnlocked()) return null;
     if (typeof Cat !== 'undefined' && Cat.adopted()) return null;
     const e = E();
-    if (e.pending && isCatCard(e.pending.id)) return { text: '右上角信封裡有橘貓的消息', btn: false };
+    if (e.pending && (isCatCard(e.pending.id) || e.pending.id === 47)) return { text: '右上角信封裡有橘貓的消息', btn: false };
     if (e.later && e.later.id === 46) return { text: '橘貓今晚睡在店裡，明天就知道牠的決定', btn: false };
     if (e.later && e.later.id === 47) return { text: '找主人的公告貼出去了，等消息中', btn: false };
+    const cd = catCooldown();
+    if (cd) { const n = Math.max(1, Math.ceil(cd.left / 3600)); return { text: cd.last === 47 ? `橘貓跟主人回家了，約 ${n} 小時後再去看看` : `橘貓在美玲家過得很好，約 ${n} 小時後再去看看`, btn: false }; }
     return { text: '橘貓還在附近', btn: true };
   }
 

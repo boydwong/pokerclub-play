@@ -246,6 +246,7 @@ const CONFIG_P4 = {
     maxPending: 1,               // 同時最多 1 張
     autoResolveSec: 300,         // 畫面開著累計 5 分鐘沒點開 → 套用預設選項
     noRepeatLast: 5,             // 最近 5 張不重複
+    callCatCooldownH: 24,        // 店貓：美玲帶回家（#46）或主人領回（#47）後，要隔多久才能再按「去找牠」（小時）
     offline: {
       minAwaySec: 1800,          // 離開超過 30 分鐘
       maxCards: 1,               // 回來最多給 1 張
