@@ -66,13 +66,13 @@ const RaidGame = (() => {
     r.drop = (Array.isArray(x.drop) ? x.drop : []).filter(docIdOk).slice(-C().proto.dropMax);
     const M = C().inbox.logMax;
     r.log = (Array.isArray(x.log) ? x.log : []).filter(v => v && typeof v === 'object' && docIdOk(v.id) && KINDS().includes(v.kind)).slice(0, M).map(v => ({
-      id: v.id, from: uidOk(v.from) ? v.from : '', fromName: str(v.fromName, 40) || '玩家', fromId: id8(v.fromId), kind: v.kind,
+      id: v.id, from: uidOk(v.from) ? v.from : '', fromName: Names.others(v.fromName, id8(v.fromId)), fromId: id8(v.fromId), kind: v.kind,
       style: C().styles.includes(v.style) ? v.style : 'bac', win: v.win === true, rv: v.rv === true,
       prize: int(v.prize, 0, 0), took: int(v.took, 0, 0), gain: int(v.gain, 0, 0), at: num(v.at, 0, 0), rvUntil: num(v.rvUntil, 0, 0), seen: v.seen === true,
       pop: v.pop === true, bk: v.bk === 'a' || v.bk === 'g' ? v.bk : '', bn: str(v.bn, 24), fee: int(v.fee, 0, 0),
     }));
     r.out = (Array.isArray(x.out) ? x.out : []).filter(v => v && typeof v === 'object' && KINDS().includes(v.kind)).slice(0, M).map(v => ({
-      to: uidOk(v.to) ? v.to : '', toName: str(v.toName, 40) || '玩家', kind: v.kind, win: v.win === true,
+      to: uidOk(v.to) ? v.to : '', toName: Names.others(v.toName), kind: v.kind, win: v.win === true,
       prize: int(v.prize, 0, 0), fee: int(v.fee, 0, 0), rv: v.rv === true, at: num(v.at, 0, 0),
       style: C().styles.includes(v.style) ? v.style : 'bac',   // P13b：紀錄顯示遊戲小圖示（舊紀錄沒有＝百家樂）
     }));
@@ -197,7 +197,8 @@ const RaidGame = (() => {
   const usedToday = () => { ensureDay(); return R().used; };
   const leftToday = () => Math.max(0, L().perDay - usedToday());
 
-  // ---- 別人的保護狀態（raidshield）：排行榜一次讀很多間，讀過 2 分鐘內不重讀 ----
+  // ---- 別人的保護狀態（raidshield）：點進某間店、打開好友小卡才讀那一間，讀過 2 分鐘內不重讀 ----
+  // P13j-1：排行榜、好友清單不整批讀（省讀取次數）；真的要踢時派遣視窗會重讀（loadShield）
   const shields = new Map();   // uid → { v: { last, day, wins } | null, at }
   let shieldBusy = false;
   const shieldOf = uid => { const x = shields.get(uid); return x ? x.v : undefined; };
@@ -366,7 +367,7 @@ const RaidGame = (() => {
     if ((it.t !== 'raid' && it.t !== 'rv') || !uidOk(it.from) || !KINDS().includes(it.kind) || typeof it.win !== 'boolean') return null;
     const n = v => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null);
     if (n(it.prize) == null || n(it.fee) == null) return null;
-    return { id: it.id, t: it.t, from: it.from, fromName: str(it.fromName, 40) || ('玩家 ' + it.from.slice(-4)), fromId: id8(it.fromId), kind: it.kind,
+    return { id: it.id, t: it.t, from: it.from, fromName: Names.others(it.fromName, id8(it.fromId)), fromId: id8(it.fromId), kind: it.kind,
       style: C().styles.includes(it.style) ? it.style : 'bac', win: it.win, prize: n(it.prize), fee: n(it.fee), createdAt: n(it.createdAt) || 0 };
   }
   // 處理讀到的文件，回傳要刪掉的文件 ID（處理完先留著，48 小時後才刪：復仇要驗證）

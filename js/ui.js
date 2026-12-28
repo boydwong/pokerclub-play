@@ -412,7 +412,7 @@ const UI = (() => {
     if (typeof CatUI !== 'undefined' && CatUI.onAct(act, b)) return;   // 店貓頁：打開、改名、換班
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof FbUI !== 'undefined' && FbUI.onAct(act, b)) return;   // T6 回報問題、GM 來信
-    if (typeof MusicUI !== 'undefined' && MusicUI.onAct(act, b)) return;   // M3 背景音樂（選曲、開關）
+    if (music(m => m.onAct(act, b))) return;   // M3 背景音樂（選曲、開關）
     if (typeof P4UI !== 'undefined' && P4UI.onSheetAct(act, b)) return;
     if (typeof SocialUI !== 'undefined' && SocialUI.onAct(act, b)) return;   // P7 改名、排行榜、加好友、參觀
     if (typeof RaidUI !== 'undefined') { const r = RaidUI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P12 防守
@@ -644,6 +644,28 @@ const UI = (() => {
   }
 
   // ================= 設定分頁（美術規範 28-4）：停權 → 帳號 → 消息 → 音樂 → 其他 =================
+  // 隱私說明：照程式實際存的東西寫（存檔與備份、js/sync.js playerDoc、js/feedback.js docOf、js/social.js publicDoc、Google 登入）；那幾處多存、少存了什麼，這裡要一起改
+  const PRIVACY_HTML = `
+          <b class="pv-h">雲端會存</b>
+          <ul class="pv-l">
+            <li>你的遊戲進度。為了幫你找回進度，我們會保留最近的存檔備份，管理員處理問題時可以看。</li>
+            <li>上線日期、遊玩時間、遊戲版本、裝置種類（例如 iPhone）和打開方式（例如從 LINE 打開）。</li>
+            <li>你自己送出的問題回報和截圖，會附上遊戲 ID、版本、裝置、瀏覽器和當時的畫面名稱。</li>
+            <li>好友名單、好友申請、好友互助和踢館的紀錄，以及管理員寄給你的信。</li>
+          </ul>
+          <b class="pv-h">綁定 Google 後</b>
+          <ul class="pv-l">
+            <li>登入系統會有你 Google 帳號的 Email、名字和頭像，只用來登入，不會給其他玩家看。</li>
+          </ul>
+          <b class="pv-h">其他玩家看得到（綁定 Google 後才公開）</b>
+          <ul class="pv-l">
+            <li>遊戲 ID、店名、老闆暱稱和造型、累計收入、現金、名氣段位、開業天數。</li>
+            <li>店裡的樣子、荷官和店貓的名字、圖鑑收錄、好友和好友申請的數量、防守和踢館成績，還有公開資料最後更新的時間。</li>
+            <li>你送好友申請、好友互助或踢館時，對方會看到你的店名或遊戲 ID（申請看到遊戲 ID、互助看到店名、踢館看到店名和遊戲 ID）。</li>
+          </ul>
+          <p class="pv-e">完整的上線日期紀錄、問題回報和存檔備份，只有你和管理員看得到。</p>`;
+  // 音樂是裝飾：沒載到、或執行到一半出錯（那時連 typeof 都會丟錯）→ 當作沒有音樂那一段，設定分頁照開
+  const music = f => { try { return typeof MusicUI !== 'undefined' ? f(MusicUI) : null; } catch (e) { return null; } };
   function buildSettings() {
     return subHead('gear', '設定', '帳號・消息・音樂') + `
       <div class="ups" data-k="banRow"></div>
@@ -651,11 +673,11 @@ const UI = (() => {
       <div class="cl-g">消息</div>
       <div class="ups fb-rows" data-k="fbRows"></div>
       <div class="ups news-row" data-k="newsRow"></div>
-      ${typeof MusicUI !== 'undefined' ? '<div class="cl-g">音樂</div>' + MusicUI.clubHtml() : ''}
+      ${music(m => '<div class="cl-g">音樂</div>' + m.clubHtml()) || ''}
       <div class="cl-g">其他</div>
       <div class="ups">
         ${foldBtn('priv', '隱私說明')}
-        <div class="cl-lk st-priv hidden" data-fold="priv" data-k="privacy">隱私說明：雲端只存你的遊戲進度，不存 Email。為了幫你找回進度，我們會保留最近的存檔備份，管理員處理問題時可以看。</div>
+        <div class="cl-lk st-priv hidden" data-fold="priv" data-k="privacy">${PRIVACY_HTML}</div>
         ${foldBtn('adm', '帳號管理', '換帳號、登出、刪除')}
         <div class="st-adm px hidden" data-fold="adm" data-k="adm"></div>
       </div>`;
@@ -667,7 +689,7 @@ const UI = (() => {
     if (typeof AvatarUI !== 'undefined') AvatarUI.updateAcct(q('acct'));   // 暱稱（textContent）、頭像
     setHTML(q('newsRow'), n ? `<button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告${newsUnseen() ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">最新：${esc(n.title)}</div></div><span class="go">›</span></button>` : '');
-    if (typeof MusicUI !== 'undefined') MusicUI.updateClub(sh);   // M3 背景音樂：播放中標示
+    music(m => m.updateClub(sh));   // M3 背景音樂：播放中標示
     setHTML(q('adm'), admHtml());
     applyFolds(sh);
   }
@@ -685,7 +707,7 @@ const UI = (() => {
     const guest = a.uid && a.anon;
     return `${a.mode === 'mock' ? '<div class="acct-h"><span class="mock">模擬後端</span></div>' : ''}
       ${typeof AvatarUI !== 'undefined' && Avatar.on() ? AvatarUI.acctHtml(lines) : lines}
-      ${guest ? '<button class="btn btn-felt px acct-main" data-act="bind">綁定 Google</button><div class="acct-tip">綁定 Google 帳號，換手機也能接著玩。</div>' : ''}
+      ${guest ? '<button class="btn btn-felt px acct-main" data-act="bind">綁定 Google</button><div class="acct-tip">' + (inApp() ? inApp() + ' 裡面不能綁定，按上面的鈕看怎麼做。' : '綁定 Google 帳號，換手機也能接著玩。') + '</div>' : ''}
       ${guest && typeof FriendVisit !== 'undefined' && FriendVisit.on() ? `<div class="acct-tip fv-tip">${CONFIG_SOCIAL.hints.noBind}</div>` : ''}`;
   }
   // 帳號管理（收合）：會影響進度的都在這裡；刪除帳號和另外兩顆隔開
@@ -731,6 +753,7 @@ const UI = (() => {
   // ================= 離線收益彈窗 =================
   function showOffline(r) {
     const s = st();
+    tuckBind();
     s.seenHints.includes('offline') || s.seenHints.push('offline');
     const lines = [];
     lines.push(`<div><span>共發了</span><span>${Fmt.num(r.hands)} 手牌</span></div>`);
@@ -768,12 +791,8 @@ const UI = (() => {
   const NEWS_KEY = 'pokerclub_news_seen';
   const newsList = () => (typeof CHANGELOG !== 'undefined' && Array.isArray(CHANGELOG)) ? CHANGELOG : [];
   const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  function newsSeen() { try { return localStorage.getItem(NEWS_KEY); } catch (e) { return null; } }
-  function markNewsSeen() {
-    const n = newsList()[0];
-    if (!n) return;
-    try { localStorage.setItem(NEWS_KEY, n.id); } catch (e) { /* 忽略 */ }
-  }
+  const newsSeen = () => Seen.get(NEWS_KEY);               // Seen（js/state.js）：瀏覽器不准存時記在記憶體，才關得掉
+  function markNewsSeen() { const n = newsList()[0]; if (n) Seen.set(NEWS_KEY, n.id); }
   const newsOpen = () => modalOpen() && !!$('#modal').querySelector('[data-act="newsOk"]');
   const newsUnseen = () => { const n = newsList()[0]; return !!n && newsSeen() !== n.id; };   // 設定紅點、設定頁「新」標
   // all：設定頁點進來，看歷次公告（最新在上）；否則只顯示最新一則
@@ -799,8 +818,7 @@ const UI = (() => {
   }
   const bootAt = performance.now();
   function checkNews() {
-    const n = newsList()[0];
-    if (!n || newsSeen() === n.id) return;
+    if (!newsUnseen()) return;
     if (modalOpen() || !$('#bindCard').classList.contains('hidden')) return;
     if (typeof P4UI !== 'undefined' && P4UI.busy) return;    // 升段慶祝、事件卡開著時先等
     // 等雲端比對、上傳完，用伺服器時間結算過離線收益（該跳的彈窗那時都已經跳了）；沒網路就等 5 秒、最多等 30 秒後直接出
@@ -812,6 +830,7 @@ const UI = (() => {
   // ================= 進度衝突：本機與雲端各有一份，讓玩家選 =================
   // L、R：{coins, tables, fame, when}；rec：建議的那份（'local'／'cloud'）。回傳 Promise<'local'|'cloud'>
   function showConflict(L, R, rec, note) {
+    tuckBind();
     return new Promise(resolve => {
       const when = t => {
         if (!t) return '—';
@@ -878,15 +897,148 @@ const UI = (() => {
     $('#modal').addEventListener('click', onClick);
   }
 
-  // ================= 綁定提示（有進度後出現一次，可關閉）=================
+  // ================= 現在可以跳提醒嗎（綁定提示卡、換瀏覽器提醒共用）=================
+  // 雲端比對結算完，而且更新公告、歡迎回來、新手提示、補償、慶祝、事件卡、面板都沒有開著或在排隊，也沒有在參觀別人的店
+  function calm() {
+    if (hintNow || modalOpen() || sheetKind || newsUnseen() || Gate.halted || Tab.idle || !$('#bindCard').classList.contains('hidden')) return false;
+    const a = Sync.status();
+    if (!a.reconciled || !a.settled) return false;
+    if (typeof FixUI !== 'undefined' && (FixUI.showing || FixUI.queue.length)) return false;
+    if (typeof LiveUI !== 'undefined' && LiveUI.showing) return false;
+    if (typeof FbUI !== 'undefined' && FbUI.isOpen) return false;
+    if (typeof MgrUI !== 'undefined' && MgrUI.wantReport) return false;
+    if (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) return false;
+    if (typeof P8UI !== 'undefined' && P8UI.busy) return false;
+    if (typeof P10UI !== 'undefined' && P10UI.cardOpen) return false;
+    if (typeof HelpUI !== 'undefined' && (HelpUI.cardOpen || HelpUI.inboxOpen)) return false;
+    if (typeof RaidUI !== 'undefined' && (RaidUI.dispatching || RaidUI.cutting || RaidUI.resultOpen || RaidUI.hitOpen || RaidUI.titleCardOpen)) return false;
+    if (typeof Hall !== 'undefined' && Hall.busy) return false;
+    return !(typeof SocialUI !== 'undefined' && SocialUI.visiting);
+  }
+  // 請瀏覽器盡量不要自動清掉這個網站的資料：成不成功都不影響遊戲，也不能當成保證（iPhone 不一定有用），所以畫面上不提
+  function askKeep() { try { const p = navigator.storage.persist(); if (p && p.catch) p.catch(() => {}); } catch (e) { /* 不支援：忽略 */ } }
+  const dayNow = () => { const t = Cloud.serverEstimate(); return t == null ? '' : Cloud.twDay(t); };
+  const laterDay = () => { const d = dayNow(), t = st().gameStartTime; return !!d && t > 0 && d > Cloud.twDay(t); };   // 開局那天以後的日子（跟遊戲的一天一樣，早上 5 點換日）
+
+  // ================= 綁定提示卡（訪客才有，可關閉；三個時機各一次）=================
+  // 有進度了 bindPrompt → 開到第 4 張桌 bindTable4 → 隔天以後回來 bindDay2。看過就記進 seenHints（不加存檔欄位）
+  const BIND_TXT = {
+    bindPrompt: ['綁定 Google 帳號，換手機也能接著玩', '現在是訪客，進度只存在這台裝置。之後也可以在「設定」分頁綁定。'],
+    bindTable4: ['已經有 4 張桌了，先綁定 Google 吧', '現在是訪客。太久沒開，手機可能自動清掉進度，綁定後就找得回來。'],
+    bindDay2: ['歡迎回來！綁定 Google 保住進度', '現在是訪客。太久沒開，手機可能自動清掉進度，綁定後就找得回來。'],
+  };
+  let cardStage = '';                                       // 現在開著哪一張
+  // 上一張什麼時候關的（伺服器時間）：存在這台裝置，重新整理也記得；不進存檔。同一天最多一張，兩張至少隔 bindPromptGapMin 分鐘
+  function cardRest() {
+    const now = Cloud.serverEstimate();
+    if (now == null) return false;
+    try {
+      const x = JSON.parse(Seen.get(AC().bindCardKey) || 'null');
+      if (!x || x.uid !== Sync.status().uid || !(x.at > 0)) return false;   // 換了一個訪客：重新算
+      return Cloud.twDay(x.at) === Cloud.twDay(now) || Math.abs(now - x.at) < AC().bindPromptGapMin * 60000;
+    } catch (e) { return false; }
+  }
+  function bindStage() {
+    const a = Sync.status(), s = st(), c = AC(), seen = id => s.seenHints.includes(id);
+    if (!a.uid || !a.anon || !a.reconciled) return '';
+    if (!seen('bindPrompt') && bindDue()) return 'bindPrompt';
+    if ((s.playSec || 0) < c.bindPromptMinPlayMin * 60) return '';
+    if (!seen('bindTable4') && s.tables.length >= c.bindPromptTables2) return 'bindTable4';
+    if (!seen('bindDay2') && laterDay()) return 'bindDay2';
+    return '';
+  }
   function checkBindPrompt() {
-    const s = st();
     const card = $('#bindCard');
-    if (!card.classList.contains('hidden')) return;
-    if (s.seenHints.includes('bindPrompt') || hintNow || modalOpen() || sheetKind) return;
-    if (!bindDue()) return;
+    if (!card.classList.contains('hidden')) {               // 開著時打開面板（會蓋住面板下面的按鈕）、去參觀、跳出別的視窗、已經綁好了：先收起來，不算看過
+      if (sheetKind || modalOpen() || (typeof SocialUI !== 'undefined' && SocialUI.visiting) || Sync.status().anon === false) tuckBind();
+      return;
+    }
+    if (inApp()) return;                                    // LINE、FB、IG 裡面綁不了：改用 showInApp 說明
+    const k = bindStage();
+    if (!k || !calm() || cardRest()) return;
+    cardStage = k;
+    card.querySelector('.bind-t').textContent = BIND_TXT[k][0];
+    card.querySelector('.bind-s').textContent = BIND_TXT[k][1];
     card.classList.remove('hidden');
   }
+  function tuckBind() { $('#bindCard').classList.add('hidden'); }
+
+  // ================= 從 LINE、FB、IG 裡面打開（P13j）=================
+  // Google 不給這種內建瀏覽器登入 → 綁不了；換瀏覽器又是全新的店，進度帶不過去。所以新玩家一開始就提醒，已經玩出進度的要講實話
+  // 看過記進 seenHints：inappNew（還沒有進度時）、inappOld（有進度了）
+  function inApp() {
+    const ua = navigator.userAgent || '';
+    return / Line\//.test(ua) ? 'LINE' : /Instagram/.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/.test(ua) ? (/messenger/i.test(ua) ? 'Messenger' : 'Facebook') : '';
+  }
+  const hasProg = () => { const s = st(), c = AC(); return s.tables.length > 1 || s.lifetimeEarned >= c.progressMinLifetime || (s.playSec || 0) >= c.bindPromptMinPlayMin * 60; };
+  // 給別人或別的瀏覽器開的網址：加 openExternalBrowser=1，LINE 會自動改用外面的瀏覽器開；網址上其他東西不帶
+  const shareUrl = () => location.href.split(/[?#]/)[0] + '?openExternalBrowser=1';
+  function checkInApp() {
+    if (!inApp()) return;
+    const a = Sync.status(), s = st(), seen = id => s.seenHints.includes(id);
+    if (!a.uid || !a.anon || seen('inappOld') || !calm()) return;
+    // 一開始提醒過、選了「先在這裡玩」：玩久了或隔天回來，再講一次實話
+    if (seen('inappNew') && !(hasProg() && ((s.playSec || 0) >= AC().bindPromptPlayMin * 60 || laterDay()))) return;
+    showInApp(hasProg() ? 'old' : 'new');
+  }
+  // 新玩家剛打開：「換瀏覽器」提醒要排在新手提示前面，等登入、比對雲端最多 inAppWaitSec 秒
+  function inAppHold() {
+    if (!inApp() || performance.now() - bootAt > AC().inAppWaitSec * 1000) return false;
+    const s = st(), a = Sync.status();
+    return !s.seenHints.includes('inappNew') && !s.seenHints.includes('inappOld') && !(a.uid && !a.anon);
+  }
+  // 按了「綁定 Google」「登入其他帳號」（js/sync.js）：在內建瀏覽器裡 → 說明原因和做法，回傳 true
+  function blockInApp() {
+    if (!inApp()) return false;
+    showInApp(Sync.status().anon === false ? 'login' : 'bind');
+    return true;
+  }
+  // kind：'new' 還沒有進度、'old' 已經有進度、'bind' 訪客按了綁定、'login' 已綁定的人按了登入其他帳號（進度在帳號裡，不說帶不過去）
+  function showInApp(kind) {
+    const app = inApp(), url = shareUrl(), m = $('#modal'), at = performance.now();
+    const lose = '<div class="iab-lose px">換瀏覽器會是<b>一間新的店</b>，<br>這裡的進度<b>帶不過去</b>。</div>';
+    const T = {
+      new: ['換個瀏覽器再玩', `<p>你是從 ${app} 裡面打開的。這裡<b>不能綁定 Google</b>，太久沒開，進度可能會不見。</p><p>最好現在就改用 <b>Safari 或 Chrome</b>，從那邊開始玩。</p>`, '先在這裡玩'],
+      old: ['這裡不能綁定', `<p>你現在是在 ${app} 裡面玩。這裡<b>不能綁定 Google</b>，太久沒開，手機可能自動清掉進度。</p>${lose}<p>想玩久一點，可以早點改用 <b>Safari 或 Chrome</b>，開新的店再綁定 Google。</p>`, '先在這裡玩'],
+      bind: ['這裡不能綁定', `<p>Google 不給人在 ${app} 裡面登入，所以這裡綁不了。要綁定，請改用 <b>Safari 或 Chrome</b> 開遊戲。</p>${lose}<p class="iab-sml">以前綁定過的話，在那邊登入同一個帳號，就能接著玩那一份。</p>`, '知道了'],
+      login: ['這裡不能登入', `<p>這裡不能登入 Google，請改用 <b>Safari 或 Chrome</b>，登入同一個帳號就能接著玩。</p>`, '知道了'],
+    }[kind];
+    tuckBind();
+    m.classList.remove('mgl');
+    m.innerHTML = `<div class="dlg iab"><div class="ribbon px">${T[0]}</div>${T[1]}
+      <div class="iab-msg hidden" role="status"></div><div class="iab-url px hidden">${esc(url)}</div>
+      <button class="btn btn-felt px" data-iab="copy">複製網址</button><button class="btn btn-ghost px" data-iab="stay">${T[2]}</button></div>`;
+    $('#modalScrim').classList.remove('hidden');
+    m.classList.remove('hidden');
+    closeHint(false);
+    const box = m.firstElementChild, msg = box.querySelector('.iab-msg'), field = box.querySelector('.iab-url');
+    const seen = () => { if (kind === 'login') return; const s = st(), id = hasProg() ? 'inappOld' : 'inappNew'; if (!s.seenHints.includes(id)) { s.seenHints.push(id); Game.save(); } };
+    const say = t => { msg.textContent = t; msg.classList.remove('hidden'); };
+    const done = () => { field.classList.add('hidden'); say('網址複製好了。打開 Safari 或 Chrome，貼到網址列就能開。'); };
+    const manual = () => { field.classList.remove('hidden'); say('這裡不能自動複製。請長按下面的網址，選「複製」，再貼到 Safari 或 Chrome。'); };
+    // 剪貼簿不准用（或一直沒回應）→ 試舊的複製方式 → 還是不行就把網址顯示出來，讓玩家自己長按
+    const old = () => {
+      let ok = false;
+      try { const t = document.createElement('textarea'); t.value = url; t.readOnly = true; t.style.cssText = 'position:fixed;left:0;top:0;opacity:0;font-size:16px'; box.appendChild(t); t.focus(); t.setSelectionRange(0, url.length); ok = document.execCommand('copy') === true; t.remove(); } catch (e) { ok = false; }
+      (ok ? done : manual)();
+    };
+    const copy = () => {
+      let end = false;
+      const once = f => () => { if (!end) { end = true; f(); } };
+      const fall = once(old);
+      try { navigator.clipboard.writeText(url).then(once(done), fall); setTimeout(fall, 1500); } catch (e) { fall(); }
+    };
+    field.addEventListener('click', () => { try { getSelection().selectAllChildren(field); } catch (e) { /* 長按一樣可以選 */ } });
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-iab]');
+      if (!b || performance.now() - at < AC().dialogGuardMs) return;      // 視窗剛跳出來：連點不算
+      seen();
+      if (b.dataset.iab === 'copy') { copy(); return; }
+      askKeep();
+      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
+    });
+  }
+
   // 「有進度了但還沒綁定 Google」：綁定提示卡、設定橘點共用同一個條件
   function bindDue() {
     const a = Sync.status(), s = st(), c = AC();
@@ -895,8 +1047,8 @@ const UI = (() => {
     return (s.tables.length >= c.bindPromptTables && play >= c.bindPromptMinPlayMin * 60) || play >= c.bindPromptPlayMin * 60;
   }
   // 設定橘點：打開過設定就消失（記在這台裝置的另一個位置，不進存檔；換一個訪客帳號會再提醒一次）
-  function bindDot() { if (!bindDue()) return false; try { return localStorage.getItem(AC().bindDotKey) !== Sync.status().uid; } catch (e) { return false; } }
-  function markBindDot() { if (!bindDue()) return; try { localStorage.setItem(AC().bindDotKey, Sync.status().uid); } catch (e) { /* 忽略 */ } }
+  function bindDot() { return bindDue() && Seen.get(AC().bindDotKey) !== Sync.status().uid; }
+  function markBindDot() { if (bindDue()) Seen.set(AC().bindDotKey, Sync.status().uid); }
 
   // ================= 登出、刪除帳號的確認視窗（美術規範 28-4；防誤按）=================
   // 綠色大鈕一律是「不要做」。這裡只管問；真的登出、刪除照舊在 js/sync.js（該重新登入 Google 的還是要）
@@ -959,10 +1111,16 @@ const UI = (() => {
     });
   }
   function closeBindCard(bind) {
-    $('#bindCard').classList.add('hidden');
-    if (!st().seenHints.includes('bindPrompt')) st().seenHints.push('bindPrompt');
+    const s = st(), ids = [cardStage || 'bindPrompt'];
+    if (bindDue()) ids.push('bindPrompt');                                  // 條件已經到了的，這一張一起算看過，不要接著又跳
+    if (s.tables.length >= AC().bindPromptTables2) ids.push('bindTable4');
+    ids.forEach(id => { if (!s.seenHints.includes(id)) s.seenHints.push(id); });
+    cardStage = '';
+    const at = Cloud.serverEstimate();
+    if (at != null) Seen.set(AC().bindCardKey, JSON.stringify({ uid: Sync.status().uid, at }));
+    tuckBind();
     Game.save();
-    if (bind) Sync.bindGoogle();
+    if (bind) Sync.bindGoogle(); else askKeep();
   }
   function drawCashPic(cv) {
     const c = cv.getContext('2d'), OUT = Px.OUT;
@@ -1054,7 +1212,7 @@ const UI = (() => {
   const eligible = x => !st().seenHints.includes(x.id) && (!x.p4 || Game.p4On()) && x.when();
   let hintNow = null, hintWaitUntil = 0;
   function checkHints() {
-    if (hintNow || modalOpen() || performance.now() < hintWaitUntil || !$('#bindCard').classList.contains('hidden')) return;
+    if (hintNow || inAppHold() || modalOpen() || performance.now() < hintWaitUntil || !$('#bindCard').classList.contains('hidden')) return;
     if (typeof P4UI !== 'undefined' && P4UI.busy) return;   // 升段慶祝、事件卡、圖鑑詳細卡開著時不出提示
     if (typeof P8UI !== 'undefined' && P8UI.busy) return;   // P8 彩池開出、分配畫面開著時不出提示
     if (typeof Hall !== 'undefined' && Hall.busy) return;   // P13g 剪綵進行中不出提示
@@ -1273,6 +1431,7 @@ const UI = (() => {
       slowAcc = 0;
       if (sheetKind) renderSheet();
       checkNews();
+      checkInApp();
       checkHints();
       checkBindPrompt();
     }
@@ -1281,7 +1440,7 @@ const UI = (() => {
   return {
     init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, levelRow, seatRow, blindRow, gateHelpHtml, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
-    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, bindDot, askSignOut, askDelete,
+    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, inApp, blockInApp, bindDot, askSignOut, askDelete,
     get clubTab() { return clubTab; },
     get hintId() { return hintNow ? hintNow.id : null; },
     get newsOpen() { return newsOpen(); },

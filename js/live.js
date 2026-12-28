@@ -74,8 +74,7 @@ const LiveUI = (() => {
   const C = CONFIG_LIVE;
   const $ = s => document.querySelector(s);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 忽略 */ } };
+  const lsGet = Seen.get, lsSet = Seen.set;   // js/state.js：瀏覽器不准存時記在記憶體，公告、停權說明才關得掉
   const banKey = b => (b ? b.at + '_' + b.until : '');
   let showing = null;   // 'news'｜'ban'：現在 #modal 是我們開的
   const p2 = x => String(x).padStart(2, '0');

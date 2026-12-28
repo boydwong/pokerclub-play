@@ -35,16 +35,17 @@ const FriendVisit = (() => {
   const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const uidOk = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
   const num = (v, def, lo, hi) => { if (typeof v !== 'number' || !Number.isFinite(v)) return def; if (lo != null && v < lo) v = lo; if (hi != null && v > hi) v = hi; return v; };
-  // 別人輸入的字：去掉控制字元、限制長度（顯示一律用 textContent）
-  const txt = (v, n) => typeof v === 'string' ? v.replace(/[\u0000-\u001F\u007F\u2028\u2029]/g, '').trim().slice(0, n) : '';
+  // 別人取的名字：和其他地方同一套檢查（Names.others）；沒有名字＝''（顯示一律用 textContent）
+  const nm = (v, id, kind) => (typeof v === 'string' && v.trim() ? Names.others(v, id, kind) : '');
   function cleanEntry(e) {
     if (!e || typeof e !== 'object' || !uidOk(e.uid)) return null;
     const avOk = typeof e.av === 'string' && typeof Avatar !== 'undefined' && !!Avatar.parse(e.av);
+    const id8 = typeof e.id8 === 'string' && /^[0-9]{8}$/.test(e.id8) ? e.id8 : '';
     return {
       uid: e.uid,
-      id8: typeof e.id8 === 'string' && /^[0-9]{8}$/.test(e.id8) ? e.id8 : '',
-      ownerName: txt(e.ownerName, 24),
-      clubName: txt(e.clubName, 40),
+      id8,
+      ownerName: nm(e.ownerName, id8, 'owner'),
+      clubName: nm(e.clubName, id8),
       av: avOk ? e.av : null,
       tierLv: Number.isInteger(e.tierLv) ? Math.max(1, Math.min(10, e.tierLv)) : 1,
     };
@@ -147,7 +148,7 @@ const FriendVisit = (() => {
     const top = ok.filter(i => T[i].guests.length === best);
     return top[Math.floor(Math.random() * top.length)];
   }
-  const nameOf = f => (f && f.ownerName) || C().noFriendNameFmt.replace('{last4}', f && f.id8 ? f.id8.slice(-4) : '????');
+  const nameOf = f => (f && f.ownerName) || Names.neutral(f && f.id8);
 
   // ================= 來店 =================
   // 一般散客：買入 ×1、沒有底池加成、沒有特殊效果；停留固定 90～150 遊戲分鐘；進門熱度 +1（每一位）

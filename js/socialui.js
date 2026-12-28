@@ -324,7 +324,7 @@ const SocialUI = (() => {
     if (!R.list.length) body.appendChild(el('div', 'rk-empty', '還沒有人上榜，綁定 Google 後你就是第一名！'));
     const me = Cloud.user ? Cloud.user.uid : '';
     const F = Social.friends.list || [];
-    if (typeof RaidUI !== 'undefined') { const ki = RaidUI.kickInfoEl(); if (ki) body.appendChild(ki); RaidGame.wantShields(R.list.map(r => r.uid)); }   // P12b
+    if (typeof RaidUI !== 'undefined') { const ki = RaidUI.kickInfoEl(); if (ki) body.appendChild(ki); }   // P12b。P13j-1：這裡不讀別人的保護狀態（最多 50 筆太耗額度）；點進店、按踢館時才讀那一間，已經讀過的照樣顯示
     R.list.forEach((r, i) => {
       const f = F.find(x => x.uid === r.uid);
       const row = r.uid === me ? Object.assign(Social.selfRow(), { life: r.life }) : r;
@@ -359,7 +359,6 @@ const SocialUI = (() => {
     if (vl) body.insertBefore(vl, body.children[1] || null);   // 加好友卡下面
     if (fvOn && !F.list.length) body.appendChild(el('div', 'rk-empty fv-empty', CONFIG_SOCIAL.hints.noFriend));
     else if (!F.list.length) body.appendChild(el('div', 'rk-empty', '輸入朋友的遊戲 ID 送出申請，對方接受後就是好友'));
-    if (typeof RaidGame !== 'undefined' && RaidGame.on()) RaidGame.wantShields(F.list.map(f => f.uid));   // P12b
     rows.forEach((x, i) => body.appendChild(rowEl(x.r, i + 1, x.opt)));
   }
   // 小頭像（40px；small＝32px）：有化身用化身，沒有用好友小圖

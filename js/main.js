@@ -5,22 +5,36 @@
   let booted = false;      // 開機成功前不存檔，避免把壞資料存回去
   let resetting = false;
   let leaving = false;     // 正在關頁／重新整理：之後的存檔都跳過，讓「本機最後一份」＝「雲端盡力送出的那份」
-  const RETRY_KEY = 'pokerclub_boot_retry';
+
+  // P13j：程式檔沒載齊（或有一支執行到一半出錯）→ 不讀檔、不存檔、不登入、不上傳。
+  //   少一個模組時，讀檔清洗會跳過它那塊資料，再存回去就永久消失。檢查和失敗畫面在 index.html 最前面（BootGuard）
+  const BG = typeof BootGuard !== 'undefined' ? BootGuard : null;   // 測試用的小頁面沒有
+  if (BG) BG.mainReady = true;
 
   function boot() {
+    if (BG && !BG.check()) return;
     try {
       start();
-      try { sessionStorage.removeItem(RETRY_KEY); } catch (e) { /* 忽略 */ }
-    } catch (e) {
-      console.error('開機失敗', e);
-      // 存檔可能壞了：備份到另一個位置、清掉，重新整理一次開新局（只重試一次，避免無限重整）
-      let retried = false;
-      try { retried = sessionStorage.getItem(RETRY_KEY) === '1'; sessionStorage.setItem(RETRY_KEY, '1'); } catch (e2) { /* 忽略 */ }
-      let raw = null;
-      try { raw = localStorage.getItem(CONFIG.save.key); } catch (e2) { /* 忽略 */ }
-      Game.backupBroken(raw);
-      if (!retried) location.reload();
-    }
+      if (BG) BG.done();
+    } catch (e) { fail(e); }
+  }
+
+  // P13j：開機失敗 → 遊戲停住、存檔一個字都不動，請玩家重新整理。
+  //   以前是「任何錯誤都當成存檔壞掉」把存檔搬走重開，更新出包一次，沒綁定的玩家就全部歸零。
+  //   只有存檔內容真的讀不懂（state.js load 丟 saveBroken），才讓玩家「自己按」備份後重新開始。
+  function fail(e) {
+    booted = false;
+    Game.disableSave();
+    try { Cloud.halt(); } catch (e2) { /* 忽略 */ }   // 已經登入的話，雲端也不再讀寫
+    console.error('開機失敗', e);
+    let detail = '';                                  // 紀錄檔可能沒載到、或執行到一半出錯（那時連 typeof 都會丟錯）：不能因此畫不出失敗畫面
+    try { ErrLog.add('開機失敗', e); detail = ErrLog.clean(ErrLog.textOf(e)); } catch (e2) { /* 沒有小字也沒關係 */ }
+    if (!BG) return;
+    if (e && e.saveBroken) BG.show('broken', { restart: () => {
+      const raw = localStorage.getItem(CONFIG.save.key);
+      return raw !== e.raw || Game.backupBroken(raw);   // 這段時間別的分頁存了好的 → 不搬，直接重新整理
+    } });
+    else BG.show('crash', { detail });
   }
 
   function wipe(signOut) {  // signOut：登出這台裝置（真後端的登入狀態存在瀏覽器裡，要登出才像新手機）
@@ -106,7 +120,6 @@
     Debug.init({
       simulateOffline: sec => Sync.catchUp(sec),
       restore: raw => {
-        resetting = true;
         // 還原的備份當作「這台裝置的最新進度」，重開後不會被雲端那份蓋掉
         try {
           const d = JSON.parse(raw);
@@ -117,8 +130,10 @@
             raw = JSON.stringify(d);
           }
         } catch (e) { /* 不是 JSON：照原樣放回去，讀檔時會清洗 */ }
+        // P13j：真的寫進去才重新整理；放不下就說清楚，原本的進度不動、繼續玩
+        if (!Game.putRaw(raw)) { UI.toast('這台裝置放不下，備份沒有還原，進度沒有動'); return; }
+        resetting = true;
         Game.disableSave();
-        try { localStorage.setItem(CONFIG.save.key, raw); } catch (e) { /* 忽略 */ }
         location.reload();
       },
       // 重置：同時登出變成新的訪客（不然重開後又會從雲端把舊進度拿回來）
@@ -137,6 +152,7 @@
     if (typeof Social !== 'undefined') Social.start();   // P7：綁定 Google 的玩家拿遊戲 ID、定時上傳公開資料（排行榜、參觀用）
     last = performance.now();
     setInterval(frame, 33); // 約每秒 30 次；用計時器而不是 requestAnimationFrame，背景／無頭瀏覽器測試也會照常跑
+    arm();
   }
 
   function frame() {
@@ -169,26 +185,29 @@
     Sync.onPageHide();      // 關頁：雲端盡力送出
   }
 
-  // 本機每 10 秒存一次；雲端每 60 秒（sync.js）；切到背景、關閉頁面時兩邊都存
-  // 背景時不存：模擬暫停、內容沒變，多存只會讓 rev 一直加，雲端比對會誤以為這台有新進度
-  setInterval(() => { if (!document.hidden) saveNow(); }, CONFIG.save.intervalSec * 1000);
-  window.addEventListener('pagehide', onLeave);
-  window.addEventListener('beforeunload', onLeave);
-  window.addEventListener('pageshow', e => { if (e.persisted) { leaving = false; if (booted && !resetting) Tab.resume(); } });  // 從上一頁快取回來：繼續存檔
-  // T11：兩個視窗並排時，停住的那個蓋著「遊戲在另一個分頁進行中」，點一下才接手（js/state.js Tab）
-  // T0：同一台裝置的另一個分頁換成新版、存了新格式 → 這個分頁馬上停住
-  window.addEventListener('storage', e => { if (booted && !resetting && e.key === CONFIG.save.key && Gate.rawNewer(e.newValue)) Gate.stop(); });
-  document.addEventListener('visibilitychange', () => {
-    if (!booted || resetting || leaving || Gate.halted) return;
-    if (document.hidden) {
-      saveNow();
-      Sync.onHidden();
-    } else {
-      last = performance.now();
-      if (Tab.resume()) return;   // T11：別的分頁玩過 → 重新整理接著玩
-      Sync.onVisible();     // 重新對時，結算在背景的時間
-    }
-  });
+  // 存檔計時器、切背景／關頁存檔：開機成功才裝上（沒開成功的話，一支都不會跑）
+  function arm() {
+    // 本機每 10 秒存一次；雲端每 60 秒（sync.js）；切到背景、關閉頁面時兩邊都存
+    // 背景時不存：模擬暫停、內容沒變，多存只會讓 rev 一直加，雲端比對會誤以為這台有新進度
+    setInterval(() => { if (!document.hidden) saveNow(); }, CONFIG.save.intervalSec * 1000);
+    window.addEventListener('pagehide', onLeave);
+    window.addEventListener('beforeunload', onLeave);
+    window.addEventListener('pageshow', e => { if (e.persisted) { leaving = false; if (booted && !resetting) Tab.resume(); } });  // 從上一頁快取回來：繼續存檔
+    // T11：兩個視窗並排時，停住的那個蓋著「遊戲在另一個分頁進行中」，點一下才接手（js/state.js Tab）
+    // T0：同一台裝置的另一個分頁換成新版、存了新格式 → 這個分頁馬上停住
+    window.addEventListener('storage', e => { if (booted && !resetting && e.key === CONFIG.save.key && Gate.rawNewer(e.newValue)) Gate.stop(); });
+    document.addEventListener('visibilitychange', () => {
+      if (!booted || resetting || leaving || Gate.halted) return;
+      if (document.hidden) {
+        saveNow();
+        Sync.onHidden();
+      } else {
+        last = performance.now();
+        if (Tab.resume()) return;   // T11：別的分頁玩過 → 重新整理接著玩
+        Sync.onVisible();     // 重新對時，結算在背景的時間
+      }
+    });
+  }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

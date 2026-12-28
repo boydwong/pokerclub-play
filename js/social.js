@@ -27,10 +27,12 @@ const Names = (() => {
     return out;
   }
   const charOk = s => ALLOWED.test(s);
+  // 比對用：長得一樣的相容字換回一般字（例如部首字「⽅」→「方」）
+  const flat = s => toHalf(String(s).normalize('NFKC'));
   // 不雅字比對前的整理（企劃 39-4）
   function norm(s) {
     const L = R().leetMap, sym = R().allowedSymbols;
-    return [...toHalf(String(s)).toLowerCase()].map(c => L[c] || c).filter(c => c !== ' ' && !sym.includes(c)).join('');
+    return [...flat(s).toLowerCase()].map(c => L[c] || c).filter(c => c !== ' ' && !sym.includes(c)).join('');
   }
   let badList = null;
   const bads = () => badList || (badList = (typeof BAD_WORDS !== 'undefined' ? BAD_WORDS : []).map(norm).filter(Boolean));
@@ -39,7 +41,7 @@ const Names = (() => {
     if (bads().some(w => n.includes(w))) return true;
     if (!club) return false;
     // 中文保留字：包含比對；英文保留字：整個單字比對（Big Money、Bigmac 不誤擋），整串去符號後等於保留字也擋（G.M.）
-    const low = toHalf(String(s)).toLowerCase();
+    const low = flat(s).toLowerCase();
     const sym = R().allowedSymbols;
     const stripped = [...low].filter(c => c !== ' ' && !sym.includes(c)).join('');
     return R().clubReserved.some(w => {
@@ -59,6 +61,22 @@ const Names = (() => {
     return { name, err };
   }
   const checkClub = raw => check(raw, R().clubMaxUnits, true);
+  // ---- 別人的名字（P13j-1）：別人的名字顯示前一律再檢查一次 ----
+  // 所有「來自別人」的店名、老闆暱稱都走 others()，不要在別的地方另外寫一份。只管顯示，不拿來比對身分。
+  // 中性名字：「玩家 1234」（對方遊戲 ID 後 4 碼）；沒有正確的 8 位數 ID 就只寫「玩家」
+  const neutral = id => R().othersNeutral + (typeof id === 'string' && /^[1-9][0-9]{7}$/.test(id) ? ' ' + id.slice(-4) : '');
+  // 老闆暱稱：和自己取暱稱同一套（js/avatar.js setNick：12 格＋保留字）
+  const checkOwner = raw => check(raw, typeof CONFIG_SOCIAL !== 'undefined' && CONFIG_SOCIAL.avatar ? CONFIG_SOCIAL.avatar.nickMaxUnits : R().staffMaxUnits, true);
+  // kind：'club' 店名（預設）｜'owner' 老闆暱稱。合格回傳名字，不合格回傳中性名字（重複檢查結果不變）
+  function others(raw, id, kind) {
+    if (typeof raw !== 'string' || !raw || raw.length > 80) return neutral(id);   // 太長的不用整理，直接換掉
+    const r = kind === 'owner' ? checkOwner(raw) : checkClub(raw);
+    if (!r.err) return r.name;
+    // 沒改過店名的人是「{暱稱} 的俱樂部」：暱稱取滿 12 格時整串 21 格，比店名上限多 1 格 → 暱稱合格就照常顯示
+    const tail = R().clubDefault.replace('{owner}', '');
+    if (kind !== 'owner' && r.err === 'long' && r.name.endsWith(tail) && !checkOwner(r.name.slice(0, -tail.length)).err) return r.name;
+    return neutral(id);
+  }
   const newTag = () => String(Math.floor(Math.random() * 10000)).padStart(4, '0');
   // 老闆暱稱：P11a 起可以改（存在 S.avatar.nick；null＝預設「老闆 3721」）。店名沒改過時，預設店名跟著暱稱走
   const ownerName = s => (s.avatar && typeof s.avatar.nick === 'string' && s.avatar.nick) || (R().ownerDefaultPrefix + s.ownerTag);
@@ -74,7 +92,7 @@ const Names = (() => {
     s.gameIdUid = s.gameId && typeof d.gameIdUid === 'string' && d.gameIdUid ? d.gameIdUid.slice(0, 128) : null;
     if (!s.gameIdUid) s.gameId = null;
   }
-  return { clean, units, fit, charOk, norm, isBad, check, checkClub, newTag, ownerName, defaultClub, clubName, sanitizeState };
+  return { clean, units, fit, charOk, norm, isBad, check, checkClub, neutral, others, newTag, ownerName, defaultClub, clubName, sanitizeState };
 })();
 
 // ================= 社交（遊戲 ID、公開資料、排行榜、好友）=================
@@ -331,10 +349,12 @@ const Social = (() => {
     const m = typeof d.look === 'string' ? /^v1;([0-9.,]+);c([0-9]|1[0-5])$/.exec(d.look) : null;   // P13b：c 0～15
     if (m) m[1].split(',').slice(0, 8).forEach(x => { const [a, b] = x.split('.').map(Number); if (a >= 1 && a <= 7 && b >= 0 && b <= 9) tables.push({ tier: a, n: b }); });
     const id = str(d.id, 8);
+    // 名字：別人的一律再檢查（Names.others）；自己那一列照原樣
+    const mine = has() && !!Cloud.user && !!d.uid && d.uid === Cloud.user.uid;
     return {
       uid: str(d.uid, 128), id,
-      name: str(d.name, 40) || ('玩家 ' + id.slice(-4)),
-      ownerName: str(d.ownerName, 24) || ('玩家 ' + id.slice(-4)),
+      name: (mine && str(d.name, 40)) || Names.others(d.name, id),
+      ownerName: (mine && str(d.ownerName, 24)) || Names.others(d.ownerName, id, 'owner'),
       life: typeof d.life === 'number' && Number.isFinite(d.life) && d.life >= 0 ? d.life : 0,
       tierLv: Number.isInteger(d.tierLv) ? Math.max(1, Math.min(maxTierLv(), d.tierLv)) : 1,   // P13g：上限跟著段位清單長度（之前寫死 5，段位 6 會被壓成 5）
       days: Number.isInteger(d.days) && d.days >= 0 ? d.days : 0,
@@ -360,7 +380,7 @@ const Social = (() => {
   // 自己（畫面用，即時）
   function selfRow() {
     const d = publicDoc();
-    return Object.assign(cleanPub(Object.assign({ uid: Cloud.user ? Cloud.user.uid : '' }, d, { id: d.id || '' })), { me: true });
+    return Object.assign(cleanPub(Object.assign({ uid: Cloud.user ? Cloud.user.uid : '' }, d, { id: d.id || '' })), { me: true, name: d.name, ownerName: d.ownerName });   // 自己看自己的名字不變
   }
 
   // ---- 排行榜 ----
@@ -512,7 +532,7 @@ const Social = (() => {
     if (fr.out.some(r => r.uid === uid)) return 'sent';
     return 'none';
   }
-  const nameOfPub = (p, id) => (p && p.ownerName) || ('玩家 ' + String(id || '').slice(-4));
+  const nameOfPub = (p, id) => (p && p.ownerName) || Names.neutral(id);   // p 是 cleanPub 整理過的
   // 輸入 ID 送好友申請：回傳 { code, uid, name, left }
   //   code：'short'|'nobind'|'self'|'notfound'|'error'|'ok'|'already'（已經是好友）|'sent'（送過了，left＝還有多久過期）
   //        |'asked'（他也申請過我）|'cool'（被拒 3 天內，left＝還要多久）|'theirReqFull'|'mySentFull'|'myFull'|'theirFull'

@@ -55,7 +55,15 @@ const Help = (() => {
   const num = (v, def, lo, hi) => { if (typeof v !== 'number' || !Number.isFinite(v)) return def; if (lo != null && v < lo) v = lo; if (hi != null && v > hi) v = hi; return v; };
   const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
   const uidOk = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
-  const nameClean = v => { if (typeof v !== 'string') return ''; const r = Names.clean(v).replace(/[<>"\\]/g, ''); return Names.fit(r, CONFIG_CHARS.rename.clubMaxUnits); };
+  // 好友店名（別人寫的）：和其他地方同一套檢查（Names.others）；沒有名字回傳 ''
+  const nameClean = (v, id) => (typeof v === 'string' && v ? Names.others(v, id) : '');
+  // 收件匣文件只有對方的帳號、沒有遊戲 ID → 從好友清單找（找不到＝''）
+  function id8Of(uid) {
+    const f = typeof Social !== 'undefined' && Social.friends.list && Social.friends.list.find(x => x.uid === uid);
+    if (f) return f.id;
+    const c = st() && st().friendCache, e = c && Array.isArray(c.list) && c.list.find(x => x.uid === uid);
+    return e ? e.id8 : '';
+  }
   const typeOk = id => typeof id === 'string' && !!P4.typeOf(id) && !P4.noName(id);   // 好友介紹的一定是圖鑑客人（路人、無名大戶不收）
   const rosterOk = id => typeof Dealers !== 'undefined' && typeof id === 'string' && !!Dealers.R(id);
   function sanitize(d, s) {
@@ -203,7 +211,7 @@ const Help = (() => {
     if (type === 'intro') { if (!h.sentIntro.includes(f.uid)) h.sentIntro.push(f.uid); fee = feeOf('intro'); }
     else if (type === 'like') { if (!h.sentLike.includes(f.uid)) h.sentLike.push(f.uid); }
     else if (type === 'lend') {
-      h.lend = { dealerId: payload.dealerId, toUid: f.uid, toName: nameClean(friendName(f)), until: payload.until };
+      h.lend = { dealerId: payload.dealerId, toUid: f.uid, toName: nameClean(friendName(f), f.id), until: payload.until };
       h.lendDay = day;
       const d = Dealers.byId(payload.dealerId);
       if (d) d.at = null;
@@ -245,7 +253,7 @@ const Help = (() => {
     if (!it || typeof it !== 'object' || typeof it.id !== 'string') return null;
     if (!['intro', 'lend', 'like'].includes(it.type) || !uidOk(it.from) || typeof it.day !== 'string' || !DAY_RE.test(it.day)) return null;
     const p = it.payload && typeof it.payload === 'object' ? it.payload : {};
-    const o = { id: it.id, type: it.type, from: it.from, fromName: nameClean(it.fromName) || ('玩家 ' + it.from.slice(-4)), day: it.day,
+    const o = { id: it.id, type: it.type, from: it.from, fromName: Names.others(it.fromName, id8Of(it.from)), day: it.day,
       createdAt: typeof it.createdAt === 'number' && Number.isFinite(it.createdAt) ? it.createdAt : 0, payload: {} };
     if (it.type === 'intro') { if (!typeOk(p.guest)) return null; o.payload = { guest: p.guest }; }
     if (it.type === 'lend') {

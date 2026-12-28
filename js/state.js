@@ -10,6 +10,20 @@ const Bus = {
   emit(name, data) { (this.handlers[name] || []).forEach(fn => { try { fn(data); } catch (e) { console.warn(e); } }); },
 };
 
+// ---- 「看過了」的小記號（更新公告、老闆公告、停權說明、橘點…；只存這台裝置，不進存檔）----
+// 瀏覽器不准存、或空間滿了 → 改記在記憶體，這次開著就算看過（不然視窗按「知道了」會馬上再跳，永遠關不掉）
+const Seen = (() => {
+  const mem = {};
+  const raw = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  return {
+    get: k => (k in mem ? mem[k] : raw(k)),
+    set(k, v) {
+      try { localStorage.setItem(k, v); } catch (e) { /* 存不進去：下面改記在記憶體 */ }
+      if (raw(k) === String(v)) delete mem[k]; else mem[k] = String(v);
+    },
+  };
+})();
+
 // ---- 擋門（T0，docs/測試後台與存檔帶上架.md B5）----
 // 1. isDev()：是不是在自己電腦上開發（除錯面板、?mock=1、裝置時間偏移只有這時候有效；線上網域加什麼參數都打不開）
 // 2. 舊網頁讀到「比自己新的存檔」（本機的 fmt 或雲端的 v 大於 CONFIG.account.saveVersion）→ stop()：
@@ -36,40 +50,49 @@ const Gate = (() => {
   // 這台裝置上的存檔比較新（可能是另一個分頁已經換成新版）
   function localNewer() { try { return rawNewer(localStorage.getItem(CONFIG.save.key)); } catch (e) { return false; } }
 
-  function stop() {
+  // why：沒給＝有新版本；'noroom'（P13j）＝要換成雲端那份，但這台裝置寫不進去。
+  //   這時候不能重新整理（下次開機又要換、又寫不進，會一直重整），也不能用本機舊的繼續玩（之後可能蓋掉雲端）→ 停住，讓玩家自己按
+  function stop(why) {
     if (halted) return;
     halted = true;
     Game.disableSave();
     if (typeof Cloud !== 'undefined' && Cloud.halt) Cloud.halt();
-    show();
-    if (typeof MusicUI !== 'undefined') MusicUI.halt();   // 背景音樂也停，之後點畫面不會再開始
+    show(why);
+    try { if (typeof MusicUI !== 'undefined') MusicUI.halt(); } catch (e) { /* 音樂檔壞掉不影響 */ }   // 背景音樂也停，之後點畫面不會再開始
   }
 
   function triedBefore() {
     try { return Date.now() - (Number(sessionStorage.getItem(TRIED_KEY)) || 0) < TRIED_MS; } catch (e) { return /[?&]r=/.test(location.search); }
   }
-  function show() {
-    const again = triedBefore();
+  // 存不進去的說明。訪客清掉網站資料、換瀏覽器就登不回同一個帳號，雲端那份會找不到，所以要講清楚
+  function noRoomHtml() {
+    const u = typeof Cloud !== 'undefined' && Cloud.user, guest = !u || u.isAnonymous;
+    return `瀏覽器的空間滿了，或不准遊戲存資料。<br><b>雲端那份進度還在</b>。<br>${guest
+      ? '請清出這台裝置的空間，再按「重新整理」。'
+      : '請清出空間再按「重新整理」，或換一個瀏覽器，登入同一個 Google 帳號。'}
+      <br><small>${guest ? '你還沒綁定 Google，請<b>不要清除這個網站的資料、也不要換瀏覽器</b>，不然會找不到雲端那份。<br>' : ''}遊戲先停在這裡，不會動到雲端的進度。</small>`;
+  }
+  function show(why) {
+    const noRoom = why === 'noroom', again = !noRoom && triedBefore();
     const app = document.getElementById('app');
     if (app) app.inert = true;                // 底下的遊戲不能再點
     const el = document.createElement('div');
     el.id = 'gate';
     el.className = 'gate';
     el.innerHTML = `<div class="modal px" role="alertdialog" aria-labelledby="gateT">
-      <div class="ribbon px" id="gateT">有新版本了</div>
-      <div class="away">${again
+      <div class="ribbon px" id="gateT">${noRoom ? '這台裝置存不了進度' : '有新版本了'}</div>
+      <div class="away">${noRoom ? noRoomHtml() : (again
         ? '還是拿到舊的網頁。新版可能剛送出，請<b>等 5～10 分鐘</b>再按一次，或把這個分頁關掉重新打開。'
-        : '你的進度是用<b>比較新的版本</b>存的，<br>現在開的是舊網頁。<br>請重新整理，換成新版再繼續玩。'}
-        <br><small>為了不弄丟東西，遊戲先停在這裡，你的進度都還在。</small></div>
+        : '你的進度是用<b>比較新的版本</b>存的，<br>現在開的是舊網頁。<br>請重新整理，換成新版再繼續玩。') + '<br><small>為了不弄丟東西，遊戲先停在這裡，你的進度都還在。</small>'}</div>
       <div class="note warn hidden" id="gateErr">連不上網路，請連線後再按一次。</div>
       <button class="btn btn-gold px" id="gateBtn">重新整理</button></div>`;
     document.body.appendChild(el);
     const btn = document.getElementById('gateBtn');
-    btn.addEventListener('click', () => refresh(btn));
+    btn.addEventListener('click', () => refresh(btn, noRoom));
     btn.focus();
   }
   // 重新整理：先叫瀏覽器重新下載首頁（蓋掉留著的舊檔），再用沒用過的網址打開，才不會又拿到舊網頁
-  async function refresh(btn) {
+  async function refresh(btn, noRoom) {
     const err = document.getElementById('gateErr');
     btn.disabled = true; btn.textContent = '重新整理中…'; err.classList.add('hidden');
     if (api.protocol() !== 'file:') {
@@ -79,7 +102,7 @@ const Gate = (() => {
         return;
       }
     }
-    try { sessionStorage.setItem(TRIED_KEY, String(Date.now())); } catch (e) { /* 忽略 */ }
+    if (!noRoom) { try { sessionStorage.setItem(TRIED_KEY, String(Date.now())); } catch (e) { /* 忽略 */ } }
     const u = new URL(location.href);
     u.searchParams.set('r', Date.now().toString(36));
     location.replace(u.href);
@@ -106,6 +129,8 @@ const Tab = (() => {
   let el = null;         // 停住時蓋在整個畫面上的說明
   const KEY = () => CONFIG.save.key + '_tab';
   const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  // 音樂是裝飾，那支檔執行到一半出錯時連 typeof 都會丟錯 → 一律包起來，分頁停住、繼續要照常
+  const music = v => { try { if (typeof MusicUI !== 'undefined') MusicUI.pause(v); } catch (e) { /* 音樂檔壞掉不影響 */ } };
   // 停住 ↔ 繼續：蓋上／拿掉說明畫面。擋門畫面（#gate，層級更高）出現後不再動底下的遊戲
   function setIdle(v) {
     idle = v;
@@ -115,11 +140,11 @@ const Tab = (() => {
       el.innerHTML = '<span class="ti-box px"><b>遊戲在另一個分頁進行中</b><span>點一下在這裡繼續</span></span>';
       el.addEventListener('click', e => { e.stopPropagation(); if (!Gate.halted && !resume()) setIdle(check()); });
       document.body.appendChild(el);
-      if (typeof MusicUI !== 'undefined') MusicUI.pause(true);   // 停住的分頁不放音樂（不然兩頁一起響）
+      music(true);           // 停住的分頁不放音樂（不然兩頁一起響）
       const app = document.getElementById('app'); if (app) app.inert = true;   // 底下（含選擇視窗）先不能點，也不能用鍵盤選到
     } else if (!v && el) {
       el.remove(); el = null;
-      if (typeof MusicUI !== 'undefined') MusicUI.pause(false);
+      music(false);
       const app = document.getElementById('app'); if (app && !Gate.halted) app.inert = false;
     }
     return v;
@@ -599,7 +624,59 @@ const Game = (() => {
   const prevKey = () => CONFIG.save.key + '_prev';
   const localStorageHas = k => { try { return localStorage.getItem(k) != null; } catch (e) { return false; } };
   const dropPrev = () => { try { localStorage.removeItem(prevKey()); localStorage.removeItem(prevKey() + '2'); } catch (e) { /* 忽略 */ } };
+  // P13j：把整份存檔寫進本機，讀回來確認真的寫進去了（換成雲端那份、還原單、匯入備份：確認過才可以重新整理）
+  //   放不下 → 先拿掉「被放棄的那份」備份再試；還是不行就把備份放回去、回傳 false，原本的存檔不變
+  function putRaw(raw) {
+    const put = (k, v) => { try { localStorage.setItem(k, v); return localStorage.getItem(k) === v; } catch (e) { return false; } };
+    const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+    if (put(CONFIG.save.key, raw)) return true;
+    const old = [prevKey(), prevKey() + '2'].map(k => [k, get(k)]).filter(x => x[1] != null);
+    if (!old.length) return false;
+    dropPrev();
+    if (put(CONFIG.save.key, raw)) return true;
+    old.forEach(x => put(x[0], x[1]));
+    return false;
+  }
+  // 本機放得下 len 個字的存檔嗎：把現在這份後面補空白試寫一次（JSON 後面有空白照樣讀得懂），再原樣放回去
+  function roomFor(len) {
+    let raw = null;
+    try { raw = localStorage.getItem(CONFIG.save.key); } catch (e) { /* 讀不到：當作放不下 */ }
+    if (raw == null) return false;
+    const ok = putRaw(raw + ' '.repeat(Math.max(1, len - raw.length)));
+    return putRaw(raw) && ok;
+  }
   let prevRoom = true;    // 丟過備份再存還是失敗 → 不要一直重試
+  // P13j：連續 3 次存不進去（空間滿、瀏覽器不准存）→ 畫面上方一直掛著提醒，存得進去就自動消失
+  const SAVE_WARN_AT = 3;
+  let saveFails = 0;
+  // 新手提示泡泡蓋到這條提醒 → 先收起來（不算看過，之後還會再出現）；沒有疊到就不動
+  function uncover() {
+    const w = document.getElementById('saveWarn'), h = document.getElementById('hint');
+    if (!w || !h || h.classList.contains('hidden')) return;
+    const a = w.getBoundingClientRect(), b = h.getBoundingClientRect();
+    if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) UI.hideHint();
+  }
+  const hintEye = new MutationObserver(() => { try { uncover(); } catch (e) { /* 忽略 */ } });
+  function noteSave(ok) {
+    saveFails = ok ? 0 : saveFails + 1;
+    try {
+      let el = document.getElementById('saveWarn');
+      if (saveFails < SAVE_WARN_AT) { if (el) { el.remove(); document.body.classList.remove('sv-on'); hintEye.disconnect(); } return; }
+      let bound = false, app = '';
+      try { bound = Sync.status().anon === false; app = UI.inApp(); } catch (e) { /* 忽略 */ }
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'saveWarn'; el.className = 'svw px'; el.setAttribute('role', 'alert');
+        document.getElementById('app').appendChild(el);
+        document.body.classList.add('sv-on');       // 短訊（.toast）往下移，不蓋住這條（css）
+        hintEye.observe(document.getElementById('hint'), { attributes: true, attributeFilter: ['class', 'style'] });
+      }
+      const t = bound ? '這台裝置存不了進度，現在只靠雲端保存。請保持連線，或換瀏覽器登入同一個帳號。' : '這台裝置存不了進度，關掉遊戲可能會不見。' + (app ? '請清出手機的空間。' : '請先到「設定」綁定 Google，綁好再換瀏覽器。');   // 訪客沒綁就換瀏覽器，會找不到進度（跟上面 noRoomHtml 說的一樣）；LINE、FB、IG 裡面綁不了
+      if (el.textContent !== t) el.textContent = t;
+      document.body.style.setProperty('--svw-h', el.offsetHeight + 'px');
+      uncover();
+    } catch (e) { /* 提醒畫不出來不影響遊戲 */ }
+  }
   function save() {
     if (saveOff) return false;
     if (Gate.localNewer()) { Gate.stop(); return false; }   // T0：另一個分頁已經用新版存過 → 不能蓋掉
@@ -611,12 +688,15 @@ const Game = (() => {
       localStorage.setItem(CONFIG.save.key, raw);
       Tab.note(raw);
       prevRoom = true;
+      noteSave(true);
       if (typeof Dealers !== 'undefined') Dealers.writeBackup(S);   // P9 版本保護：另外留一份荷官資料（見 DECISIONS P9 修正）
       return true;
     } catch (e) {
       // 空間不夠：先把「被放棄的那份」備份丟掉再存一次（正常存檔最重要）
       if (prevRoom && (localStorageHas(prevKey()) || localStorageHas(prevKey() + '2'))) { prevRoom = false; dropPrev(); return save(); }
       console.warn('存檔失敗（不影響遊戲）', e);
+      try { ErrLog.add('存檔失敗', e); } catch (e2) { /* 紀錄檔沒載到、或執行到一半出錯（那時連 typeof 都會丟錯）*/ }
+      noteSave(false);
       return false;
     }
   }
@@ -862,28 +942,38 @@ const Game = (() => {
   }
 
   const BACKUP_KEY = () => CONFIG.save.key + '_broken';
+  // 沒有存檔（或瀏覽器不准讀）→ null。P13j：
+  //   內容真的讀不懂（JSON 壞掉、沒有桌子）→ 丟出 saveBroken，存檔留在原地，由玩家決定（main.js fail）
+  //   清洗途中程式自己出錯 → 照原樣往外丟：那是程式的問題，不是存檔壞掉
   function load() {
-    let raw = null;
-    try {
-      raw = localStorage.getItem(CONFIG.save.key);
-      Tab.note(raw);
-      if (!raw) return null;
-      const s = sanitize(JSON.parse(raw));
-      if (!s) backupBroken(raw);
-      return s;
-    } catch (e) {
-      console.warn('讀檔失敗，開新遊戲', e);
-      backupBroken(raw);
-      return null;
-    }
+    let raw = null, d = null;
+    try { raw = localStorage.getItem(CONFIG.save.key); Tab.note(raw); }
+    catch (e) { console.warn('讀不到本機存檔，開新遊戲', e); return null; }
+    if (!raw) return null;
+    const bad = () => Object.assign(new Error('存檔讀不懂（長度 ' + raw.length + '）'), { saveBroken: true, raw });
+    try { d = JSON.parse(raw); } catch (e) { throw bad(); }
+    const s = sanitize(d);
+    if (!s) throw bad();
+    return s;
   }
-  // 壞存檔先備份到另一個位置（之後要救資料還找得到），再清掉
+  // 玩家按了「備份後重新開始」：壞存檔搬到另一個位置（之後要救資料還找得到），確定備份好了才清掉。回傳有沒有成功
+  // 第一次的備份（_broken）不會被蓋掉；之後又壞的放 _broken2
   function backupBroken(raw) {
-    if (Gate.localNewer()) return;                // T0：不是壞掉，是比這個網頁新 → 留著不動（重新整理後會被擋門畫面接住）
+    if (Gate.localNewer()) return false;          // T0：不是壞掉，是比這個網頁新 → 留著不動（重新整理後會被擋門畫面接住）
+    const main = CONFIG.save.key;
     try {
-      if (raw) localStorage.setItem(BACKUP_KEY(), raw);
-      localStorage.removeItem(CONFIG.save.key);
-    } catch (e) { /* 忽略 */ }
+      const first = localStorage.getItem(BACKUP_KEY());
+      if (raw && raw !== first) {
+        const k = first == null ? BACKUP_KEY() : BACKUP_KEY() + '2';
+        const put = () => { try { localStorage.setItem(k, raw); return localStorage.getItem(k) === raw; } catch (e) { return false; } };
+        if (!put()) {                             // 空間不夠放兩份：先拿掉主存檔再放備份；還是不行就原樣放回去
+          localStorage.removeItem(main);
+          if (!put()) { localStorage.setItem(main, raw); return false; }
+        }
+      }
+      localStorage.removeItem(main);
+      return true;
+    } catch (e) { return false; }
   }
   function clearSave() {
     try { localStorage.removeItem(CONFIG.save.key); } catch (e) { /* 忽略 */ }
@@ -899,6 +989,6 @@ const Game = (() => {
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, levelCap, seatCap, gateNeed, gateOn, dealerCost, serviceCost, newTableCost, canAddTable,
     dealerVisible, serviceVisible, tierUpVisible, heatVisible,
     earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
-    save, load, clearSave, prevKey, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
+    save, load, putRaw, roomFor, clearSave, prevKey, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
   };
 })();

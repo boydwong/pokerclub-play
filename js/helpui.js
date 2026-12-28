@@ -29,6 +29,7 @@ const HelpUI = (() => {
     card = { uid, mode: 'main', root, key: '' };
     root.addEventListener('click', onCardClick);
     drawCard(true);
+    if (typeof RaidGame !== 'undefined' && RaidGame.on() && RaidGame.unlocked()) RaidGame.wantShields([uid]);   // P13j-1：打開小卡才讀這一間的保護狀態（讀到會自己重畫踢館鈕）
     return true;
   }
   function closeCard() {

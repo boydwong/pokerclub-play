@@ -61,7 +61,7 @@ const Sim = (() => {
     const g = makeGuest(target, seat, fr || su ? undefined : typeId, !!fr || !!su || (ret && !typeId));
     if (su) { g.suit = su; g.stayLeft = 1e9; g.patienceLeft = 1e9; }
     if (ret) { g.ret = true; if (Number.isFinite(extra.seed)) g.seed = extra.seed; }   // 同一個人：長相照舊
-    if (extra && extra.by) { g.by = String(extra.by).slice(0, 40); g.byAt = S().clubAgeSec; }
+    if (extra && extra.by) { g.by = Names.others(String(extra.by)); g.byAt = S().clubAgeSec; }
     if (extra && typeof extra.pc === 'string') g.pc = extra.pc;   // 路人情侶：兩人上衣同色
     if (extra && extra.pf) g.pf = true;                            // 路人情侶的第二位：圖鑑只算一對 1 次（js/p4.js 進門時跳過）
     // P11b 好友來店：特殊客人（不存檔；圖鑑、小心願、事件卡都跳過他，見 js/friendvisit.js）

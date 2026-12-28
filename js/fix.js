@@ -379,7 +379,7 @@ const FixUI = (() => {
         if (r === 'reload') return;          // 桌子版：存好後重新整理（新桌子才畫得出來）
         if (r === 'gone') { m.removeEventListener('click', onClick); close(); UI.toast(f.kind === 'restore' ? '這張還原已經處理過了（可能在別台裝置換過了）' : '這份補償已經處理過了（可能在別台裝置領了）'); return; }
         if (r === 'exp') { m.removeEventListener('click', onClick); close(); UI.toast('這份補償已過期（30 天沒領就失效），有需要請再回報給老闆'); return; }
-        fail(m, b, old, r === 'bad' ? (f.kind === 'restore' ? '這份備份套不上，請回報給老闆。' : '這份補償套不上，請回報給老闆。') : '連不上伺服器，等一下再按一次。');
+        fail(m, b, old, r === 'bad' ? (f.kind === 'restore' ? '這份備份套不上，請回報給老闆。' : '這份補償套不上，請回報給老闆。') : r === 'noroom' ? '這台裝置的空間滿了，存不進去。你的進度和這張單子都沒有動，請清出空間再按一次' + (Sync.status().anon === false ? '，或換瀏覽器登入同一個帳號。' : '。') : '連不上伺服器，等一下再按一次。');
         if (r === 'bad') { m.removeEventListener('click', onClick); setTimeout(close, 2500); }
       } else if (act === 'no') {
         m.removeEventListener('click', onClick);

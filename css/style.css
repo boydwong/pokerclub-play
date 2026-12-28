@@ -2196,6 +2196,11 @@ body:has(#visit) #hint{display:none}
 .cl-lk div:last-child{border:none}
 .cl-lk span{font-size:12px;color:#D8C6B0;text-align:right}
 .cl-lk.st-priv{padding:10px 12px 12px;font-size:12.5px;line-height:1.6;color:var(--cream-2)}
+.pv-h{display:block;margin-top:10px;font-weight:800;color:var(--cream)}
+.pv-h:first-child{margin-top:0}
+.pv-l{margin:2px 0 0;padding:0 0 0 16px;list-style:disc}
+.pv-l li{margin-top:3px;overflow-wrap:anywhere}
+.pv-e{margin:10px 0 0}
 /* 設定頁 */
 .sheet.pg [data-k="banRow"]:not(:empty){margin-top:12px}
 .sheet.pg .fb-rows,.sheet.pg .news-row{margin-top:0;margin-bottom:0}
@@ -2246,3 +2251,22 @@ body:has(#visit) #hint{display:none}
   .cl-st{margin-top:8px;margin-bottom:8px}.cl-st>span{padding:6px}.cl-st b{font-size:16px}.cl-st>span.all{flex-basis:50px}
 }
 @media (prefers-reduced-motion:reduce){.sheet.pg,.sheet.pg.closing{animation:none}}
+
+/* ====== P13j 開機失敗畫面（index.html 的 BootGuard；底色、位置寫在行內，css 沒載到也看得到）====== */
+.bootg .btn{margin-top:14px}
+.bootg .btn-ghost{margin-top:8px;min-height:46px;font-size:15px}
+.bootg-code{margin-top:10px;padding:6px 8px;background:var(--outline);color:var(--muted);font-size:11px;line-height:1.5;text-align:left;word-break:break-all}
+
+/* ====== P13j 存不進去的提醒（js/state.js noteSave）：資訊列下面，右邊留給信封；不擋點擊 ====== */
+.svw{position:absolute;left:12px;right:72px;max-width:396px;top:calc(var(--hud-h) + var(--safe-t) + 8px);z-index:7;padding:9px 11px;background:#5A1E16;color:#FFF1D6;box-shadow:inset 0 0 0 2px var(--bad);font-size:13px;font-weight:700;line-height:1.45;pointer-events:none}
+.sv-on .toast:not(.low){top:calc(var(--hud-h) + var(--safe-t) + 18px + var(--svw-h,60px))}   /* 提醒掛著時，短訊改在它下面 */
+body:has(#visit) .svw{z-index:8}   /* 參觀畫面後來才蓋上去：提醒要在它上面（這個位置是地圖，沒有按鈕）*/
+
+/* ====== P13j 從 LINE、FB、IG 裡面打開的提醒（js/ui.js showInApp，放在共用的 #modal 裡）====== */
+.dlg.iab p{text-align:left;margin-top:10px}
+.dlg.iab p b{color:var(--gold)}
+.iab-lose{margin-top:10px;padding:8px 10px;background:#3A1412;box-shadow:inset 0 0 0 2px #C8402F;color:#FFD0C6;font-size:14px;font-weight:800;line-height:1.55;text-align:center}
+.iab-lose b{color:#FF8A7A}
+.dlg.iab p.iab-sml{font-size:12px;color:var(--muted)}
+.iab-msg{margin-top:10px;font-size:13px;font-weight:800;line-height:1.5;color:#8FE0B4}
+.iab-url{margin-top:8px;padding:10px;background:var(--outline);color:var(--cream);font-size:13px;line-height:1.5;text-align:left;word-break:break-all;user-select:text;-webkit-user-select:text;-webkit-touch-callout:default}

@@ -183,6 +183,10 @@ CONFIG.account = {
   bindPromptTables: 2,        // 開到第幾張桌時，提示一次「綁定 Google」
   bindPromptPlayMin: 20,      // 或是實際遊玩幾分鐘後提示
   bindPromptMinPlayMin: 3,    // 開到第 2 張桌時，至少要已經玩了幾分鐘才提示（剛開局不打擾）
+  bindPromptTables2: 4,       // 開到第幾張桌時，再提示一次（P13j）；另外隔天以後回來也會再提示一次
+  bindPromptGapMin: 5,        // 兩張綁定提示卡至少隔幾分鐘（另外，同一天最多一張；早上 5 點換日）
+  bindCardKey: 'pokerclub_bind_card',   // 上一張綁定提示卡是什麼時候關的（只存這台裝置，不進存檔）
+  inAppWaitSec: 10,           // 從 LINE、FB、IG 裡面打開時，新手提示最多等「換瀏覽器」提醒幾秒（等登入、比對雲端）
   bindDotKey: 'pokerclub_bind_dot',   // 「設定」橘點：哪個訪客帳號已經打開過設定（只存這台裝置，不進存檔）
   deleteWaitSec: 5,           // 刪除帳號第一步的「繼續刪除」要等幾秒才能按
   tapGuardMs: 450,            // 防連點：剛展開「帳號管理」、剛從小頁回到俱樂部，這段時間內再點面板不算
@@ -639,6 +643,7 @@ const CONFIG_CHARS = {
     clubDefault: '{owner} 的俱樂部',     // 預設店名，例如「老闆 3721 的俱樂部」
     ownerDefaultPrefix: '老闆 ',        // 老闆暱稱預設＝「老闆 」＋4 位數字（固定不變）
     clubReserved: ['官方', '客服', '管理員', 'gm', '系統'],   // 店名不能含這些（不分大小寫；中文用包含比對，英文 gm 用整個單字比對）
+    othersNeutral: '玩家',              // 別人的名字不合格時改顯示「玩家 1234」（遊戲 ID 後 4 碼；沒有 ID 就只有「玩家」）
     clubHintAtTables: 2,                // 第 2 張桌開了以後，鉛筆閃 3 次＋提示
     leetMap: { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' },
   },
@@ -1663,7 +1668,6 @@ const CONFIG_SOCIAL = {
     asCommonGuest: true,                // 買入 ×1、無底池加成
     noSeatThenSkip: true,               // 沒有足夠空位就取消，不排隊
     cacheMin: 30,                       // 好友公開資料最多 30 分鐘重讀一次
-    noFriendNameFmt: '玩家 {last4}',
   },
 
   hints: {
@@ -1866,7 +1870,7 @@ CONFIG_RAID.proto = {
   inboxFirstSec: 4,             // 綁定、雲端比對完後幾秒讀第一次踢館收件匣（和好友互助錯開 1 秒）
   inboxPollSec: 300,            // 之後每 5 分鐘讀一次
   inboxMax: 60,                 // 一次最多讀幾封
-  shieldCacheSec: 120,          // 別人的保護狀態（raidshield）讀過後幾秒內不重讀（排行榜一次讀很多間）
+  shieldCacheSec: 120,          // 別人的保護狀態（raidshield）讀過後幾秒內不重讀（點進店、打開好友小卡時讀那一間）
   rvKeepDays: 3,                // 已經復仇過的紀錄 rvUsed 保留幾天
   cutFrameMs: 33,               // 過場每幀毫秒
   resultCoins: 4,               // 成功時飛進金幣框的金幣數（3～5）

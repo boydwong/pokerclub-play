@@ -192,8 +192,7 @@ const FbUI = (() => {
   const $ = s => document.querySelector(s);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const NEW_KEY = 'pokerclub_fb_new_seen';   // 「回報問題」那一列的「新」小牌：打開過一次就不再顯示（只存這台）
-  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* 忽略 */ } };
+  const lsGet = Seen.get, lsSet = Seen.set;   // js/state.js
 
   // 點陣小圖（自動補 1px 深色外框；同設計稿 mockup-gm.html）
   const PEN = ['......rr', '.....rrr', '....yyr.', '...yyy..', '..yyy...', '.yyy....', 'ww......', 'w.......'];
