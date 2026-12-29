@@ -76,6 +76,7 @@ const LiveUI = (() => {
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const lsGet = Seen.get, lsSet = Seen.set;   // js/state.js：瀏覽器不准存時記在記憶體，公告、停權說明才關得掉
   const banKey = b => (b ? b.at + '_' + b.until : '');
+  let hold = null;      // UI.takeModal 給的把手
   let showing = null;   // 'news'｜'ban'：現在 #modal 是我們開的
   const p2 = x => String(x).padStart(2, '0');
   const md = ms => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
@@ -83,18 +84,14 @@ const LiveUI = (() => {
   function open(html, cls) {
     if (UI.hideHint) UI.hideHint();
     const m = $('#modal');
-    m.classList.remove('mgl', 'fix-modal');
+    hold = UI.takeModal({ cls: 'live-modal', onLost: () => { delete m.dataset.live; showing = null; } });   // 被蓋掉：沒按「知道了」不算看過，之後再跳
     m.innerHTML = html;
-    m.classList.add('live-modal');
     if (cls) m.dataset.live = cls;
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    hold.show();
   }
   function close() {
-    const m = $('#modal');
-    m.classList.add('hidden'); m.classList.remove('live-modal'); delete m.dataset.live;
-    $('#modalScrim').classList.add('hidden');
-    showing = null;
+    if (hold && hold.close()) delete $('#modal').dataset.live;
+    hold = null; showing = null;
   }
   const mine = () => { const m = $('#modal'); return !!(showing && m && !m.classList.contains('hidden') && m.querySelector('[data-live]')); };
 

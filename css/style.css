@@ -219,7 +219,7 @@ button{font-family:inherit;color:inherit;background:none;border:none;cursor:poin
 .picks{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 2px}
 .pick{background:var(--outline);padding:10px 8px;text-align:left;box-shadow:inset 0 0 0 2px var(--panel-3);min-height:44px;color:var(--cream)}
 .picks .pick{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start}
-.pick.rec{box-shadow:inset 0 0 0 3px var(--gold)}
+.pick.pick-rec{box-shadow:inset 0 0 0 3px var(--gold)}
 .pick:active{transform:translateY(2px)}
 .pick-t{font-size:14px;font-weight:900;margin-bottom:6px;display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .rec-tag{font-size:10px;background:var(--gold);color:var(--outline);padding:1px 5px}
@@ -863,6 +863,10 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 .pc .gd::before{content:"好處 ";color:#5A6A5A;font-size:10px}
 .pc .bd::before{content:"代價 ";color:#7A5A5A;font-size:10px}
 .pc .stamp{position:absolute;right:-6px;top:-10px;background:var(--bad);color:#fff;font-size:11px;font-weight:900;padding:3px 6px;transform:rotate(8deg);box-shadow:0 0 0 2px var(--outline)}
+.pc .polest{margin-top:auto;padding-top:8px;font-size:12px;font-weight:900;line-height:1.35;text-align:center;color:#7A4A00}
+.polm .polest2{font-size:14px;font-weight:900;margin-top:8px;color:var(--brass-light)}
+.polm .polnote{font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5}
+.polm .polprev{margin-top:10px;font-size:14px;font-weight:900;color:#BFF5C8;line-height:1.4}
 .pc .x15{font-size:10px;color:#1E7A3A;font-weight:900}
 .polm .polgo{width:100%;margin-top:12px}
 .polm .later{display:block;text-align:center;margin-top:6px;color:var(--brass-light);font-size:13px;font-weight:800;text-decoration:underline;min-height:44px;line-height:44px;cursor:pointer}
@@ -1130,8 +1134,18 @@ canvas.dl-pic.big{width:64px;height:72px;display:block;margin:0 auto}
 .ti-box{display:flex;flex-direction:column;gap:10px;max-width:320px;background:var(--panel);padding:20px 18px;font-size:16px;line-height:1.5;text-align:center}
 .ti-box b{font-size:18px;font-weight:900}
 .ti-box>span{color:var(--gold);font-weight:900}
+/* P13k：方針視窗開著時離開再回來 → 先只看到「歡迎回來」，收下後方針視窗再出現（不要兩個視窗疊在一起） */
+#modal:not(.hidden)~.polm,#modal:not(.hidden)~.polscrim{visibility:hidden}
+/* P13k：太久沒碰，最後 60 秒先問一聲。在所有視窗上面、停住畫面下面；自己吃掉點擊，不會穿到底下的按鈕 */
+.idlw{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + var(--safe-b) + 10px);z-index:890;width:min(336px,calc(100vw - 24px));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;background:var(--cream);color:var(--outline);font-size:15px;font-weight:900;line-height:1.3;cursor:pointer;box-shadow:0 0 0 3px var(--outline),0 6px 0 rgba(0,0,0,.35);transition:opacity .25s;touch-action:manipulation}
+.idlw b{font-size:16px;white-space:nowrap;color:#B8302A}
+.idlw.off{opacity:0}
 .modal.del{z-index:12}
 #modalScrim.del{z-index:11}
+/* 要等玩家回答的視窗（選存檔、刪帳號重新驗證，js/ui.js takeTop）：比遊戲裡所有東西高（目前最高是 12）；低於掛機預告 890、停住 900、擋門 1000、沒載完整 1001 */
+#modal.ans-modal{z-index:31}
+#modalScrim.ans-modal{z-index:30}
+#modalScrim.ans-modal~#dbgBtn,#modalScrim.ans-modal~#dbgPanel{z-index:32}   /* 除錯面板（?debug=1，玩家看不到）照舊在視窗上面 */
 
 /* ================================================================
    P12 踢館（美術規範第 16 節；設計稿 design/mockup-raid.html RAID-6、RAID-7）

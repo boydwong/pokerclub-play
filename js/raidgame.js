@@ -493,7 +493,7 @@ const RaidGame = (() => {
   function seeTitles() { const t = titlesNow(); if (t && !t.seen) { t.seen = true; Game.save(); bump(); } }
 
   function poll() {
-    if (document.hidden) return;
+    if (document.hidden || Tab.idle) return;
     loadTitles();
     if (!bound()) return;
     if (!readOnce || Date.now() - lastRead >= P().inboxPollSec * 1000) readBox();

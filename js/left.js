@@ -89,7 +89,7 @@ const Left = (() => {
   function upgradeFac(k) {
     const f = L()[k];
     if (!f || !f.built || f.lv >= maxLv(k)) return false;
-    if (!Game.spend(upCost(k))) return false;
+    if (!Game.spendUp(upCost(k))) return false;
     f.lv++;
     Bus.emit('leftUp', { kind: k, lv: f.lv });
     return true;

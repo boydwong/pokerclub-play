@@ -316,6 +316,7 @@ const Casino = (() => {
     const amt = Math.round(out.E + swingOf(k) * (out.R - out.E));
     s.coins = Math.max(C().maxCoinsFloor, s.coins + amt);
     s.lifetimeEarned += out.E;
+    if (typeof Policy !== 'undefined') Policy.earned(out.E);   // 今日方針「約多賺」的紀錄（和累計總收入一樣只看期望值）
     if (typeof Sim !== 'undefined' && Sim.logEV) Sim.logEV(out.E);
     c.ev += out.E; t.ev += out.E;
     record(k, amt, out.R);
@@ -461,7 +462,7 @@ const Casino = (() => {
   // ================= 購買 =================
   function openTable(k) {
     if (!canOpen(k) || T(k).open) return false;
-    if (!Game.spend(openCost(k))) return false;
+    if (!(isLeft(k) ? Game.spend : Game.spendUp)(openCost(k))) return false;
     const c = S();
     T(k).open = true;
     if (c.lifeAt == null) c.lifeAt = st().lifetimeEarned;
@@ -472,7 +473,7 @@ const Casino = (() => {
     const t = T(k), max = betCap(k);   // P13g 這時候的上限
     n = Math.min(n, max - t.betLv);
     if (!t.open || n <= 0) return false;
-    if (!Game.spend(betCostN(k, n))) return false;
+    if (!Game.spendUp(betCostN(k, n))) return false;
     t.betLv += n;
     Bus.emit('casinoBuy', { kind: k, what: 'bet', n });
     return true;
@@ -480,7 +481,7 @@ const Casino = (() => {
   function buySide(k) {
     const t = T(k);
     if (!t.open || t.side || !sideAvailable(k)) return false;
-    if (!Game.spend(sideCost(k))) return false;
+    if (!Game.spendUp(sideCost(k))) return false;
     t.side = true;
     Bus.emit('casinoBuy', { kind: k, what: 'side' });
     return true;

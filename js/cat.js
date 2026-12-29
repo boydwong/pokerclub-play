@@ -828,11 +828,13 @@ const Cat = (() => {
     if (!on() || typeof Scene === 'undefined' || !Scene.addOverlay) return;
     Scene.addOverlay({ under, draw, wing, tags, tapLast, tapWing, movers });
     // 切到背景再回來：貓隨機放在一個合法位置（背景時不計算）；摸到一半的取消
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (G) endGuest(); return; }
+    const gone = v => {
+      if (v) { if (G) endGuest(); return; }
       if (actors) actors.forEach(a => { if (!a.hold) place(a, zonesNow(), H(), actors); });
       last = -1;
-    });
+    };
+    document.addEventListener('visibilitychange', () => gone(document.hidden));
+    Bus.on('rest', e => gone(e.on));   // P13k：太久沒碰停住、回來，也一樣
   }
 
   return {

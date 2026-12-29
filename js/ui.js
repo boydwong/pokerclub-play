@@ -750,9 +750,81 @@ const UI = (() => {
     setTimeout(() => { if (guestTip === tip) { tip.remove(); guestTip = null; } }, CONFIG.proto.guestInfoSec * 1000);
   }
 
+  // ================= 共用視窗 #modal：同一時間只有一個主人 =================
+  // #modal 全遊戲只有一個。誰要開都先呼叫 takeModal：先把上一個視窗收乾淨（按鈕、專用樣式、「正在開」的旗標），再把把手交給新的。
+  //   o.cls、o.scrim：這個視窗專用的樣式，關掉或被蓋掉時自動拿掉
+  //   o.onClick：按鈕的處理。只有這個視窗還開著、點到的是它自己的內容才會收到 → 被蓋掉的舊按鈕（開除、刪好友…）不會再有作用
+  //   o.onLost(shown)：被別的視窗蓋掉時通知（清旗標、排回去再開）；shown＝那時還看得到
+  //   o.top：一定要玩家回答的（用 takeTop 開）。蓋在遊戲裡所有東西上面，開著時後面的東西都按不到
+  // 把手：show() 顯示、alive() 還開著嗎、close() 關掉（已經不是自己開的就什麼都不做，不會關到別人的）
+  let mOwner = null;
+  const modalUp = () => !$('#modal').classList.contains('hidden');
+  function takeModal(o) {
+    o = o || {};
+    const m = $('#modal'), sc = $('#modalScrim'), old = mOwner, off = [];
+    if (old) { old.drop(); if (old.lost) old.lost(modalUp()); }
+    const h = {
+      lost: o.onLost, top: !!o.top,
+      alive: () => mOwner === h && modalUp(),
+      show() { if (mOwner !== h) return; sc.classList.remove('hidden'); m.classList.remove('hidden'); },
+      drop() {
+        mOwner = null;
+        m.removeEventListener('click', click);
+        if (o.cls) m.classList.remove(o.cls);
+        if (o.scrim) sc.classList.remove(o.scrim);
+        off.forEach(x => { x.inert = false; });
+      },
+      close() { if (mOwner !== h) return false; h.drop(); m.classList.add('hidden'); sc.classList.add('hidden'); return true; },
+    };
+    function click(e) { if (h.alive() && m.contains(e.target) && o.onClick) o.onClick(e); }
+    mOwner = h;
+    if (o.cls) m.classList.add(o.cls);
+    if (o.scrim) sc.classList.add(o.scrim);
+    m.addEventListener('click', click);
+    if (o.top) [...$('#app').children].forEach(x => { if (x !== m && x !== sc && !x.inert && !/^dbg/.test(x.id)) { x.inert = true; off.push(x); } });   // 用鍵盤也選不到後面的；除錯面板（?debug=1）照舊能用
+    return h;
+  }
+  // 有人在等答案的視窗（選存檔、刪帳號的重新驗證）：沒答就一直鎖著同步 → 一定要蓋在最上面；萬一被別的視窗換掉，下一幀就拿回來（不替玩家選）
+  // again：重開同一張的函式
+  const topWait = [];
+  const takeTop = (onClick, again) => takeModal({ top: true, cls: 'ans-modal', scrim: 'ans-modal', onClick, onLost: () => topWait.push(again) });
+  function nextTop() { if (topWait.length && !(mOwner && mOwner.top)) topWait.shift()(); }
+  const closeModal = () => { if (mOwner) mOwner.close(); };
+
   // ================= 離線收益彈窗 =================
+  // 錢在結算當下就入帳了（Sim.offlineCalc），這裡只負責「告訴玩家」。別的視窗開著 → 先排隊，等它關掉再跳（frame 每幀看一次）
+  // 還沒收下又離開一次 → 合成一張：數字是加起來的，不會只剩最後一段，也不會連跳好幾張
+  // 好友小卡開著也先等：小卡在共用視窗上面，會蓋住「收下」
+  let offShown = null, offWait = null;   // 現在顯示的那份、排隊中的那份
+  const cardUp = () => typeof HelpUI !== 'undefined' && HelpUI.cardOpen;
+  function addOffline(a, b) {
+    if (!a || !b) return a || b;
+    const w = r => Math.min(r.awaySec, CONFIG.offline.maxHours * 3600), wa = w(a), wb = w(b);
+    const per = a.perTable.map(p => Object.assign({}, p));
+    b.perTable.forEach(p => {
+      const x = per.find(y => y.name === p.name);
+      if (!x) { per.push(Object.assign({}, p)); return; }
+      x.avgN = wa + wb > 0 ? (x.avgN * wa + p.avgN * wb) / (wa + wb) : p.avgN;
+      x.min = p.min; x.income += p.income;
+    });
+    const bbj = a.bbj && b.bbj ? { count: a.bbj.count + b.bbj.count, best: a.bbj.best.amount >= b.bbj.best.amount ? a.bbj.best : b.bbj.best } : a.bbj || b.bbj;
+    return Object.assign({}, b, { times: (a.times || 1) + (b.times || 1), awaySec: a.awaySec + b.awaySec, capped: a.capped || b.capped, income: a.income + b.income, hands: a.hands + b.hands,
+      casino: (a.casino || 0) + (b.casino || 0), food: (a.food || 0) + (b.food || 0), bbj, heatFrom: a.heatFrom, perTable: per });
+  }
   function showOffline(r) {
-    const s = st();
+    if (!modalUp()) offShown = null;
+    if (!offShown && (modalUp() || cardUp())) { offWait = addOffline(offWait, r); return; }
+    r = addOffline(addOffline(offShown, offWait), r);
+    offShown = offWait = null;
+    drawOffline(r);
+  }
+  function nextOffline() {
+    if (!offWait || modalUp() || cardUp()) return;
+    const r = offWait; offWait = null; offShown = null;
+    drawOffline(r);
+  }
+  function drawOffline(r) {
+    const s = st(), many = r.times > 1;
     tuckBind();
     s.seenHints.includes('offline') || s.seenHints.push('offline');
     const lines = [];
@@ -761,29 +833,29 @@ const UI = (() => {
     r.perTable.forEach(p => lines.push(`<div><span>${p.name}${p.avgN < p.min ? '<span class="w">常常湊不齊人</span>' : ''}</span><span class="gold">+${Fmt.num(p.income)}</span></div>`));
     if (r.casino > 0) lines.push(`<div><span>娛樂桌<span class="w2">（離線照平均計算）</span></span><span class="gold">+${Fmt.num(r.casino)}</span></div>`);
     if (typeof P8UI !== 'undefined') { lines.push(...P8UI.offlineLines(r)); P8UI.setOffline(r); }   // P8 餐飲、離線開出的彩池
-    $('#modal').classList.remove('mgl');   // 共用的 #modal：經理處理紀錄的版面不要留著
+    const h = takeModal({ onLost: up => { if (up) offWait = offShown; offShown = null; } });   // 還沒收下就被蓋掉（例如選存檔）：排回去再跳
+    offShown = r;
     $('#modal').innerHTML = `
       <div class="ribbon px">歡迎回來，老闆！</div>
       <canvas class="modal-pic" id="cashPic" width="60" height="28"></canvas>
-      <div class="away">你離開了 <b class="num">${Fmt.duration(r.awaySec)}</b></div>
-      ${r.capped ? `<div class="note">離線收益最多計算 ${CONFIG.offline.maxHours} 小時</div>` : ''}
+      <div class="away">你${many ? `離開了 ${r.times} 次，一共` : '離開了'} <b class="num">${Fmt.duration(r.awaySec)}</b></div>
+      ${r.capped ? `<div class="note">離線收益${many ? '每次' : ''}最多計算 ${CONFIG.offline.maxHours} 小時</div>` : ''}
       <div class="big num">${coinIcon()}+${Fmt.num(r.income)}<span class="unit">金幣</span></div>
       ${r.heatTo < 80 && Game.heatVisible() ? '<div class="note warn">客人變少了……升盲注可以把熱度拉回來</div>' : ''}
       <div class="brk num px">${lines.join('')}</div>
       <button class="btn btn-gold px" data-act="collect">收下</button>`;
     paintIcons($('#modal'));
     drawCashPic($('#cashPic'));
-    $('#modalScrim').classList.remove('hidden');
-    $('#modal').classList.remove('hidden');
+    h.show();
     closeHint(false);
   }
   function hideOffline() {
-    $('#modalScrim').classList.add('hidden');
-    $('#modal').classList.add('hidden');
+    offShown = null;
+    closeModal();
     Game.save();
     if (typeof MgrUI !== 'undefined') MgrUI.afterWelcome();   // 企劃 15 第 118-2 節：歡迎回來 → 經理處理紀錄 → 每日方針 → 更新公告
   }
-  const modalOpen = () => !$('#modal').classList.contains('hidden') || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen);   // P10a 每日方針視窗、P11a 化身編輯器也算
+  const modalOpen = () => modalUp() || !!offWait || topWait.length > 0 || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen);   // P10a 每日方針視窗、P11a 化身編輯器也算；「歡迎回來」在排隊也算（自己會跳的視窗都排它後面）
 
   // ================= 更新公告（資料在 js/changelog.js）=================
   // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
@@ -801,20 +873,18 @@ const UI = (() => {
     if (!list.length) return;
     const items = list.map(n => `<div class="nw"><div class="nw-t"><span>${esc(n.title)}</span><small class="num">${esc(n.date || '')}</small></div>
       <ul>${(n.items || []).map(t => `<li>${esc(t)}</li>`).join('')}</ul></div>`).join('');
-    $('#modal').classList.remove('mgl');
+    const h = takeModal();
     $('#modal').innerHTML = `
       <div class="ribbon px">${all ? '更新公告' : '遊戲更新了！'}</div>
       <div class="brk news px">${items}</div>
       <button class="btn btn-felt px" data-act="newsOk">知道了</button>`;
-    $('#modalScrim').classList.remove('hidden');
-    $('#modal').classList.remove('hidden');
+    h.show();
     $('#modal').querySelector('.news').scrollTop = 0;
     closeHint(false);
   }
   function hideNews() {
     markNewsSeen();          // 按「知道了」才算看過（被別的彈窗蓋掉的話，之後還會再出）
-    $('#modalScrim').classList.add('hidden');
-    $('#modal').classList.add('hidden');
+    closeModal();
   }
   const bootAt = performance.now();
   function checkNews() {
@@ -830,7 +900,6 @@ const UI = (() => {
   // ================= 進度衝突：本機與雲端各有一份，讓玩家選 =================
   // L、R：{coins, tables, fame, when}；rec：建議的那份（'local'／'cloud'）。回傳 Promise<'local'|'cloud'>
   function showConflict(L, R, rec, note) {
-    tuckBind();
     return new Promise(resolve => {
       const when = t => {
         if (!t) return '—';
@@ -842,7 +911,7 @@ const UI = (() => {
       const tags = (a, b) => a.length ? a.map(n => `<i${b.includes(n) ? '' : ' class="only"'}>${esc1(n)}</i>`).join('、') : '沒有';
       const list = (label, x, y, k) => x[k].length || y[k].length || k === 'casino' ? `<div class="pick-l ls"><span>${label}</span><b>${tags(x[k], y[k])}</b></div>` : '';
       const card = (key, title, x, y) => `
-        <button class="pick px ${rec === key ? 'rec' : ''}" data-pick="${key}">
+        <button class="pick px ${rec === key ? 'pick-rec' : ''}" data-pick="${key}">
           <div class="pick-t">${title}${rec === key ? '<span class="rec-tag">建議</span>' : ''}</div>
           <div class="pick-l"><span>金幣</span><b class="num">${Fmt.num(x.coins)}</b></div>
           <div class="pick-l"><span>累計收入</span><b class="num">${Fmt.num(x.life)}</b></div>
@@ -851,30 +920,39 @@ const UI = (() => {
           <div class="pick-l"><span>${x.tier ? '名氣' : '口碑'}</span><b class="num">${x.tier || '×' + (x.fameMult || 1).toFixed(2)}</b></div>
           <div class="pick-l"><span>最後遊玩</span><b class="num">${when(x.when)}</b></div>
         </button>`;
-      $('#modal').innerHTML = `
+      const html = `
         <div class="ribbon px">找到兩份進度</div>
         <div class="away">這台裝置和雲端上的進度不一樣，要留哪一份？<br><small>沒選的那份會被蓋掉。</small></div>
         ${note ? `<div class="note warn">${note}</div>` : ''}
         <div class="picks">${card('local', '這台裝置', L, R)}${card('cloud', '雲端（帳號）', R, L)}</div>`;
-      $('#modalScrim').classList.remove('hidden');
-      $('#modal').classList.remove('hidden');
-      closeHint(false);
-      const onClick = e => {
-        const b = e.target.closest('[data-pick]');
-        if (!b) return;
-        $('#modal').removeEventListener('click', onClick);
-        $('#modalScrim').classList.add('hidden');
-        $('#modal').classList.add('hidden');
-        resolve(b.dataset.pick);
+      const open = () => {
+        tuckBind();
+        const at = performance.now();            // 每次（重新）跳出來都重算防連點時間
+        const h = takeTop(e => {                 // 底下開到一半的視窗會收掉（選完可能換成另一份進度）
+          const b = e.target.closest('[data-pick]');
+          if (!b || performance.now() - at < AC().dialogGuardMs) return;   // 視窗剛跳出來：連點不算（滑鼠、觸控、鍵盤都一樣）
+          h.close();
+          resolve(b.dataset.pick);
+        }, open);
+        $('#modal').innerHTML = html;
+        h.show();
+        closeHint(false);
       };
-      $('#modal').addEventListener('click', onClick);
+      open();
     });
   }
 
   // ================= 詢問彈窗（像素風，取代瀏覽器的 confirm）=================
-  // o：{title, text, err, okText, cancelText, onOk, onCancel}
+  // o：{title, text, err, okText, cancelText, onOk, onCancel, must}；must＝沒回答就會卡住的（被換掉會再開）
   // onOk 會在玩家點按鈕的「當下」同步呼叫：要開 Google 登入彈窗的動作一定要放在這裡直接做，瀏覽器才不會擋
   function showAsk(o) {
+    const onClick = e => {
+      const b = e.target.closest('[data-ask]');
+      if (!b) return;
+      h.close();
+      if (b.dataset.ask === 'ok') { if (o.onOk) o.onOk(); } else if (o.onCancel) o.onCancel();
+    };
+    const h = o.must ? takeTop(onClick, () => showAsk(o)) : takeModal({ onClick });
     $('#modal').innerHTML = `
       <div class="ribbon px">${o.title}</div>
       <div class="away">${o.text}</div>
@@ -883,18 +961,8 @@ const UI = (() => {
         <button class="btn btn-felt px" data-ask="ok">${o.okText || '確定'}</button>
         <button class="btn btn-ghost px" data-ask="cancel">${o.cancelText || '取消'}</button>
       </div>`;
-    $('#modalScrim').classList.remove('hidden');
-    $('#modal').classList.remove('hidden');
+    h.show();
     closeHint(false);
-    const onClick = e => {
-      const b = e.target.closest('[data-ask]');
-      if (!b) return;
-      $('#modal').removeEventListener('click', onClick);
-      $('#modalScrim').classList.add('hidden');
-      $('#modal').classList.add('hidden');
-      if (b.dataset.ask === 'ok') { if (o.onOk) o.onOk(); } else if (o.onCancel) o.onCancel();
-    };
-    $('#modal').addEventListener('click', onClick);
   }
 
   // ================= 現在可以跳提醒嗎（綁定提示卡、換瀏覽器提醒共用）=================
@@ -1004,12 +1072,18 @@ const UI = (() => {
       login: ['這裡不能登入', `<p>這裡不能登入 Google，請改用 <b>Safari 或 Chrome</b>，登入同一個帳號就能接著玩。</p>`, '知道了'],
     }[kind];
     tuckBind();
-    m.classList.remove('mgl');
+    const h = takeModal({ onClick: e => {
+      const b = e.target.closest('[data-iab]');
+      if (!b || performance.now() - at < AC().dialogGuardMs) return;      // 視窗剛跳出來：連點不算
+      seen();
+      if (b.dataset.iab === 'copy') { copy(); return; }
+      askKeep();
+      h.close();
+    } });
     m.innerHTML = `<div class="dlg iab"><div class="ribbon px">${T[0]}</div>${T[1]}
       <div class="iab-msg hidden" role="status"></div><div class="iab-url px hidden">${esc(url)}</div>
       <button class="btn btn-felt px" data-iab="copy">複製網址</button><button class="btn btn-ghost px" data-iab="stay">${T[2]}</button></div>`;
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    h.show();
     closeHint(false);
     const box = m.firstElementChild, msg = box.querySelector('.iab-msg'), field = box.querySelector('.iab-url');
     const seen = () => { if (kind === 'login') return; const s = st(), id = hasProg() ? 'inappOld' : 'inappNew'; if (!s.seenHints.includes(id)) { s.seenHints.push(id); Game.save(); } };
@@ -1029,14 +1103,6 @@ const UI = (() => {
       try { navigator.clipboard.writeText(url).then(once(done), fall); setTimeout(fall, 1500); } catch (e) { fall(); }
     };
     field.addEventListener('click', () => { try { getSelection().selectAllChildren(field); } catch (e) { /* 長按一樣可以選 */ } });
-    box.addEventListener('click', e => {
-      const b = e.target.closest('[data-iab]');
-      if (!b || performance.now() - at < AC().dialogGuardMs) return;      // 視窗剛跳出來：連點不算
-      seen();
-      if (b.dataset.iab === 'copy') { copy(); return; }
-      askKeep();
-      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
-    });
   }
 
   // 「有進度了但還沒綁定 Google」：綁定提示卡、設定橘點共用同一個條件
@@ -1055,24 +1121,22 @@ const UI = (() => {
   // o：{ title, red, body, btns:[{ k, t, cls, wait }], on:{ k: 函式 } }；wait＝幾秒後才能按
   function openDlg(o) {
     const m = $('#modal'), at = performance.now();
-    m.classList.remove('mgl');
-    m.innerHTML = `<div class="dlg"><div class="ribbon${o.red ? ' red' : ''} px">${o.title}</div>${o.body}
-      ${o.btns.map(x => `<button class="btn ${x.wait ? 'btn-off num' : x.cls} px" data-dlg="${x.k}"${x.wait ? ' disabled' : ''}>${x.wait ? `${x.t}（${x.wait} 秒後可按）` : x.t}</button>`).join('')}</div>`;
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
-    closeHint(false);
-    const box = m.firstElementChild, mine = () => box.isConnected && !m.classList.contains('hidden');
-    box.addEventListener('click', e => {
+    const h = takeModal({ onClick: e => {
       const b = e.target.closest('[data-dlg]');
       if (!b || b.disabled || performance.now() - at < AC().dialogGuardMs) return;   // 視窗剛跳出來：連點不算
-      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
+      h.close();
       const f = (o.on || {})[b.dataset.dlg];
       if (f) f();                                                         // 同步呼叫：開 Google 視窗才不會被瀏覽器擋
-    });
+    } });
+    m.innerHTML = `<div class="dlg"><div class="ribbon${o.red ? ' red' : ''} px">${o.title}</div>${o.body}
+      ${o.btns.map(x => `<button class="btn ${x.wait ? 'btn-off num' : x.cls} px" data-dlg="${x.k}"${x.wait ? ' disabled' : ''}>${x.wait ? `${x.t}（${x.wait} 秒後可按）` : x.t}</button>`).join('')}</div>`;
+    h.show();
+    closeHint(false);
+    const box = m.firstElementChild;
     o.btns.filter(x => x.wait).forEach(x => {
       const b = box.querySelector(`[data-dlg="${x.k}"]`);
       const tm = setInterval(() => {
-        if (!mine()) { clearInterval(tm); return; }                       // 視窗關了、被別的彈窗換掉
+        if (!h.alive()) { clearInterval(tm); return; }                      // 視窗關了、被別的彈窗換掉
         const left = Math.ceil(x.wait - (performance.now() - at) / 1000);
         if (left > 0) { setText(b, `${x.t}（${left} 秒後可按）`); return; }
         clearInterval(tm); b.disabled = false; b.className = 'btn ' + x.cls + ' px'; setText(b, x.t);
@@ -1413,6 +1477,8 @@ const UI = (() => {
   let slowAcc = 0;
   function frame(dtMs) {
     updateHud();
+    nextTop();       // 等答案的視窗被換掉了：馬上拿回來
+    nextOffline();   // 排隊中的「歡迎回來」：前面的視窗一關就先出，排在經理紀錄、公告、方針之前
     if (typeof P4UI !== 'undefined') P4UI.frame(dtMs);
     if (typeof MgrUI !== 'undefined') MgrUI.frame(dtMs);   // 經理處理紀錄：等可以跳的時候跳
     if (typeof Hall !== 'undefined') Hall.frame();   // P13g VIP 高額廳剪綵（慶祝都收完才開始）
@@ -1440,6 +1506,7 @@ const UI = (() => {
   return {
     init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, levelRow, seatRow, blindRow, gateHelpHtml, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
+    takeModal, get welcomeWaiting() { return !!offWait; },
     openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, inApp, blockInApp, bindDot, askSignOut, askDelete,
     get clubTab() { return clubTab; },
     get hintId() { return hintNow ? hintNow.id : null; },

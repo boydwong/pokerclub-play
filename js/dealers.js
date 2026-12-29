@@ -105,7 +105,7 @@ const Dealers = (() => {
   }
   function buyLevel(d) {
     if (!d || d.lv >= maxLv(d) || isLent(d)) return false;
-    if (!Game.spend(costOf(d))) return false;
+    if (!Game.spendUp(costOf(d))) return false;
     if (d.xp) delete d.xp;
     d.lv++;
     Bus.emit('dealerUp', { d });

@@ -126,28 +126,49 @@ const Tab = (() => {
   const me = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   let mine = null;       // 這個分頁最後一次讀到或寫下的存檔字串
   let idle = false;      // 已經輪到別的分頁
+  let rest = false;      // P13k：太久沒碰，當作離開（計時和回來的動作在 js/main.js）。和上面那種共用同一個蓋板，兩種都成立時只顯示「另一個分頁」
   let el = null;         // 停住時蓋在整個畫面上的說明
   const KEY = () => CONFIG.save.key + '_tab';
   const get = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   // 音樂是裝飾，那支檔執行到一半出錯時連 typeof 都會丟錯 → 一律包起來，分頁停住、繼續要照常
   const music = v => { try { if (typeof MusicUI !== 'undefined') MusicUI.pause(v); } catch (e) { /* 音樂檔壞掉不影響 */ } };
   // 停住 ↔ 繼續：蓋上／拿掉說明畫面。擋門畫面（#gate，層級更高）出現後不再動底下的遊戲
-  function setIdle(v) {
-    idle = v;
-    if (v && !el && document.body && !Gate.halted) {
-      el = document.createElement('button');
-      el.id = 'tabIdle'; el.className = 'tab-idle'; el.type = 'button';
-      el.innerHTML = '<span class="ti-box px"><b>遊戲在另一個分頁進行中</b><span>點一下在這裡繼續</span></span>';
-      el.addEventListener('click', e => { e.stopPropagation(); if (!Gate.halted && !resume()) setIdle(check()); });
-      document.body.appendChild(el);
-      music(true);           // 停住的分頁不放音樂（不然兩頁一起響）
-      const app = document.getElementById('app'); if (app) app.inert = true;   // 底下（含選擇視窗）先不能點，也不能用鍵盤選到
-    } else if (!v && el) {
+  function setIdle(v) { idle = v; cover(); return v; }
+  function setRest(v) { rest = v; cover(); }
+  const WORDS = {
+    tab: () => ['遊戲在另一個分頁進行中', '點一下在這裡繼續'],
+    rest: () => ['你先去忙，店員幫你顧店', '這段時間照離線收益算，最多 ' + CONFIG.offline.maxHours + ' 小時。點一下回來'],
+  };
+  function cover() {
+    const kind = idle ? 'tab' : rest ? 'rest' : '';
+    if (kind && document.body && !Gate.halted) {
+      const fresh = !el;
+      if (fresh) {
+        el = document.createElement('button');
+        el.id = 'tabIdle'; el.className = 'tab-idle'; el.type = 'button';
+        el.addEventListener('click', e => {
+          e.stopPropagation();
+          if (Gate.halted) return;
+          if (idle) { if (resume()) return; setIdle(check()); if (idle) return; }
+          if (rest && e.isTrusted) Bus.emit('restBack', {});   // 玩家回來了：js/main.js 接手（重新比對、結算）
+        });
+      }
+      if (el.dataset.kind !== kind) {
+        const w = WORDS[kind]();
+        el.dataset.kind = kind;
+        el.innerHTML = '<span class="ti-box px"><b>' + w[0] + '</b><span>' + w[1] + '</span></span>';
+      }
+      if (fresh) {
+        document.body.appendChild(el);
+        music(true);           // 停住的分頁不放音樂（不然兩頁一起響）
+        const app = document.getElementById('app'); if (app) app.inert = true;   // 底下（含選擇視窗）先不能點，也不能用鍵盤選到
+        if (kind === 'rest') el.focus({ preventScroll: true });   // 用鍵盤玩的人按 Enter 就能回來
+      }
+    } else if (!kind && el) {
       el.remove(); el = null;
       music(false);
       const app = document.getElementById('app'); if (app && !Gate.halted) app.inert = false;
     }
-    return v;
   }
   let solo = false;      // 記不下「輪到我」（儲存空間壞掉、滿了）：當作只有自己，不然會一直停住、沒辦法玩
   let soloSaw = null;    // 記不下時，那個位置原本寫的是哪個分頁（舊的、可能已經關掉）
@@ -178,7 +199,8 @@ const Tab = (() => {
     return true;
   }
   window.addEventListener('storage', e => { if (e.key === KEY()) check(); });
-  return { claim, check, resume, note: raw => { mine = raw; }, get idle() { return idle; } };
+  // idle＝這個分頁現在停住了（不管哪一種）；resting＝因為太久沒碰。check() 只回答「輪到別的分頁了嗎」：剛停住時要送完的那次上傳還送得出去
+  return { claim, check, resume, setRest, note: raw => { mine = raw; }, get idle() { return idle || rest; }, get resting() { return rest; } };
 })();
 
 // ---- 裝置時間：只用來顯示（最後遊玩時間）與存檔紀錄，不拿來算離線收益（離線收益用伺服器時間，見 sync.js）----
@@ -544,13 +566,20 @@ const Game = (() => {
     return true;
   }
 
+  // 會被省錢日打折的購買用這個：付錢＋記下省了多少（js/policy.js）
+  function spendUp(amount) {
+    if (!spend(amount)) return false;
+    if (typeof Policy !== 'undefined') Policy.paid(amount);
+    return true;
+  }
+
   // ---- 購買動作（成功回傳 true）----
   function buyTableLevels(t, n) {
     const max = levelCap(t);   // P13g：這級盲注的上限（已經超過的 → n ≤ 0，不能買）
     n = Math.min(n, max - t.tableLevel);
     if (n <= 0) return false;
     const cost = tableLevelCostN(t, n);
-    if (!spend(cost)) return false;
+    if (!spendUp(cost)) return false;
     const before = t.tableLevel;
     t.tableLevel += n;
     if (t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel) S.flags.dealerUnlocked = true;
@@ -566,7 +595,7 @@ const Game = (() => {
   }
   function buyService(t) {
     if (t.serviceLv >= seatCap(t)) return false;   // P13g：這級盲注的座椅上限
-    if (!spend(serviceCost(t))) return false;
+    if (!spendUp(serviceCost(t))) return false;
     t.serviceLv++;
     Bus.emit('upgrade', { table: t, kind: 'service' });
     return true;
@@ -583,7 +612,7 @@ const Game = (() => {
   function buyTierUp(t) {
     const st = tierUpState(t);
     if (!st.ok) return false;
-    if (!spend(st.cost)) return false;
+    if (!spendUp(st.cost)) return false;
     t.tierId++;
     if (gateOn()) S.flags.gateTierUp = true;   // P13g 第一次升盲成功的提示
     if (S.tables.length >= CONFIG.heat.startDecayAtTables) addHeat(CONFIG.heat.tierUpBonus, 'tierUp');
@@ -592,7 +621,7 @@ const Game = (() => {
   }
   function buyNewTable() {
     if (!canAddTable()) return false;
-    if (!spend(newTableCost())) return false;
+    if (!spendUp(newTableCost())) return false;
     const t = newTable(S.tables.length);
     S.tables.push(t);
     if (S.tables.length >= CONFIG.heat.startDecayAtTables) addHeat(CONFIG.heat.newTableBonus, 'newTable');
@@ -988,7 +1017,7 @@ const Game = (() => {
     heatDecays, arrivalPerMin, decayHeat, addHeat, modMult, activeMods, p4On, codexGotCount, codexRakeBonus, qualifiedTier, newEvents,
     tableLevelCost, tableLevelCostN, tableLevelMaxAffordable, levelCap, seatCap, gateNeed, gateOn, dealerCost, serviceCost, newTableCost, canAddTable,
     dealerVisible, serviceVisible, tierUpVisible, heatVisible,
-    earn, spend, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
+    earn, spend, spendUp, buyTableLevels, buyDealer, buyService, tierUpState, buyTierUp, buyNewTable,
     save, load, putRaw, roomFor, clearSave, prevKey, sanitize, snapshot: () => toSave(), backupBroken, disableSave: () => { saveOff = true; }, saveDisabled: () => saveOff,
   };
 })();

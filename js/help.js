@@ -343,7 +343,7 @@ const Help = (() => {
     return del;
   }
   function poll() {
-    if (document.hidden || !bound()) return;
+    if (document.hidden || Tab.idle || !bound()) return;
     const due = !readOnce ? true : Date.now() - lastRead >= P().inboxPollSec * 1000;
     if (due) readInbox();
   }

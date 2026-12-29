@@ -92,7 +92,7 @@ const Svip = (() => {
   const canUp = () => isOpen() && X().lv < maxLv() && topTables() >= upNeed(X().lv + 1);
   function upgrade() {
     if (!canUp()) return false;
-    if (!Game.spend(upCost())) return false;
+    if (!Game.spendUp(upCost())) return false;
     X().lv++;
     Bus.emit('svUp', { lv: X().lv });
     return true;

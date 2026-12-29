@@ -155,6 +155,56 @@
     arm();
   }
 
+  // ================= 太久沒碰＝當作離開（企劃 20 第 176 節；數字在 CONFIG.idle）=================
+  // 用「上次碰遊戲的時間」相減，不用累加：瀏覽器放慢計時器、電腦睡眠都算得對。兩種時鐘取大的那個，裝置時間往回調也不會算少
+  let touchAt = Date.now(), touchPerf = performance.now(), warnEl = null;
+  const quietSec = () => Math.max(Date.now() - touchAt, performance.now() - touchPerf) / 1000;
+  function touched() { touchAt = Date.now(); touchPerf = performance.now(); hideWarn(); }
+  // 提醒小條淡出後才拿掉：點在小條上的那一下不會穿到底下的按鈕
+  function hideWarn() {
+    if (!warnEl) return;
+    const w = warnEl; warnEl = null;
+    w.classList.add('off');
+    setTimeout(() => w.remove(), 400);
+  }
+  function showWarn(left) {
+    if (!warnEl) {
+      warnEl = document.createElement('div');
+      warnEl.id = 'idleWarn'; warnEl.className = 'idlw px'; warnEl.setAttribute('role', 'status');
+      warnEl.innerHTML = '<span>還在看嗎？點一下就好</span><b class="num"></b>';
+      document.body.appendChild(warnEl);
+    }
+    const t = left + ' 秒', b = warnEl.lastChild;
+    if (b.textContent !== t) b.textContent = t;
+  }
+  // 每幀問一次：該停住了嗎（回傳 true＝剛停住，這一幀不要再跑）
+  function checkQuiet() {
+    const I = CONFIG.idle;
+    if (!I || !I.enabled) { hideWarn(); return false; }
+    const q = quietSec();
+    if (q < I.afterSec - I.warnSec) { hideWarn(); return false; }
+    if (q < I.afterSec) { showWarn(Math.ceil(I.afterSec - q)); return false; }
+    // 停住：先存檔、送一次雲端（和切到背景一樣），再蓋上畫面。之後模擬、存檔、上傳、輪詢、音樂都停
+    hideWarn();
+    saveNow();
+    if (Gate.halted || Tab.idle) return true;
+    Sync.onHidden();
+    Tab.setRest(true);
+    Bus.emit('rest', { on: true });
+    return true;
+  }
+  // 玩家回來（點蓋板，或切回這個分頁）：和切回分頁走同一條路
+  function restBack() {
+    if (!Tab.resting || Gate.halted) return;
+    if (Tab.resume()) return;             // 別的分頁玩過 → 重新整理接著玩
+    Tab.setRest(false);
+    touched();
+    last = performance.now();
+    Bus.emit('rest', { on: false });
+    Sync.onVisible();                     // 重新對時、比對雲端，結算離開的時間
+  }
+  Bus.on('restBack', restBack);
+
   function frame() {
     if (Gate.halted) return;          // T0：擋門畫面出現後遊戲停住（之後的進度存不了，不讓玩家白玩）
     if (Tab.idle) { last = performance.now(); return; }   // T11：輪到別的分頁 → 這個分頁停住，切回來或點一下才繼續
@@ -162,6 +212,7 @@
     const dtMs = Math.min(now - last, 1000);
     last = now;
     if (!document.hidden) {
+      if (checkQuiet()) return;
       // 模擬：固定步長；時間加速時一幀多跑幾步
       simAcc += Math.min(dtMs / 1000, 0.25) * Debug.speed;
       const step = CONFIG.proto.simStepSec;
@@ -181,7 +232,7 @@
   function onLeave() {
     if (!booted || resetting || leaving || !Game.S) return;
     leaving = true;
-    if (!document.hidden) Game.save();   // 已經在背景：切背景時存過了、模擬也暫停，不要再多存一次（rev 會變，雲端比對會以為有新進度）
+    if (!document.hidden && !Tab.resting) Game.save();   // 已經在背景（或太久沒碰停住了）：切背景時存過了、模擬也暫停，不要再多存一次（rev 會變，雲端比對會以為有新進度）
     Sync.onPageHide();      // 關頁：雲端盡力送出
   }
 
@@ -189,7 +240,10 @@
   function arm() {
     // 本機每 10 秒存一次；雲端每 60 秒（sync.js）；切到背景、關閉頁面時兩邊都存
     // 背景時不存：模擬暫停、內容沒變，多存只會讓 rev 一直加，雲端比對會誤以為這台有新進度
-    setInterval(() => { if (!document.hidden) saveNow(); }, CONFIG.save.intervalSec * 1000);
+    // P13k：太久沒碰停住時也一樣，停住那一刻存過了
+    setInterval(() => { if (!document.hidden && !Tab.resting) saveNow(); }, CONFIG.save.intervalSec * 1000);
+    ['pointerdown', 'touchmove', 'wheel', 'keydown'].forEach(n => window.addEventListener(n, e => { if (e.isTrusted && !e.repeat && !Tab.idle) touched(); }, { capture: true, passive: true }));
+    touched();
     window.addEventListener('pagehide', onLeave);
     window.addEventListener('beforeunload', onLeave);
     window.addEventListener('pageshow', e => { if (e.persisted) { leaving = false; if (booted && !resetting) Tab.resume(); } });  // 從上一頁快取回來：繼續存檔
@@ -198,11 +252,13 @@
     window.addEventListener('storage', e => { if (booted && !resetting && e.key === CONFIG.save.key && Gate.rawNewer(e.newValue)) Gate.stop(); });
     document.addEventListener('visibilitychange', () => {
       if (!booted || resetting || leaving || Gate.halted) return;
+      if (Tab.resting) { if (!document.hidden) restBack(); return; }   // 停住時就存過、送過了；切回來＝玩家回來了
       if (document.hidden) {
+        hideWarn();
         saveNow();
         Sync.onHidden();
       } else {
-        last = performance.now();
+        last = performance.now(); touched();
         if (Tab.resume()) return;   // T11：別的分頁玩過 → 重新整理接著玩
         Sync.onVisible();     // 重新對時，結算在背景的時間
       }

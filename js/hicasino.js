@@ -93,7 +93,7 @@ const HiCasino = (() => {
   function buyBet(k) {
     const t = T(k);
     if (!t || t.betLv >= B().max || t.betLv >= betCap()) return false;
-    if (!Game.spend(betCost(k, t.betLv))) return false;
+    if (!Game.spendUp(betCost(k, t.betLv))) return false;
     t.betLv++;
     Bus.emit('hiBuy', { k });
     return true;

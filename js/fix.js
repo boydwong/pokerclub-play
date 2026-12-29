@@ -294,8 +294,19 @@ const FixUI = (() => {
     return `<img class="pxi" alt="" src="${c.toDataURL()}" width="${(w + 2) * sc}" height="${(h + 2) * sc}">`;
   }
   const quote = f => `<div class="fix-msg px"><span class="who">老闆說</span>${esc(Fix.textOf(f))}</div>`;
-  const open = html => { if (UI.hideHint) UI.hideHint(); const m = $('#modal'); m.innerHTML = html; m.classList.add('fix-modal'); $('#modalScrim').classList.remove('hidden'); m.classList.remove('hidden'); };
-  function close() { const m = $('#modal'); m.classList.add('hidden'); m.classList.remove('fix-modal'); $('#modalScrim').classList.add('hidden'); showing = null; }
+  let hold = null;         // UI.takeModal 給的把手
+  // 還沒處理就被別的視窗蓋掉（例如選存檔）→ 排回去，之後再開，後面排隊的才不會卡住
+  function open(f, html, onClick) {
+    if (UI.hideHint) UI.hideHint();
+    close();
+    const h = hold = UI.takeModal({ cls: 'fix-modal', onClick: e => onClick(e, h), onLost: up => { hold = null; showing = null; if (up) offer([f]); } });
+    showing = f;
+    $('#modal').innerHTML = html;
+    h.show();
+  }
+  function close() { if (hold) hold.close(); hold = null; showing = null; }
+  // 按了按鈕、等伺服器回來之後才關：這段時間換成別的視窗了，就不要關到別人的；排回去的那張也一起拿掉
+  function done(f, h) { drop(f.id); if (hold === h) close(); }
 
   // 放進來等著開（同一張不重複放；已經開著的不放）
   function offer(list) {
@@ -314,55 +325,53 @@ const FixUI = (() => {
   function show(f) {
     showing = f;
     const r = Fix.apply(Game.snapshot(), f);
-    if (!r) { showing = null; if (f.kind === 'restore') console.warn('還原單 ' + f.id + ' 的備份套不上（讀檔會被清掉、或是新版本存的），先不開'); return; }    // 套不上（單子壞了）：不開、不標，留給老闆看
+    if (!r) { close(); if (f.kind === 'restore') console.warn('還原單 ' + f.id + ' 的備份套不上（讀檔會被清掉、或是新版本存的），先不開'); return; }    // 套不上（單子壞了）：不開、不標，留給老闆看
     if (f.kind === 'restore') {
       // 還原版（27-5）：藍緞帶＝要玩家自己決定。差異表最多 6 列，再多就捲；按鈕固定在下面
       const row = x => `<div class="r"><span>${esc(x.label)}</span><span>${esc(x.now)}</span><span class="${x.dir === 'm' ? 'm' : 'l'}">${esc(x.after)}</span></div>`;
-      open(`<div class="ribbon blue px">老闆幫你找回進度</div>
+      open(f, `<div class="ribbon blue px">老闆幫你找回進度</div>
         <div class="fix-pic">${pix(BOX, BOXP, 3)}</div>${quote(f)}
         <div class="lead">找到你 <b class="num">${esc(whenTxt(r.at))}</b> 的進度。<br>要換成那一份嗎？</div>
         <div class="rdiff num px" id="fixDiff"><div class="hd"><span>項目</span><span>現在</span><span>還原後</span></div>${r.rows.length ? r.rows.map(row).join('') : '<div class="r"><span>兩份看起來差不多</span><span></span><span></span></div>'}</div>
         ${r.less ? `<div class="lossbox">${esc(dayTxt(r.at))} 之後玩的會不見（紅字那些）。</div>` : ''}
         <div class="keep">會保留：<b>帳號、遊戲 ID、店名、好友、踢館紀錄</b>。</div>
         <div class="note warn hidden" id="fixErr"></div>
-        <div class="two"><button class="btn btn-ghost px" data-fix="no">不要</button><button class="btn btn-gold px" data-fix="take">確定還原</button></div>`);
-      bind(f);
+        <div class="two"><button class="btn btn-ghost px" data-fix="no">不要</button><button class="btn btn-gold px" data-fix="take">確定還原</button></div>`, onFix(f));
       return;
     }
     if (f.kind === 'takeback') {
-      open(`<div class="ribbon gray px">老闆更正了補償</div>${quote(f)}
+      open(f, `<div class="ribbon gray px">老闆更正了補償</div>${quote(f)}
         <div class="lead">之前多補了，扣回</div>
         <div class="big num fix-neg">-${Fmt.num(-r.coins)}<span class="unit">金幣</span></div>
         <div class="note">最多扣到 0，不會變負的</div>
         <div class="note warn hidden" id="fixErr"></div>
-        <button class="btn btn-gold px" data-fix="take">知道了</button>`);
+        <button class="btn btn-gold px" data-fix="take">知道了</button>`, onFix(f));
     } else if (f.kind === 'coins') {
-      open(`<div class="ribbon px">老闆送來補償</div>
+      open(f, `<div class="ribbon px">老闆送來補償</div>
         <div class="fix-pic">${pix(GIFT, GIFTP, 4)}${pix(COIN, COINP, 4)}</div>${quote(f)}
         <div class="lead">補給你</div>
         <div class="big num">${pix(COIN, COINP, 3)}${Fmt.num(f.coins)}<span class="unit">金幣</span></div>
         <div class="note">已經放進店裡了</div>
         <div class="note warn hidden" id="fixErr"></div>
         <button class="btn btn-gold px" data-fix="take">收下</button>
-        <button class="fix-no" data-fix="no">不要這份補償</button>`);
+        <button class="fix-no" data-fix="no">不要這份補償</button>`, onFix(f));
     } else {
       const card = c => `<div class="fix-card px">${pix(TBL, { h: '#2A170C', H: '#5C3A20', r: FELT[c.k] || '#3D5A3D', Y: '#FFD77A', k: '#1E1008' }, 3)}
         <div class="nm"><b>${esc(c.name)}</b><small>已經擺回店裡</small></div>
         <div class="lvl">${esc(c.lv[0])}<br><b class="num">${esc(c.lv[1])}</b> ${esc(c.lv[2])}</div></div>`;
-      open(`<div class="ribbon px">老闆送來補償</div>
+      open(f, `<div class="ribbon px">老闆送來補償</div>
         <div class="fix-pic">${pix(GIFT, GIFTP, 4)}</div>${quote(f)}
         <div class="lead">已經補回來了：</div>
         <div class="fix-cards">${r.cards.map(card).join('')}</div>
         ${r.autos.length ? `<div class="note">一起補上：${r.autos.map(a => esc(a.name)).join('、')}</div>` : ''}
         <div class="note warn hidden" id="fixErr"></div>
         <button class="btn btn-gold px" data-fix="take">收下</button>
-        <button class="fix-no" data-fix="no">不要這份補償</button>`);
+        <button class="fix-no" data-fix="no">不要這份補償</button>`, onFix(f));
     }
-    bind(f);
   }
-  function bind(f) {
+  function onFix(f) {
     const m = $('#modal');
-    const onClick = async e => {
+    return async (e, h) => {
       const b = e.target.closest('[data-fix]');
       if (!b || b.disabled) return;
       const act = b.dataset.fix;
@@ -371,22 +380,20 @@ const FixUI = (() => {
         const old = b.textContent; b.textContent = '處理中…';
         const r = await Sync.fixApply(f);
         if (r === 'ok' || r === 'unsure') {
-          m.removeEventListener('click', onClick); close();
+          done(f, h);
           const t = f.kind === 'coins' ? '收下補償 +' + Fmt.num(f.coins) + ' 金幣' : f.kind === 'takeback' ? '已扣回 ' + Fmt.num(f.coins) + ' 金幣（最多扣到 0）' : '已收下';
           UI.toast(r === 'unsure' ? t + '（等連線後確認）' : t);
           return;
         }
         if (r === 'reload') return;          // 桌子版：存好後重新整理（新桌子才畫得出來）
-        if (r === 'gone') { m.removeEventListener('click', onClick); close(); UI.toast(f.kind === 'restore' ? '這張還原已經處理過了（可能在別台裝置換過了）' : '這份補償已經處理過了（可能在別台裝置領了）'); return; }
-        if (r === 'exp') { m.removeEventListener('click', onClick); close(); UI.toast('這份補償已過期（30 天沒領就失效），有需要請再回報給老闆'); return; }
+        if (r === 'gone') { done(f, h); UI.toast(f.kind === 'restore' ? '這張還原已經處理過了（可能在別台裝置換過了）' : '這份補償已經處理過了（可能在別台裝置領了）'); return; }
+        if (r === 'exp') { done(f, h); UI.toast('這份補償已過期（30 天沒領就失效），有需要請再回報給老闆'); return; }
+        if (!h.alive()) return;             // 視窗已經被蓋掉：排回去了，之後再開
         fail(m, b, old, r === 'bad' ? (f.kind === 'restore' ? '這份備份套不上，請回報給老闆。' : '這份補償套不上，請回報給老闆。') : r === 'noroom' ? '這台裝置的空間滿了，存不進去。你的進度和這張單子都沒有動，請清出空間再按一次' + (Sync.status().anon === false ? '，或換瀏覽器登入同一個帳號。' : '。') : '連不上伺服器，等一下再按一次。');
-        if (r === 'bad') { m.removeEventListener('click', onClick); setTimeout(close, 2500); }
-      } else if (act === 'no') {
-        m.removeEventListener('click', onClick);
-        askNo(f);
-      } else if (act === 'later') { m.removeEventListener('click', onClick); close(); }
+        if (r === 'bad') { m.querySelectorAll('[data-fix]').forEach(x => { x.disabled = true; }); setTimeout(() => { if (hold === h) close(); }, 2500); }
+      } else if (act === 'no') askNo(f);
+      else if (act === 'later') close();
     };
-    m.addEventListener('click', onClick);
   }
   function fail(m, b, old, msg) {
     const er = $('#fixErr'); if (er) { er.textContent = msg; er.classList.remove('hidden'); }
@@ -396,25 +403,23 @@ const FixUI = (() => {
   }
   // 按「不要」：再問一次（灰緞帶）。作廢後救不回來，所以要確認（27-6 第 5 點）
   function askNo(f) {
-    open(`<div class="ribbon gray px">真的不要嗎？</div>
+    open(f, `<div class="ribbon gray px">真的不要嗎？</div>
       <div class="lead" style="margin-top:16px">${f.kind === 'restore'
         ? '按「對，不要」之後，這次的進度會保持現在這樣，<b>這張還原就作廢了</b>。<br>之後想換回去，要再回報給老闆。'
         : '按「對，不要」之後，<b>這份補償就作廢了</b>。<br>之後想要，要再回報給老闆。'}</div>
       <div class="note warn hidden" id="fixErr"></div>
       <button class="btn btn-red px" data-no="yes">對，不要</button>
-      <button class="btn btn-ghost px" data-no="back">回去再看看</button>`);
-    const m = $('#modal');
-    const onClick = async e => {
+      <button class="btn btn-ghost px" data-no="back">回去再看看</button>`, async (e, h) => {
       const b = e.target.closest('[data-no]');
       if (!b || b.disabled) return;
-      if (b.dataset.no === 'back') { m.removeEventListener('click', onClick); show(f); return; }
+      if (b.dataset.no === 'back') { show(f); return; }
       b.disabled = true; b.textContent = '處理中…';
       const r = await Sync.fixRefuse(f);
-      if (r === 'ok' || r === 'gone' || r === 'exp') { m.removeEventListener('click', onClick); close(); UI.toast(r === 'ok' ? (f.kind === 'restore' ? '好的，進度保持現在這樣' : '好的，這份補償作廢了') : r === 'exp' ? '這份補償已過期' : '這份補償已經處理過了'); return; }
+      if (r === 'ok' || r === 'gone' || r === 'exp') { done(f, h); UI.toast(r === 'ok' ? (f.kind === 'restore' ? '好的，進度保持現在這樣' : '好的，這份補償作廢了') : r === 'exp' ? '這份補償已過期' : '這份補償已經處理過了'); return; }
+      if (!h.alive()) return;
       b.disabled = false; b.textContent = '對，不要';
       const er = $('#fixErr'); if (er) { er.textContent = '現在沒辦法處理，晚點再試。'; er.classList.remove('hidden'); }
-    };
-    m.addEventListener('click', onClick);
+    });
   }
   // 在別的地方已經處理掉的單（例如只補標記）：從等待名單拿掉
   const drop = id => { queue = queue.filter(x => x.id !== id); };

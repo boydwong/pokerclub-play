@@ -81,6 +81,7 @@ const MgrUI = (() => {
   }
 
   // ================= 處理紀錄視窗 =================
+  let hold = null;   // UI.takeModal 給的把手
   let isOpen = false, wantReport = false, pendingNote = null;   // pendingNote：等「歡迎回來」關掉才出的小提示
   // kind：'report'（只列沒看過的＋約多賺）／'all'（「處理紀錄」按鈕：7 天內全部，不放約多賺）
   function open(kind) {
@@ -88,6 +89,7 @@ const MgrUI = (() => {
     const list = (kind === 'all' ? m.log.slice() : Mgr.unseen()).sort((a, b) => b.at - a.at);
     if (kind !== 'all' && !list.length) return false;
     const boost = kind === 'all' ? 0 : m.boost;
+    hold = UI.takeModal({ cls: 'mgl', onLost: () => { isOpen = false; } });
     const el = $('#modal');
     el.innerHTML = `<div class="ribbon px"><span>${esc(T().title.replace('{name}', name()))}</span></div>
       <div class="mgl-who">${mgrFull}<div class="mgl-say">${esc(sayOf(list, kind))}</div></div>
@@ -97,10 +99,8 @@ const MgrUI = (() => {
       ${boost > 0 ? `<div class="mgl-boost num px"><span>${esc(T().boost)}<small>${esc(T().boostSub)}</small></span><b>+${Fmt.num(boost)}</b></div>` : ''}`
       : `<div class="mgl-empty">${esc(T().empty)}</div>`}
       <button class="btn btn-felt px" data-act="mglOk">${esc(list.length ? T().ok : T().okEmpty)}</button>`;
-    el.classList.add('mgl');
     paint(el);
-    $('#modalScrim').classList.remove('hidden');
-    el.classList.remove('hidden');
+    hold.show();
     const ls = el.querySelector('.mgl-list'); if (ls) ls.scrollTop = 0;
     isOpen = true; wantReport = false;
     if (typeof UI !== 'undefined' && UI.hideHint) UI.hideHint();
@@ -112,10 +112,8 @@ const MgrUI = (() => {
     return true;
   }
   function close() {
-    const el = $('#modal');
-    el.classList.add('hidden'); el.classList.remove('mgl');   // #modal 共用：拿掉 mgl，下一個彈窗才不會跑版
-    $('#modalScrim').classList.add('hidden');
-    isOpen = false;
+    if (hold) hold.close();
+    hold = null; isOpen = false;
   }
   // 現在能不能跳（一次只開一個；排在歡迎回來之後、每日方針與更新公告之前）
   function canPop() {
@@ -129,7 +127,8 @@ const MgrUI = (() => {
     if (typeof UI !== 'undefined' && (UI.sheetOpen || UI.hintId)) return false;   // 分頁開著、新手提示顯示中不跳（同每日方針）
     return true;
   }
-  const welcomeOpen = () => !$('#modal').classList.contains('hidden') && !!$('#modal').querySelector('[data-act="collect"]');
+  // 「歡迎回來」開著、或在排隊（別的視窗還開著）
+  const welcomeOpen = () => UI.welcomeWaiting || !$('#modal').classList.contains('hidden') && !!$('#modal').querySelector('[data-act="collect"]');
   // Sync.catchUp 結算完呼叫（r＝Sim.offlineCalc 的結果）
   function afterOffline(r) {
     if (!r || !Mgr.hired()) return;

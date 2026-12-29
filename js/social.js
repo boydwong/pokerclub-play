@@ -329,7 +329,7 @@ const Social = (() => {
   }
 
   async function poll() {
-    const ok = () => has() && !document.hidden && Cloud.user && Sync.reconciled && !Tab.check();   // T11：停住的分頁不做；每等一次都再確認
+    const ok = () => has() && !document.hidden && Cloud.user && Sync.reconciled && !Tab.check() && !Tab.resting;   // T11：停住的分頁不做；每等一次都再確認
     if (!ok()) return;
     await ensureId();
     if (!ok()) return;

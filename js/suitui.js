@@ -223,7 +223,7 @@ const SuitUI = (() => {
   }
 
   function update() {
-    if (document.hidden || !Game.S) return;
+    if (document.hidden || Tab.idle || !Game.S) return;
     if (!on()) { if (cards.size) [...cards.keys()].forEach(id => fadeCard(id)); return; }
     updateCards();
     updateAsk();

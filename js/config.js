@@ -131,6 +131,13 @@ const CONFIG = {
     },
   },
 
+  // ===== 太久沒碰＝當作離開（企劃 20 第 176 節，老闆 2026-12-28 定案）=====
+  idle: {
+    enabled: true,            // 總開關；false＝不管多久沒碰都照常營業
+    afterSec: 600,            // 連續幾秒沒碰遊戲就當作離開（之後照離線收益算，最多 offline.maxHours 小時）
+    warnSec: 60,              // 最後幾秒先問一聲（畫面下方小條倒數）
+  },
+
   // ===== 解鎖與新手引導 =====
   unlocks: {
     dealerAtTableLevel: 5,    // 牌桌等級到 5 出現荷官升級
@@ -1584,21 +1591,23 @@ const CONFIG_SOCIAL = {
       { id:'quiet',   text:'今天風平浪靜，適合打廣告',         tags:['heat'] },
     ],
     // good / bad：kind 對應 buff 種類；slots 指定時段
+    // off（企劃 20 第 174 節）：離線結算時不套用 good／bad，改成撲克桌抽水、娛樂桌收入直接 ×off（對上今日狀況一樣把超出 1 的部分 ×1.5）；沒寫 off＝離線照 good／bad 算
+    // req.codexNotFull：常客和街坊圖鑑都收錄滿了就不再抽到
     cards: [
-      { id:'crowd',    name:'熱鬧之夜',   tag:'crowd',  good:{ kind:'arrival', mult:1.20 },        bad:{ kind:'whale', mult:0.7 } },
-      { id:'vip',      name:'貴賓之夜',   tag:'whale',  good:{ kind:'whale', mult:2 },             bad:{ kind:'arrival', mult:0.85, nonWhale:true }, req:{ fameLv:3 } },
-      { id:'build',    name:'省錢日',     tag:'build',  good:{ kind:'upgradeCost', mult:0.85 },    bad:{ kind:'heatDecay', mult:1.3 } },
-      { id:'lesson',   name:'牌技講座',   tag:'stay',   good:{ kind:'stay', mult:1.20 },           bad:{ kind:'buyIn', mult:0.85 } },
-      { id:'highroll', name:'高額夜',     tag:'buyin',  good:{ kind:'buyIn', mult:1.25 },          bad:{ kind:'patience', mult:0.8 } },
-      { id:'patience', name:'舒適等候區', tag:'stay',   good:{ kind:'patience', mult:1.5 },        bad:{ kind:'stay', mult:0.92 } },
-      { id:'bigpot',   name:'精彩牌局日', tag:'bigpot', good:{ kind:'bigPot', mult:1.5 },          bad:{ kind:'rake', mult:0.95 }, req:{ fameLv:2 } },
-      { id:'regulars', name:'老主顧日',   tag:'codex',  good:{ kind:'sightMult', mult:2 },         bad:{ kind:'arrival', mult:0.9 }, req:{ codex:3 } },
+      { id:'crowd',    name:'熱鬧之夜',   tag:'crowd',  good:{ kind:'arrival', mult:1.15 },        bad:{ kind:'whale', mult:0.85 } },
+      { id:'vip',      name:'貴賓之夜',   tag:'whale',  good:{ kind:'whale', mult:1.5 },           bad:{ kind:'arrival', mult:0.95, nonWhale:true }, off:1.06, req:{ fameLv:3 } },
+      { id:'build',    name:'省錢日',     tag:'build',  good:{ kind:'upgradeCost', mult:0.93 },    bad:{ kind:'heatDecay', mult:1.1 } },
+      { id:'lesson',   name:'牌技講座',   tag:'stay',   good:{ kind:'stay', mult:1.18 },           bad:{ kind:'buyIn', mult:0.94 } },
+      { id:'highroll', name:'高額夜',     tag:'buyin',  good:{ kind:'buyIn', mult:1.15 },          bad:{ kind:'patience', mult:0.9 } },
+      { id:'patience', name:'舒適等候區', tag:'stay',   good:{ kind:'patience', mult:1.5 },        bad:{ kind:'stay', mult:0.97 }, off:1.06 },
+      { id:'bigpot',   name:'精彩牌局日', tag:'bigpot', good:{ kind:'bigPot', mult:1.6 },          bad:{ kind:'rake', mult:0.98 }, off:1.06, req:{ fameLv:2 } },
+      { id:'regulars', name:'老主顧日',   tag:'codex',  good:{ kind:'sightMult', mult:2 },         bad:{ kind:'arrival', mult:0.97 }, off:1.03, req:{ codex:3, codexNotFull:true } },
       { id:'owl',      name:'夜貓營業',   tag:'night',  good:{ kind:'slotArrival', mult:1.35, slots:['晚間','深夜','凌晨'] },
-                                                        bad:{ kind:'slotArrival', mult:0.8, slots:['早上','午後'] }, req:{ timeSlots:true } },
-      { id:'early',    name:'早鳥優惠',   tag:'day',    good:{ kind:'slotArrival', mult:1.35, slots:['早上','午後'] },
-                                                        bad:{ kind:'slotArrival', mult:0.85, slots:['晚間','深夜'] }, req:{ timeSlots:true } },
-      { id:'promo',    name:'宣傳日',     tag:'heat',   good:{ t:'heat', v:15, once:true },        bad:{ kind:'rake', mult:0.94 }, req:{ heatBar:true } },
-      { id:'casino',   name:'娛樂桌之夜', tag:'crowd',  good:{ kind:'casinoIncome', mult:1.4 },    bad:{ kind:'arrival', mult:0.95, pokerOnly:true }, req:{ casino:true } },
+                                                        bad:{ kind:'slotArrival', mult:0.95, slots:['早上','午後'] }, off:1.06, req:{ timeSlots:true } },
+      { id:'early',    name:'早鳥優惠',   tag:'day',    good:{ kind:'slotArrival', mult:1.30, slots:['早上','午後'] },
+                                                        bad:{ kind:'slotArrival', mult:0.90, slots:['晚間','深夜'] }, req:{ timeSlots:true } },
+      { id:'promo',    name:'宣傳日',     tag:'heat',   good:{ t:'heat', v:15, once:true },        bad:{ kind:'rake', mult:0.98 }, off:1.05, req:{ heatBar:true } },
+      { id:'casino',   name:'娛樂桌之夜', tag:'crowd',  good:{ kind:'casinoIncome', mult:1.4 },    bad:{ kind:'arrival', mult:0.98, pokerOnly:true }, off:1.05, req:{ casino:true } },
     ],
   },
 

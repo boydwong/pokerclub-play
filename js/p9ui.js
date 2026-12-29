@@ -382,7 +382,9 @@ const P9UI = (() => {
     const def = cat ? Cat.defaultName(cat) : Dealers.defaultName(self);
     const checkName = raw => (cat ? Cat.checkName(raw, cat) : Dealers.checkName(raw, self));
     const doRename = raw => (cat ? Cat.rename(cat, raw) : Dealers.rename(self, raw));
-    const m = $('#modal');
+    // 視窗開著時，要改名的那位可能已經不在了（例如別台裝置開除了）
+    const gone = () => (cat ? !Cat.roster().some(x => x.id === cat) : self.dealer ? !Dealers.byId(self.dealer) : self.staff === 'manager' && !st().manager);
+    const h = UI.takeModal({ cls: 'rn', onClick, onLost: () => { rnOpen = false; } }), m = $('#modal');
     m.innerHTML = `
       <div class="ribbon px rn-rib"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas><span class="rn-title"></span></div>
       <div class="rn-sub">${cat ? CONFIG_CATS.text.renameSub : '名字會顯示在桌邊、面板和提示裡'}</div>
@@ -390,7 +392,6 @@ const P9UI = (() => {
       <div class="rn-line"><span class="rn-msg"></span><span class="rn-cnt num"></span></div>
       <button class="rn-restore" data-rn="restore"></button>
       <div class="rn-btns"><button class="btn btn-ghost px" data-rn="cancel">取消</button><button class="btn btn-felt px" data-rn="ok">確定</button></div>`;
-    m.classList.add('rn');
     m.querySelector('.rn-title').textContent = '幫 ' + cur + ' 改名';
     paintPortraits(m);
     const inp = m.querySelector('.rn-in'), msg = m.querySelector('.rn-msg'), cnt = m.querySelector('.rn-cnt'), ok = m.querySelector('[data-rn=ok]'), box = m.querySelector('.rn-box');
@@ -424,7 +425,8 @@ const P9UI = (() => {
     inp.addEventListener('input', () => { badShown = false; refresh(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } });
     function submit() {
-      if (ok.disabled) return;
+      if (ok.disabled || !h.alive()) return;
+      if (gone()) { leave(); return; }
       const before = cur;
       const r = doRename(inp.value);
       if (r.err) { if (r.err === 'bad') badShown = true; refresh(); return; }
@@ -441,20 +443,15 @@ const P9UI = (() => {
       else if (a === 'cancel') close();
       else if (a === 'ok') submit();
       else if (a === 'restore' && !b.disabled) {
+        if (gone()) { leave(); return; }
         const r = doRename(null);
         if (r.err) { msg.textContent = r.err === 'dup' ? H.dupName : H.badName; msg.className = 'rn-msg err bad'; return; }
         close(); Game.save(); UI.toast(fill(H.renamed, { name: r.name })); UI.refreshSheet();
       }
     }
-    function close() {
-      m.removeEventListener('click', onClick);
-      m.classList.add('hidden'); m.classList.remove('rn');
-      $('#modalScrim').classList.add('hidden');
-      rnOpen = false;
-    }
-    m.addEventListener('click', onClick);
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    function close() { h.close(); rnOpen = false; }
+    function leave() { close(); UI.toast(cur + ' 已經不在店裡了'); UI.refreshSheet(); }
+    h.show();
     UI.hideHint();
     rnOpen = true;
     refresh();
@@ -480,15 +477,15 @@ const P9UI = (() => {
       name = Dealers.staffName('manager');
       extra.push('之後你不在時，事件卡就照預設處理。想再請要重新付錢。');
     }
-    const m = $('#modal');
+    // 按下去只處理「打開這個視窗時」的那一位；他已經不在了就什麼都不做
+    const h = UI.takeModal({ cls: 'del', scrim: 'del', onClick, onLost: () => { fireOpen = false; } }), m = $('#modal');
     m.innerHTML = `<h3 class="fire-t"></h3><p class="fire-main"></p><div class="fire-extra"></div>
       <div class="row2"><button class="btn btn-ghost px" data-fire="no">取消</button><button class="btn btn-red px" data-fire="yes">開除</button></div>`;
     m.querySelector('.fire-t').textContent = '確定開除 ' + name + '？';
     m.querySelector('.fire-main').textContent = '開除後不會退錢，' + pr + '會離開你的店。';
     const ex = m.querySelector('.fire-extra');
     extra.forEach(t => { const p = document.createElement('p'); p.className = 'fire-warn'; p.textContent = t; ex.appendChild(p); });
-    m.classList.add('del');
-    const close = () => { m.removeEventListener('click', onClick); m.classList.add('hidden'); m.classList.remove('del'); $('#modalScrim').classList.add('hidden'); $('#modalScrim').classList.remove('del'); fireOpen = false; };
+    const close = () => { h.close(); fireOpen = false; };
     function onClick(e) {
       const b = e.target.closest('[data-fire]');
       if (!b) return;
@@ -502,10 +499,7 @@ const P9UI = (() => {
       if (typeof Scene !== 'undefined' && Scene.render) Scene.render();
       UI.refreshSheet();
     }
-    m.addEventListener('click', onClick);
-    $('#modalScrim').classList.add('del');
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    h.show();
     UI.hideHint();
     fireOpen = true;
     return true;
@@ -527,20 +521,16 @@ const P9UI = (() => {
     const s = st();
     if (!on() || !s || !s.p9Notice || UI.modalOpen() || UI.newsOpen) return;
     if (typeof P4UI !== 'undefined' && P4UI.busy) return;
-    const m = $('#modal');
+    const h = UI.takeModal({ onClick: e => {
+      if (!e.target.closest('[data-p9n]')) return;
+      h.close();
+      delete st().p9Notice; delete st().flags.p9Refund; Game.save();
+    } }), m = $('#modal');
     m.innerHTML = '<div class="ribbon px">荷官改版說明</div><div class="away p9-notice"></div><div class="ask-btns"><button class="btn btn-gold px" data-p9n="ok">知道了</button></div>';
     const box = m.querySelector('.p9-notice');
     noticeText(s.p9Notice).forEach(t => { const p = document.createElement('p'); p.textContent = t; box.appendChild(p); });
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    h.show();
     UI.hideHint();
-    const onClick = e => {
-      if (!e.target.closest('[data-p9n]')) return;
-      m.removeEventListener('click', onClick);
-      m.classList.add('hidden'); $('#modalScrim').classList.add('hidden');
-      delete st().p9Notice; delete st().flags.p9Refund; Game.save();
-    };
-    m.addEventListener('click', onClick);
   }
 
   // ================= 按鈕 =================

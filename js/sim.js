@@ -126,6 +126,7 @@ const Sim = (() => {
       if (bigPot) rake *= bigPot === 'royal' ? CONFIG_P4.bigPot.royalRakeMult : CONFIG_P4.bigPot.rakeMult;
     }
     Game.earn(rake);
+    if (typeof Policy !== 'undefined') Policy.earned(rake);   // 今日方針「約多賺」的紀錄（只記數字，不影響收入）
     incomeLog.push([st.clubAgeSec, rake]);
     rakeLog.push([st.clubAgeSec, rake]);
     if (rake > (st.bestHandRake || 0)) st.bestHandRake = rake;
@@ -280,6 +281,37 @@ const Sim = (() => {
       * (typeof Left !== 'undefined' && Left.on() ? Left.offlineStayMult() : 1);   // P13a 沙發回流：平均停留 ×(1 ＋ 0.5 × 回流率)
   }
 
+  // 一張撲克桌「離線一分鐘」的平均值：n 平均在打牌的人數、hs 發牌秒數、rakeHand 每手抽水（離線結算和方針的「約多賺」共用同一條公式）
+  function tableMinute(t, heat, slotM, fameM, codexM) {
+    const pol = typeof Policy !== 'undefined';
+    const tier = Game.tierOf(t);
+    const n = fillLookup(demandD(t, heat, slotM, fameM), tier.minPlayers);
+    const hs = Game.baseHandSec(t);   // P9：看這桌的荷官（代班 12 秒）；不套用事件的發牌效果
+    const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate * (pol ? Policy.potMult(1) : 1), tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM * (pol ? Policy.mult('rake') : 1);
+    return { n, hs, rakeHand };
+  }
+  // 現在這間店，俱樂部秒數 age、又多打了 moreHands 手時，那一分鐘的離線收入和手數（全店合計）。只算、不改任何資料（企劃 20 第 174-5 節，Policy.estimate 用）
+  function offlineRate(age, moreHands) {
+    const st = S(), eff = CONFIG.offline.efficiency, codexM = 1 + Game.codexRakeBonus();
+    const slotM = Game.slotMult(age), fameM = Game.fameMult(st.totalHands + (moreHands || 0));
+    const pol = typeof Policy !== 'undefined';
+    const polD = pol ? Policy.offDemand(age, true) : 1, casD = pol ? Policy.offDemand(age, false) : 1;
+    let sum = 0, hands = 0;
+    st.tables.forEach(t => {
+      const r = tableMinute(t, st.heat, slotM * polD, fameM, codexM);
+      sum += r.rakeHand * (60 / r.hs) * eff;
+      hands += (60 / r.hs) * Math.min(1, r.n / Game.tierOf(t).minPlayers);
+      if (r.n > 0 && typeof Food !== 'undefined') sum += Food.offlineMinute(t, r.n, 1, age, true) * eff;
+    });
+    if (typeof XPoker !== 'undefined' && XPoker.openCount() > 0) { const x = XPoker.offlineMinute(1, st.heat, slotM * polD, fameM, age, eff, true); sum += x.income; hands += x.hands; }
+    if (typeof Casino !== 'undefined') {
+      const ci = Casino.offlineMinute(eff, st.heat, slotM * casD, fameM);
+      Object.keys(ci).forEach(k => { sum += ci[k] || 0; });
+      if (typeof Left !== 'undefined' && Left.on()) sum += Left.offlineMinute(eff, st.heat, slotM * casD, fameM, age);
+    }
+    return { income: sum, hands };
+  }
+
   // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
   // P4：事件的暫時效果、大底池、大戶都不算；圖鑑的永久抽水加成照算
   function offlineCalc(awaySec) {
@@ -327,13 +359,12 @@ const Sim = (() => {
       const slotM = Game.slotMult(age);
       const fameM = Game.fameMult(st.totalHands + hands);
       const polD = pol ? Policy.offDemand(age, true) : 1;
+      let polIn = 0;   // 這一分鐘的撲克桌抽水＋娛樂桌收入（方針「約多賺」的紀錄用）
       st.tables.forEach((t, i) => {
         const tier = Game.tierOf(t);
-        const n = fillLookup(demandD(t, st.heat, slotM * polD, fameM), tier.minPlayers);
-        const hs = Game.baseHandSec(t);   // P9：看這桌的荷官（代班 12 秒）；不套用事件的發牌效果
-        const rakeHand = Math.min(tier.bb * CONFIG.table.potPerPlayerBB * n * CONFIG.table.rakeRate * (pol ? Policy.potMult(1) : 1), tier.bb * CONFIG.table.rakeCapBB) * Game.levelMult(t.tableLevel) * codexM * (pol ? Policy.mult('rake') : 1);
+        const { n, hs, rakeHand } = tableMinute(t, st.heat, slotM * polD, fameM, codexM);
         const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
-        income += inc;
+        income += inc; polIn += inc;
         per[i].income += inc;
         per[i].nSum += n * w; per[i].mins += w;
         if (mg && n > 0 && heat0 !== st.heat) {   // 約多賺＝這桌抽水 ×（1 − 沒信封時的人數 ÷ 現在人數）；已經在離線收益裡，只顯示
@@ -353,15 +384,16 @@ const Sim = (() => {
       });
       if (hasXp) {
         const xo = XPoker.offlineMinute(w, st.heat, slotM * polD, fameM, age, cfg.efficiency);
-        income += xo.income; hands += xo.hands;
+        income += xo.income; hands += xo.hands; polIn += xo.income;
         xo.per.forEach(p => { const r = xper.find(x => x.k === p.k); if (r) { r.income += p.income; r.nSum += p.n; r.mins += p.w; } });
       }
       if (hasCasino) {
         const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM);
-        Object.keys(casino).forEach(k => { casino[k] += ci[k] || 0; });
+        Object.keys(casino).forEach(k => { casino[k] += ci[k] || 0; polIn += ci[k] || 0; });
         // P13a 咖啡甜點櫃：娛樂桌客人點的部分（撲克客人點的在 Food.offlineMinute 裡）
         if (hasLeft) { const ce = Left.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM, age); coffee += ce; food += ce; income += ce; }
       }
+      if (pol) Policy.earned(polIn);            // 時鐘還停在這一分鐘 → 05:00 前的算給前一天那張
       age += dtSec;
       remain -= dtSec;
     }
@@ -441,7 +473,7 @@ const Sim = (() => {
 
   return {
     step, makeGuest, leavers, seatedOf, freeSeats, incomePerSec, offlineCalc, setupNewGame, fastForward, fillLookup, demandD, routeGuest,
-    seatAt, leave, potAddOf, rakeWindow, resetRakeLog, logEV,
+    seatAt, leave, potAddOf, rakeWindow, resetRakeLog, logEV, offlineRate,
     get backgroundFF() { return bgFF; },
   };
 })();

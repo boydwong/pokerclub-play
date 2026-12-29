@@ -291,6 +291,11 @@ const P10UI = (() => {
     row.appendChild(s);
     return row;
   }
+  // 最上面一行：昨天那張約多賺（省下）多少；離線那段還沒結算完、昨天沒選 → 不顯示
+  function prevRow(box) {
+    const t = typeof Sync !== 'undefined' && (!Sync.reconciled || Sync.backing) ? '' : Policy.prevText();
+    if (t) box.appendChild(el('div', 'polprev num', t));
+  }
   // 效果文字：倍率（最後一段）不要被折成兩行
   function fxEl(cls, text) {
     const d = el('div', cls), i = text.lastIndexOf(' ');
@@ -306,10 +311,13 @@ const P10UI = (() => {
     if (p.pick) { openInfo(); return; }
     const { scrim, box } = shell(first ? H().policyFirst : H().policyTitle);
     if (first) box.classList.add('first');
+    prevRow(box);
     box.appendChild(condRow(p));
     const cards = el('div', 'pcards');
     let sel = p.offered.find(id => Policy.isMatch(id)) || null;
+    const est = {};   // 「約多賺」只在打開視窗時算這一次，選卡時記下同一個數字
     p.offered.forEach(id => {
+      est[id] = Policy.estimate(id);
       const c = Policy.cardOf(id), fx = Policy.effectsOf(id);
       const pc = el('div', 'pc');
       pc.dataset.id = id;
@@ -320,6 +328,9 @@ const P10UI = (() => {
       if (fx[0].boosted) gd.appendChild(el('span', 'x15', '（×' + CONFIG_SOCIAL.policy.matchBoost + '）'));
       pc.appendChild(gd);
       pc.appendChild(fxEl('bd', Policy.fxText(fx[1])));
+      const es = el('div', 'polest');   // 「約多賺 3%・圖鑑進度 ×2」只在「・」後面換行
+      Policy.estText(id, est[id]).split('・').forEach((s, i, a) => es.appendChild(el('span', a.length > 1 ? 'nw' : null, s + (i < a.length - 1 ? '・' : ''))));
+      pc.appendChild(es);
       cards.appendChild(pc);
     });
     box.appendChild(cards);
@@ -328,6 +339,7 @@ const P10UI = (() => {
     const later = el('a', 'later', H().policyLater);
     later.setAttribute('role', 'button');
     box.appendChild(later);
+    box.appendChild(el('div', 'pfoot', '以你現在的店估算，實際會有一點出入'));
     box.appendChild(el('div', 'pfoot', '選了今天不能換・明天早上 5:00 換新的'));
     pol = { el: box, scrim, sel, mode: 'pick' };
     const paint = () => {
@@ -340,10 +352,10 @@ const P10UI = (() => {
     go.addEventListener('click', () => {
       if (!pol || !pol.sel) return;
       const id = pol.sel;
-      if (!Policy.choose(id)) { closePolicy(); return; }
+      if (!Policy.choose(id, est[id])) { closePolicy(); return; }
       Game.save();
       closePolicy();
-      UI.toast('今日方針：' + Policy.cardOf(id).name);
+      UI.toast('今日方針：' + Policy.cardOf(id).name + '（' + Policy.pickText() + '）');
       chipKey = '';
     });
     later.addEventListener('click', () => { Policy.later(); Game.save(); closePolicy(); chipKey = ''; });
@@ -355,11 +367,14 @@ const P10UI = (() => {
     if (!id) return;
     const { scrim, box } = shell('今日方針', CARD_ICON[id] || 'env');
     box.classList.add('info');
+    prevRow(box);
     box.appendChild(el('div', 'pinm', '✓ ' + Policy.cardOf(id).name + (Policy.isMatch(id) ? '（' + H().policyTag + '）' : '')));
     box.appendChild(condRow(p));
     const fx = Policy.effectsOf(id);
     box.appendChild(el('div', 'gd2', '好處：' + Policy.fxChange(fx[0])));
     box.appendChild(el('div', 'bd2', '代價：' + Policy.fxChange(fx[1])));
+    box.appendChild(el('div', 'polest2', Policy.pickText()));
+    if (Policy.offOf(id, p.cond)) box.appendChild(el('div', 'polnote', '你不在店裡時，直接用「約多賺」的比例計算'));
     const left = Policy.leftMs(), hh = Math.floor(left / 3600000), mm = Math.floor(left / 60000) % 60;
     box.appendChild(el('div', 'until', '效果' + H().policyUntil + '（還剩 ' + (hh ? hh + ' 小時 ' : '') + mm + ' 分）'));
     const ok = el('button', 'btn btn-gold px polgo', '知道了');
@@ -387,6 +402,7 @@ const P10UI = (() => {
     if (typeof SocialUI !== 'undefined' && SocialUI.visiting) return false;
     if (typeof P8UI !== 'undefined' && P8UI.busy) return false;
     if (typeof Sync !== 'undefined' && !Sync.reconciled && performance.now() - bootAt < 8000) return false;   // 等離線收益先結算
+    if (typeof Sync !== 'undefined' && Sync.backing) return false;   // 切回來、點回來也一樣，先讓「歡迎回來」出來
     return true;
   }
   let checkAcc = 1e9;

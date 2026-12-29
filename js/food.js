@@ -180,7 +180,7 @@ const Food = (() => {
   function build(k) {
     const f = F();
     if (!KINDS.includes(k) || f[k].built || !unlockedOf(k)) return false;
-    if (!Game.spend(buildCost(k))) return false;
+    if (!Game.spendUp(buildCost(k))) return false;
     f[k].built = true; f[k].lv = 1;
     Bus.emit('foodBuild', { kind: k });
     return true;
@@ -188,7 +188,7 @@ const Food = (() => {
   function upgrade(k) {
     const f = F();
     if (!built(k) || f[k].lv >= C().level.max) return false;
-    if (!Game.spend(upCost(k))) return false;
+    if (!Game.spendUp(upCost(k))) return false;
     f[k].lv++;
     Bus.emit('foodUpgrade', { kind: k, lv: f[k].lv });
     return true;
@@ -197,10 +197,10 @@ const Food = (() => {
   // ================= 離線（js/sim.js 每張桌每分鐘呼叫）：對照表人數 × 點餐頻率 × 平均售價 =================
   let offIncome = 0;
   function offlineStart() { offIncome = 0; }
-  function offlineMinute(t, n, w, age) {
+  function offlineMinute(t, n, w, age, dry) {   // dry：只算數字，不記帳（方針試算用）
     if (!on() || !C().countOffline || !built('bar') || !(n > 0)) return 0;
     const inc = n * Game.tierOf(t).bb * perGuestBB(true, age) * capScale(t, age) * w;
-    offIncome += inc;
+    if (!dry) offIncome += inc;
     return inc;
   }
   const offlineTotal = () => offIncome;

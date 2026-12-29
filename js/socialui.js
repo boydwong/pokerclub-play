@@ -65,7 +65,7 @@ const SocialUI = (() => {
   let rnOpen = false;
   function openRename() {
     const s = st(), R = CONFIG_CHARS.rename, max = R.clubMaxUnits;
-    const m = $('#modal');
+    const h = UI.takeModal({ cls: 'rn', onClick, onLost: () => { rnOpen = false; } }), m = $('#modal');
     m.innerHTML = `
       <div class="ribbon px rn-rib"><canvas class="pxicon" data-icon="pen" width="12" height="12"></canvas>幫俱樂部取名字</div>
       <div class="rn-sub">會顯示在招牌、排行榜，好友也看得到</div>
@@ -73,7 +73,6 @@ const SocialUI = (() => {
       <div class="rn-line"><span class="rn-msg"></span><span class="rn-cnt num"></span></div>
       <button class="rn-restore" data-rn="restore"></button>
       <div class="rn-btns"><button class="btn btn-ghost px" data-rn="cancel">取消</button><button class="btn btn-felt px" data-rn="ok">確定</button></div>`;
-    m.classList.add('rn');
     SocialPx.paint(m);
     const inp = m.querySelector('.rn-in'), msg = m.querySelector('.rn-msg'), cnt = m.querySelector('.rn-cnt'), ok = m.querySelector('[data-rn=ok]'), box = m.querySelector('.rn-box');
     const restoreBtn = m.querySelector('[data-rn=restore]');
@@ -109,7 +108,7 @@ const SocialUI = (() => {
     inp.addEventListener('input', () => { badShown = false; refresh(); });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(); } });
     function submit() {
-      if (ok.disabled) return;
+      if (ok.disabled || !h.alive()) return;
       const r = Social.rename(inp.value);
       if (!r.ok) { if (r.err === 'bad') badShown = true; refresh(); return; }
       close();
@@ -124,15 +123,8 @@ const SocialUI = (() => {
       else if (a === 'ok') submit();
       else if (a === 'restore' && !b.disabled) { Social.restore(); close(); done(Social.clubName()); }
     }
-    function close() {
-      m.removeEventListener('click', onClick);
-      m.classList.add('hidden'); m.classList.remove('rn');
-      $('#modalScrim').classList.add('hidden');
-      rnOpen = false;
-    }
-    m.addEventListener('click', onClick);
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    function close() { h.close(); rnOpen = false; }
+    h.show();
     UI.hideHint();
     rnOpen = true;
     refresh();
@@ -649,7 +641,7 @@ const SocialUI = (() => {
       drawTop();
       bindMap(map);
       clearInterval(V.timer);
-      V.timer = setInterval(() => { if (V && !document.hidden) { V.tick++; paintMap(); if (typeof RaidUI !== 'undefined' && V.state === 'ok' && V.kk !== RaidUI.kickKey()) drawTop(); } }, CONFIG.social.visitFrameMs);
+      V.timer = setInterval(() => { if (V && !document.hidden && !Tab.idle) { V.tick++; paintMap(); if (typeof RaidUI !== 'undefined' && V.state === 'ok' && V.kk !== RaidUI.kickKey()) drawTop(); } }, CONFIG.social.visitFrameMs);
       paintMap();
     }
     SocialPx.paint(r);
@@ -1138,7 +1130,7 @@ const SocialUI = (() => {
     if (!f) return false;
     const h = typeof Help !== 'undefined' && Help.on() ? Help.S() : null;
     const lent = !!(h && ((h.lend && h.lend.toUid === uid) || (h.guest && h.guest.from === uid)));
-    const m = $('#modal');
+    const h2 = UI.takeModal({ cls: 'del', scrim: 'del', onClick }), m = $('#modal');
     m.innerHTML = `<h3>要刪除這位好友嗎？</h3><div class="who"></div>
       <p>刪除後你們<b>兩邊都不再是好友</b>${lent ? '（借出、借來的荷官會提早回去）' : ''}。對方<b>不會收到通知</b>。之後想再當好友，要重新送申請。</p>
       <div class="row2"><button class="btn btn-ghost px" data-del="no">取消</button><button class="btn btn-red px" data-del="yes">刪除</button></div>`;
@@ -1147,23 +1139,19 @@ const SocialUI = (() => {
     t.appendChild(el('div', 'id', f.name + '・ID ' + fmtId(f.id)));
     who.append(avEl(f), t);
     SocialPx.paint(m);
-    m.classList.add('del');
-    const close = () => { m.removeEventListener('click', onClick); m.classList.add('hidden'); m.classList.remove('del'); $('#modalScrim').classList.add('hidden'); $('#modalScrim').classList.remove('del'); };
     async function onClick(e) {
       const b = e.target.closest('[data-del]');
       if (!b) return;
-      close();
+      h2.close();
       if (b.dataset.del !== 'yes') return;
       if (typeof HelpUI !== 'undefined') HelpUI.closeCard();
+      if (Social.friends.list && !Social.friends.list.some(x => x.uid === uid)) { UI.toast('「' + f.ownerName + '」已經不在好友名單裡了'); UI.refreshSheet(); return; }   // 視窗開著時已經刪掉了
       try { await Social.unfriend(uid); UI.toast('已刪除好友「' + f.ownerName + '」', 'mute'); }   // 不慶祝、灰框
       catch (err) { UI.toast('刪除失敗，請稍後再試'); }
       if (V && V.uid === uid) drawTop();
       builtKey = '';
     }
-    m.addEventListener('click', onClick);
-    $('#modalScrim').classList.add('del');
-    $('#modalScrim').classList.remove('hidden');
-    m.classList.remove('hidden');
+    h2.show();
     UI.hideHint();
     return true;
   }

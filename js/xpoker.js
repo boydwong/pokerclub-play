@@ -222,6 +222,7 @@ const XPoker = (() => {
       if (bigPot) rake *= bigPot === 'royal' ? CONFIG_P4.bigPot.royalRakeMult : CONFIG_P4.bigPot.rakeMult;
     }
     Game.earn(rake);
+    if (typeof Policy !== 'undefined') Policy.earned(rake);   // 今日方針「約多賺」的紀錄
     Sim.logEV(rake);
     if (rake > (s.bestHandRake || 0)) s.bestHandRake = rake;
     const bbj = bbjJoin(t) && jpOn() ? Jackpot.onHandOmaha(t, seated, t.variant) : null;
@@ -290,7 +291,8 @@ const XPoker = (() => {
       * stayBonus(t) * V(t).stayMult * attract(t) * (Left.offlineStayMult ? Left.offlineStayMult() : 1);   // 沙發回流同撲克桌
   }
   // 一格（w 分鐘）：回傳 { income, hands, per:[{ k 位置, income, n }] }
-  function offlineMinute(w, heat, slotM, fameM, age, eff) {
+  // dry：只算數字，不動手數、彩池（方針「約多賺」試算用）
+  function offlineMinute(w, heat, slotM, fameM, age, eff, dry) {
     const out = { income: 0, hands: 0, per: [] };
     const pol = typeof Policy !== 'undefined';
     const codexM = 1 + Game.codexRakeBonus();
@@ -306,6 +308,7 @@ const XPoker = (() => {
       if (n > 0) {
         const h = (60 / hs) * Math.min(1, n / minP) * w;
         out.hands += h;
+        if (dry) return;
         t.hands += h;
         if (bbjJoin(t) && jpOn()) Jackpot.offlineMinuteOmaha(t, n, h, age, t.variant);
       }

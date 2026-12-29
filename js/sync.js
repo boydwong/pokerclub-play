@@ -25,6 +25,7 @@ const Sync = (() => {
   let retryTimer = null;
   let started = false;
   let settledOnce = false;     // 這次開遊戲已經用伺服器時間結算過離線收益（更新公告要等這個，才不會被「歡迎回來」蓋掉又跳回來）
+  let backAt = 0;              // 剛回來（切回前景、點回來）、離開那段還沒結算完；0＝沒有在等
   let hiddenAt = 0, hiddenPerf = 0;   // 切到背景的時間（判斷要不要重新比對雲端）
 
   // ---- 離開一段時間後結算：超過門檻用離線算法（會跳彈窗），太短就直接照常模擬補上 ----
@@ -45,6 +46,7 @@ const Sync = (() => {
     const now = Cloud.serverEstimate();
     if (now == null) return;               // 還沒拿到伺服器時間：先不結算
     const s = st();
+    backAt = 0;
     settledOnce = true;                    // 下面同步跑完（要跳的離線收益彈窗會在這裡就跳出來）
     if (s.simServerTime == null) { s.simServerTime = now; return; }  // 新遊戲或舊存檔：從現在開始算
     const away = (now - s.simServerTime) / 1000;
@@ -817,7 +819,7 @@ const Sync = (() => {
     const wait = Math.max(A.buySaveSec * 1000, lastBuyUp + A.buySaveGapSec * 1000 - performance.now());
     buyTimer = setTimeout(() => {
       buyTimer = null;
-      if (!reconciled || document.hidden) return;                                  // 切背景時已經送過；還沒比對完的話，比對完會送
+      if (!reconciled || document.hidden || Tab.resting) return;                   // 切背景（或太久沒碰停住）時已經送過；還沒比對完的話，比對完會送
       if (lastCloudTry > boughtAt && lastCloudSave >= lastCloudTry) return;        // 買完之後剛好輪到每分鐘那次、已經送到了
       lastBuyUp = performance.now();
       uploadNow();
@@ -826,13 +828,13 @@ const Sync = (() => {
 
   // ---- 一輪連線流程：登入 → 伺服器時間 → 比對 → 結算；失敗就等下次重試 ----
   async function step() {
-    if (busy || deleting || Gate.halted || Tab.check()) return;
+    if (busy || deleting || Gate.halted || Tab.check() || Tab.resting) return;   // P13k：太久沒碰停住時不連線、不結算，回來時 onVisible 會重跑
     busy = true;
     try {
       await Cloud.ensureUser();
       if (!Cloud.synced || resync) { await Cloud.serverNow(); resync = false; }
       if (!reconciled) await reconcile();
-      if (reconciled) settle();              // 先比對完才結算（比對可能改用別台的進度）
+      if (reconciled && !Tab.resting) settle();   // 先比對完才結算（比對可能改用別台的進度）；跑到一半停住了 → 留到回來時一次算
       cloudError = '';
       if (reconciled) { flushBak(); playerTick(); fixTick(); }   // T12 補送備份、T4 玩家摘要、T14 補償單（自己會控制次數，失敗不影響遊戲）
     } catch (e) {
@@ -861,7 +863,7 @@ const Sync = (() => {
         flushBak(); playerTick(); fixTick();
       }
     }, A.retrySec * 1000);
-    window.addEventListener('online', () => step());
+    window.addEventListener('online', () => { if (!document.hidden) step(); });   // 在背景就等切回來：一段離開的時間只結算一次
   }
 
   // 切回前景：背景夠久就先重新讀雲端比對（別台可能玩過），比對完再用伺服器時間結算
@@ -869,6 +871,7 @@ const Sync = (() => {
   async function onVisible() {
     if (deleting) return;
     resync = true;
+    backAt = performance.now();
     if (!reconciled || busy) { reconciled = false; step(); return; }   // 還沒比對過、或正在忙：交給 step（比對完才結算）
     busy = true;                             // 判斷期間不讓別的同步插進來
     const limit = A.recheckHiddenSec * 1000;
@@ -1012,7 +1015,7 @@ const Sync = (() => {
       text: dataGone
         ? '雲端存檔已刪除。為了安全，刪除帳號前要再登入一次 Google。'
         : '為了安全，刪除帳號前要再登入一次 Google。驗證完成才會開始刪除，在那之前什麼都不會動。',
-      err, okText: '重新驗證', cancelText: '取消刪除',
+      err, okText: '重新驗證', cancelText: '取消刪除', must: true,   // 沒回答的話 deleting 會一直鎖著
       onOk: () => {
         let p;
         try { p = Cloud.reauth(); } catch (e) { p = Promise.reject(e); }
@@ -1080,5 +1083,6 @@ const Sync = (() => {
     bindGoogle, switchAccount, signOut, deleteAccount, status, maskEmail, debugCloudCopy, spent, fixApply, fixRefuse, lostIn, rawLost,
     _t: { lostUp, openStr, bakDoc, playerDoc, spentSinceSync, flushBak, playerTick, keepPrev, fixTick },   // 測試用
     get reconciled() { return reconciled; },
+    get backing() { return backAt > 0 && performance.now() - backAt < 8000; },   // 剛回來、離開那段的收入還沒算（最多等 8 秒；沒網路就不等了）
   };
 })();
