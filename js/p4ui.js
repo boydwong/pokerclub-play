@@ -134,9 +134,15 @@ const P4UI = (() => {
     Px.box(c, 6, H - 6, 34, 6, '#3C2414'); c.fillStyle = '#7A4A28'; for (let i = 8; i < 38; i += 4) c.fillRect(i, H - 4, 2, 4);
     const t = P.table != null ? st().tables[P.table] : null;
     const tb = { cx: 112, cy: 40, state: t && t.state !== 'playing' ? 'wait' : 'run', game: 'holdem', seated: [], guests: {}, dealer: (() => { const d = t && typeof Dealers !== 'undefined' && Dealers.on() ? Dealers.atTable(P.table) : null; return d ? Px.dealerLook(d.id) : Px.tempDealerLook((P.table || 0) + 1); })() };   // P9：那桌的荷官本人
+    if (t) { tb.tier = t.tierId; tb.trim = Px.trimOf(t.tableLevel); }   // A4：和地圖上那張桌同樣的桌布、桌邊
     const seated = t ? t.guests.filter(g => g.phase !== 'walkIn') : [];
+    tb.patience = {}; tb.leaving = {};   // 等人的桌（state 'wait'）畫圖要讀耐心條，沒給會丟錯（舊版症狀：插圖空白、桌號標籤不見、背景沒變暗、後面的按鈕還點得到）
+    const full = t ? CONFIG.guest.patienceSec * Game.patienceBonus(t) : 0;
     (seated.length ? seated : [{ seat: 1, typeId: 'clerk', seed: 11 }, { seat: 4, typeId: 'teacher', seed: 12 }, { seat: 6, typeId: 'driver', seed: 13 }]).forEach(g => {
       tb.seated.push(g.seat);
+      const pr = g.patienceLeft != null && full > 0 ? g.patienceLeft / full : 1;
+      tb.patience[g.seat] = isFinite(pr) ? Math.max(0, Math.min(1, pr)) : 1;
+      if (g.phase === 'giveup') tb.leaving[g.seat] = true;
       tb.guests[g.seat] = g.typeId ? Px.typedLook(g.typeId, g.seed % 100000) : Px.makeGuest(g.seed % 100000);
     });
     Px.drawRug(c, tb.cx, tb.cy); Px.drawTable(c, tb, null);
@@ -159,6 +165,8 @@ const P4UI = (() => {
     const d = P.dealer || (P.table != null && typeof Dealers !== 'undefined' && Dealers.on() && Dealers.atTable(P.table) ? Dealers.atTable(P.table).id : null);
     if (d && typeof Dealers !== 'undefined' && Dealers.byId(d)) o.dealer = d;   // 被開除 → 代班荷官
     if (P.guest) o.guest = P.guest;
+    const t = P.table != null ? st().tables[P.table] : null;
+    if (t) { o.tier = t.tierId; o.trim = Px.trimOf(t.tableLevel); }   // A4：指定了哪一桌，插圖的德州桌就照那桌的桌布、桌邊
     if (P.casino) o.felt = ({ bac: 'baccarat', bj: 'blackjack', sg: 'sg', nn: 'nn' })[P.casino];
     return o;
   }
@@ -198,13 +206,16 @@ const P4UI = (() => {
   function openCard() {
     const P = on() && st().events.pending;
     if (!P || cardOpen) return;
+    const html = cardHtml();   // 先把卡片內容算好：這步丟錯的話，信封還在、cardOpen 不會卡成 true（才不會擋住別的視窗）
     UI.closeSheet(); UI.hideHint();
     cardOpen = true; flipping = false;
     st().flags.envTipSeen = true;
     const card = $('#p4Card');
     card.className = 'evcard px';
-    card.innerHTML = cardHtml();
-    card.querySelector('.ev-tagslot').outerHTML = drawCardPic(card.querySelector('.ev-pic'), P4.cardOf(P.id), P);
+    card.innerHTML = html;
+    let tag = '';
+    try { tag = drawCardPic(card.querySelector('.ev-pic'), P4.cardOf(P.id), P); } catch (e) { tag = ''; /* 插圖畫失敗：卡片和選項照樣打開，只是沒有插圖 */ }
+    card.querySelector('.ev-tagslot').outerHTML = typeof tag === 'string' ? tag : '';
     if (typeof CardPx !== 'undefined') { try { CardPx.paint(card.querySelector('.ev-pic'), P.id, picOpts(P), 2); } catch (e) { /* 新插圖畫失敗就留舊插圖 */ } }
     $('#p4Scrim').classList.remove('hidden');
     updateEnv();
@@ -377,11 +388,11 @@ const P4UI = (() => {
   function fameSheetHtml() {
     const s = st(), lv = s.fameTierLv, pr = P4.nextTierProgress();
     const rows = C().fameTiers.map((f, i) => {
-      const n = i + 1, cls = n < lv ? 'done' : n === lv ? 'cur' : n === lv + 1 ? '' : 'lock2';
+      const n = i + 1, cls = n < lv ? 'done' : n === lv ? 'cur' : n === lv + 1 ? 'next' : 'lock2';
       let right;
       if (n < lv) right = '<span style="color:var(--ok)">已達成</span>';
       else if (n === lv) right = '<span style="color:var(--brass-light)">目前</span>';
-      else if (n === lv + 1 && pr) right = `<span style="color:var(--wait)">下一段</span><div class="lv-need">手數 ${Fmt.num(pr.hands[0])} / ${Fmt.num(pr.hands[1])}<br>桌子 ${pr.tables[0]} / ${pr.tables[1]}</div><div class="meter"><i style="width:${(pr.ratio * 100).toFixed(1)}%"></i></div>`;
+      else if (n === lv + 1 && pr) right = `<span style="color:var(--wait)">下一段</span><div class="lv-need"><span>手數 ${Fmt.num(pr.hands[0])} / ${Fmt.num(pr.hands[1])}</span><span>桌子 ${pr.tables[0]} / ${pr.tables[1]}</span></div><div class="meter"><i style="width:${(pr.ratio * 100).toFixed(1)}%"></i></div>`;
       else right = '<span style="color:#8A6E55">未開放</span>';
       return `<div class="lvrow px ${cls}"><canvas class="lvb" data-t="${i}" width="12" height="12"${n > lv + 1 ? ' style="filter:grayscale(1) brightness(.6)"' : ''}></canvas>
         <div><div class="ln"><b class="num">Lv.${n}</b>${f.name}</div><div class="lu">${TIER_UNLOCK[i] || ''}${fameNext(n)}</div></div><div class="st num">${right}</div></div>`;

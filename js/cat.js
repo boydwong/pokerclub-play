@@ -42,7 +42,7 @@ const Cat = (() => {
         Object.keys(x.nick).slice(0, 20).forEach(id => {
           const v = x.nick[id];
           if (!breed(id) || !ownedIn(c, id) || typeof v !== 'string' || typeof Names === 'undefined') return;
-          const r = Names.check(v, C().nickMaxUnits, false);
+          const r = Names.check(v, C().nickMaxUnits);
           if (!r.err && r.name && !Object.values(c.nick).includes(r.name)) c.nick[id] = r.name;
         });
       }
@@ -104,7 +104,7 @@ const Cat = (() => {
 
   // ================= 改名（企劃 152-1：1～12 格、免費不限次數、不雅字檢查、貓和貓不能同名；和荷官、客人同名可以）=================
   function checkName(raw, id) {
-    const r = Names.check(raw, C().nickMaxUnits, false);
+    const r = Names.check(raw, C().nickMaxUnits);
     if (!r.err && roster().some(x => x.id !== id && x.name.toLowerCase() === r.name.toLowerCase())) r.err = 'dup';
     return r;
   }
@@ -126,7 +126,7 @@ const Cat = (() => {
     const ids = shownIds().filter(id => breed(id)).slice(0, C().maxShown);
     if (!ids.length) return '';
     const nk = D().nick || {}, id = ids.find(x => nk[x]);
-    const r = id && typeof Names !== 'undefined' ? Names.check(nk[id], C().nickMaxUnits, false) : null;   // 上傳前再檢查一次（存檔被改過也不會傳出奇怪的名字）
+    const r = id && typeof Names !== 'undefined' ? Names.check(nk[id], C().nickMaxUnits) : null;   // 上傳前再檢查一次（存檔被改過也不會傳出奇怪的名字）
     return ';c' + ids.map(x => breed(x).code).join('.') + (r && !r.err ? ';n' + breed(id).code + encName(r.name) : '');
   }
   // 名字 → 小寫英數（firestore.rules 的新段落只准 0-9a-z.、一段最多 30 字；改規則要老闆手動發布，所以不改）
@@ -152,7 +152,7 @@ const Cat = (() => {
     lf.split(';').slice(1).forEach(seg => {
       const m = /^n([0-9a-z])([0-9a-z]{2,24})$/.exec(seg), b = m && byCode(m[1]);
       if (!b || out[b.id]) return;
-      const r = Names.check(decName(m[2]), C().nickMaxUnits, false);
+      const r = Names.check(decName(m[2]), C().nickMaxUnits);
       if (!r.err) out[b.id] = r.name;
     });
     return out;

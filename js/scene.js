@@ -299,9 +299,39 @@ const Scene = (() => {
     return d ? Px.dealerLook(d.id) : Px.tempDealerLook(i + 1);
   }
 
+  // ---- A4 牌桌小動畫（升盲注、換桌邊、開新桌；美術規範 31-4）----
+  // 只是畫面：桌子的等級當下就換了，這裡只記「哪張桌、播哪一種、幾點開始」，不存檔、不擋點擊。一張桌只記一筆，新的蓋掉舊的
+  // 用桌子物件當鑰匙：換存檔（雲端、離線結算）就是新的物件，不會把別份進度的動畫播出來
+  let tableFx = new WeakMap();
+  const tableFxClear = () => { tableFx = new WeakMap(); };
+  // 現在這張桌播到第幾格（用時間算，不看 tick）；沒在播或播完了＝null
+  function tableFxOf(t) {
+    const f = tableFx.get(t);
+    if (!f) return null;
+    const k = Math.floor((performance.now() - f.t0) / CONFIG.table.fxFrameMs);
+    if (k >= 0 && k < Px.FX_LEN[f.kind]) return { kind: f.kind, from: f.from, k };
+    tableFx.delete(t);
+    return null;
+  }
+  // 看不到地圖時（切到背景、停住、正在參觀別人的店）不記，回來就是新樣子，不補播
+  const mapUnseen = () => document.hidden || (typeof Tab !== 'undefined' && Tab.idle) || (typeof SocialUI !== 'undefined' && !!SocialUI.visiting);
+  function playTableFx(t, kind, from) {
+    const T = st().tables;
+    if (reducedMotion || mapUnseen() || !T.includes(t)) return;   // 不在 T 裡＝左欄的奧馬哈、短牌：維持自己的樣子
+    if (!tableFxOf(t) && T.filter(tableFxOf).length >= CONFIG.table.fxMaxAtOnce) return;
+    tableFx.set(t, { kind, from, t0: performance.now() });
+  }
+  // 這張桌子的「桌身」現在會不會自己動：'fx' 小動畫播放中、'glint' 金邊閃光、null 不會動（之後做地圖省電用；客人、荷官的待機動作不算）
+  function tableMoving(i) {
+    const t = st().tables[i];
+    if (!t) return null;
+    return tableFxOf(t) ? 'fx' : !reducedMotion && Px.trimOf(t.tableLevel) === 3 ? 'glint' : null;
+  }
+
   // 把一張桌子的遊戲資料轉成畫圖用的樣子
   function tableView(t, i) {
-    const v = { cx: TABLE_CX, cy: slotCy(i), state: t.state === 'playing' ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: dealerLookAt(i) };
+    const v = { cx: TABLE_CX, cy: slotCy(i), state: t.state === 'playing' ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {}, dealer: dealerLookAt(i),
+      tier: t.tierId, trim: Px.trimOf(t.tableLevel), fx: tableFxOf(t), still: reducedMotion };
     const full = CONFIG.guest.patienceSec * Game.patienceBonus(t);
     t.guests.forEach(g => {
       if (g.phase === 'walkIn') return;
@@ -1471,6 +1501,12 @@ const Scene = (() => {
     onLeftTap = opts.onLeftTap; onMapAct = opts.onMapAct;   // P13a
     if (typeof Bus !== 'undefined') {
       Bus.on('leftBuilt', e => leftBuilt(e.phase));
+      // A4 牌桌小動畫（事件發出時等級已經加好了，所以原本的盲注＝現在 − 1）
+      Bus.on('tierUp', e => playTableFx(e.table, 'tier', e.table.tierId - 1));
+      Bus.on('milestone', e => { if (CONFIG.table.trimAt.includes(e.level)) playTableFx(e.table, 'trim'); });
+      Bus.on('buyTable', e => playTableFx(e.table, 'new'));
+      Bus.on('rest', tableFxClear);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) tableFxClear(); });
       Bus.on('leftFac', () => { render(); });
       Bus.on('coffeeSold', e => {
         if (e.kind === 'sg' || e.kind === 'nn') { if (LW()) floatText(84 - LW() + 10, leftCasTop(e.kind) - 6, '+' + Fmt.round(e.amt), 'food'); return; }   // P13b 左欄
@@ -1501,6 +1537,7 @@ const Scene = (() => {
     LW, get xo() { return xo; }, snapX, leftPing, leftPoint, atLeft, BAND_H, wingGeom, focusXp, xpFloat, xpView,   // P13c
     svipCy: () => (Left.on() ? xpCy('svip') : null),   // P13i 天字號桌在左欄的 cy（不在左欄上＝null）   // P13a 左側擴建
     init, frame, render, resize, bigPot, pathToSeat, pathToDoor, rakeFloat, fullFloat, bigText, floatText,
+    tableView, tableFxOf, tableMoving,   // A4 牌桌長相
     focusTable, unfocus, scrollToEmptySlot, toScreen, tablePoint, emptyPoint, seatPos, slotCy,
     pathSeatToSeat, addOverlay, hitTable, hitGuest, TABLE_CX,   // P10a
     movers, AISLE_X, get tick() { return tick; },      // P11a 老闆巡桌

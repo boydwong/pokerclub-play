@@ -36,37 +36,38 @@ const Names = (() => {
   }
   let badList = null;
   const bads = () => badList || (badList = (typeof BAD_WORDS !== 'undefined' ? BAD_WORDS : []).map(norm).filter(Boolean));
+  // club＝true：連冒充官方的名字一起擋（取名一律用這種；意見回報的內文只看不雅字）
   function isBad(s, club) {
     const n = norm(s);
     if (bads().some(w => n.includes(w))) return true;
-    if (!club) return false;
-    // 中文保留字：包含比對；英文保留字：整個單字比對（Big Money、Bigmac 不誤擋），整串去符號後等於保留字也擋（G.M.）
-    const low = flat(s).toLowerCase();
-    const sym = R().allowedSymbols;
-    const stripped = [...low].filter(c => c !== ' ' && !sym.includes(c)).join('');
-    return R().clubReserved.some(w => {
-      const k = toHalf(String(w)).toLowerCase();
-      if (!/^[a-z]+$/.test(k)) return n.includes(norm(w));
-      return new RegExp('(^|[^a-z])' + k + '([^a-z]|$)').test(low) || stripped === k;
-    });
+    return !!club && isReserved(s);
   }
-  // 檢查：回傳 { name: 整理後的名字, err: ''|'empty'|'char'|'long'|'bad' }
-  function check(raw, max, club) {
+  // 冒充官方的名字：規則見企劃 176-5
+  const WORDS = /[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+/g;
+  function isReserved(s) {
+    const f = flat(s), L = R().leetMap, { zh, en } = R().reserved;
+    const solid = f.replace(/[\s\p{P}\p{S}]/gu, '').toLowerCase();
+    if (zh.some(w => solid.includes(w)) || en.includes(solid)) return true;
+    if ((f.match(WORDS) || []).some(w => en.includes(w.toLowerCase()))) return true;
+    return f.toLowerCase().split(/[^a-z0-9]+/).some(w => en.includes([...w].map(c => L[c] || c).join('')));
+  }
+  // 檢查：回傳 { name: 整理後的名字, err: ''|'empty'|'char'|'long'|'bad' }。所有取名都走這裡：店名、老闆、荷官、店員、貓
+  function check(raw, max) {
     const name = clean(raw);
     let err = '';
     if (!name) err = 'empty';
     else if (!charOk(name)) err = 'char';
     else if (units(name) > max) err = 'long';
-    else if (isBad(name, club)) err = 'bad';
+    else if (isBad(name, true)) err = 'bad';
     return { name, err };
   }
-  const checkClub = raw => check(raw, R().clubMaxUnits, true);
+  const checkClub = raw => check(raw, R().clubMaxUnits);
   // ---- 別人的名字（P13j-1）：別人的名字顯示前一律再檢查一次 ----
   // 所有「來自別人」的店名、老闆暱稱都走 others()，不要在別的地方另外寫一份。只管顯示，不拿來比對身分。
   // 中性名字：「玩家 1234」（對方遊戲 ID 後 4 碼）；沒有正確的 8 位數 ID 就只寫「玩家」
   const neutral = id => R().othersNeutral + (typeof id === 'string' && /^[1-9][0-9]{7}$/.test(id) ? ' ' + id.slice(-4) : '');
   // 老闆暱稱：和自己取暱稱同一套（js/avatar.js setNick：12 格＋保留字）
-  const checkOwner = raw => check(raw, typeof CONFIG_SOCIAL !== 'undefined' && CONFIG_SOCIAL.avatar ? CONFIG_SOCIAL.avatar.nickMaxUnits : R().staffMaxUnits, true);
+  const checkOwner = raw => check(raw, typeof CONFIG_SOCIAL !== 'undefined' && CONFIG_SOCIAL.avatar ? CONFIG_SOCIAL.avatar.nickMaxUnits : R().staffMaxUnits);
   // kind：'club' 店名（預設）｜'owner' 老闆暱稱。合格回傳名字，不合格回傳中性名字（重複檢查結果不變）
   function others(raw, id, kind) {
     if (typeof raw !== 'string' || !raw || raw.length > 80) return neutral(id);   // 太長的不用整理，直接換掉
@@ -88,11 +89,23 @@ const Names = (() => {
     const c = typeof d.clubName === 'string' ? checkClub(d.clubName) : null;
     s.clubName = c && !c.err ? c.name : null;
     s.clubNameChangedAt = typeof d.clubNameChangedAt === 'number' && Number.isFinite(d.clubNameChangedAt) && d.clubNameChangedAt > 0 ? d.clubNameChangedAt : null;
+    if (c && c.err && typeof d.clubName === 'string' && d.clubName.trim()) s.clubNameChangedAt = null;   // 店名被清掉：改名冷卻一起清，玩家才能馬上取新名字
     s.gameId = typeof d.gameId === 'string' && /^[1-9][0-9]{7}$/.test(d.gameId) ? d.gameId : null;
     s.gameIdUid = s.gameId && typeof d.gameIdUid === 'string' && d.gameIdUid ? d.gameIdUid.slice(0, 128) : null;
     if (!s.gameIdUid) s.gameId = null;
   }
-  return { clean, units, fit, charOk, norm, isBad, check, checkClub, neutral, others, newTag, ownerName, defaultClub, clubName, sanitizeState };
+  // 打開自己的存檔時（Game.load）：d＝存檔原文、s＝清洗後。有名字被清掉 → 記下來，畫面有空時提示一次（js/ui.js checkNameNote）
+  let dropped = false;
+  function noteDropped(d, s) {
+    const obj = v => (v && typeof v === 'object' ? v : {}), was = v => typeof v === 'string' && !!v.trim();
+    const cats = obj(obj(d.cats).nick), kept = obj(obj(s.cats).nick), own = Array.isArray(s.dealers) ? s.dealers : [];
+    dropped = (was(d.clubName) && !s.clubName)
+      || (was(obj(d.avatar).nick) && isBad(d.avatar.nick, true) && !obj(s.avatar).nick)
+      || (Array.isArray(d.dealers) ? d.dealers : []).some(x => x && was(x.nick) && own.some(o => o.id === x.id && !o.nick))
+      || Object.keys(obj(d.staffNick)).some(k => was(d.staffNick[k]) && obj(s.staffNick)[k] === null)
+      || Object.keys(cats).some(k => was(cats[k]) && isBad(cats[k], true) && !kept[k]);
+  }
+  return { get dropped() { return dropped; }, seeDropped: () => { dropped = false; }, noteDropped, isReserved, clean, units, fit, charOk, norm, isBad, check, checkClub, neutral, others, newTag, ownerName, defaultClub, clubName, sanitizeState };
 })();
 
 // ================= 社交（遊戲 ID、公開資料、排行榜、好友）=================
@@ -225,7 +238,7 @@ const Social = (() => {
     const on = typeof Dealers !== 'undefined' && Dealers.on();
     const nm = d => {
       if (!d) return '';
-      const r = Names.check(Dealers.nameOf(d), CONFIG_CHARS.rename.staffMaxUnits, false);
+      const r = Names.check(Dealers.nameOf(d), CONFIG_CHARS.rename.staffMaxUnits);
       return r.err ? '' : r.name;
     };
     const poker = s.tables.slice(0, 8).map((t, i) => on ? nm(Dealers.atTable(i)) : '');
@@ -291,7 +304,7 @@ const Social = (() => {
   function parseDn(v) {
     if (typeof v !== 'string' || v.length > 300) return null;
     const max = CONFIG_CHARS.rename.staffMaxUnits;
-    const one = x => { const r = Names.check(x, max, false); return r.err ? '' : r.name; };
+    const one = x => { const r = Names.check(x, max); return r.err ? '' : r.name; };
     const [p, c] = v.split(';');
     const cs = String(c || '').split('|');
     return { poker: String(p || '').split('|').slice(0, 8).map(one), bj: one(cs[0] || ''), bac: one(cs[1] || '') };

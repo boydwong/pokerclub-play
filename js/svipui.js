@@ -194,7 +194,7 @@ const SvipUI = (() => {
     if (Svip.isOpen()) return `${head(nm, 'bSub', '營業中')}<p class="sheet-p">已經開了。</p>`;
     if (!can) {
       const rows = Svip.condsOf().map(c => `<div class="${c.ok ? 'ok' : ''}"><span class="ck">${c.ok ? '✓' : ''}</span>${esc(c.n)}${c.id !== 'open' && c.v ? `<span class="nv">${c.ok ? esc(c.v) : '現在 ' + esc(c.v)}</span>` : ''}</div>`).join('');
-      return `${head(nm, 'bSub', '還沒開放・左欄第 ' + slotNo() + ' 格')}<div class="buy-desc">${esc(T().svOpenLock)}</div><div class="chk num">${rows}</div>`;
+      return `${head(nm, 'bSub', '還沒開放・左欄第 ' + slotNo() + ' 格')}<div class="buy-desc">${esc(T().svOpenLock)}</div><div class="svchk num">${rows}</div>`;
     }
     const bb = Svip.bbNow(1);
     return `${head(nm, 'bSub', '空位・左欄第 ' + slotNo() + ' 格')}<div class="buy-desc">${T().svDesc}</div>
@@ -209,14 +209,14 @@ const SvipUI = (() => {
   }
   function lvRow() {
     const L = C().level, lv = Svip.S.lv;
-    return `<div class="lvrow num">${L.decor.map((n, i) => `<div class="${i + 1 === lv ? 'on' : ''}">Lv${i + 1}<b>${esc(n)}</b></div>`).join('')}</div>`;
+    return `<div class="sv-lvrow num">${L.decor.map((n, i) => `<div class="${i + 1 === lv ? 'on' : ''}">Lv${i + 1}<b>${esc(n)}</b></div>`).join('')}</div>`;
   }
   function tableBuild() {
     const nm = C().name, P9 = typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on();
     return `${head(nm, 'svSub', '')}
       <div class="sv-now"><div class="l1"><span data-k="svSt"></span><span class="num" data-k="svCnt"></span></div><div class="bar"><i data-k="svBar" style="width:0"></i></div><div class="l2" data-k="svL2"></div></div>
       <div class="sec">這場店收到的錢（誰贏誰輸，店都不會虧）</div>
-      <div class="inc num"><div>場地費<b data-k="svFee"></b></div><div>抽水<b data-k="svRake"></b></div><div>大底池打賞<b data-k="svTip"></b></div></div>
+      <div class="svinc num"><div>場地費<b data-k="svFee"></b></div><div>抽水<b data-k="svRake"></b></div><div>大底池打賞<b data-k="svTip"></b></div></div>
       <div class="sv-sum"><span data-k="svSumK">這場合計</span><b class="num" data-k="svSum"></b></div>
       <div class="sec">今晚的大戶</div><div class="ply" data-k="svPly"></div>
       <div class="sec">本店最大底池</div><div class="rec">${CRN2}<div data-k="svRec"></div></div>

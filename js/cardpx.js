@@ -35,11 +35,15 @@ const CardPx = (() => {
   }
   // 前景大桌的上半（檯面換色）
   function table(c, F, cx = 75, cy = 56, rx = 72, ry = 17) {
-    const E = Px.fillEllipse;
-    E(c, cx, cy, rx + 1, ry + 1, OUT); E(c, cx, cy, rx, ry, PAL.rail); E(c, cx, cy - 1, rx - 3, ry - 2, PAL.railHi); E(c, cx, cy, rx - 3, ry - 2, PAL.rail);
-    E(c, cx, cy, rx - 6, ry - 4, PAL.trackHi); E(c, cx, cy + 1, rx - 6, ry - 4, PAL.track); E(c, cx, cy, rx - 10, ry - 6, OUT); E(c, cx, cy + 1, rx - 11, ry - 6, F.felt); E(c, cx, cy + 2, rx - 22, ry - 9, F.hi);
+    const E = Px.fillEllipse, M = F.edge;   // M：A4 銅、銀、金桌邊（js/pixel.js TRIM）；沒有＝木邊
+    E(c, cx, cy, rx + 1, ry + 1, OUT);
+    if (M) { E(c, cx, cy, rx, ry, M.mid); E(c, cx, cy, rx - 1, ry - 1, M.hi); E(c, cx, cy + 1, rx - 2, ry - 1, M.mid); E(c, cx, cy, rx - 5, ry - 3, OUT); E(c, cx, cy, rx - 6, ry - 4, M.pad); E(c, cx, cy, rx - 9, ry - 5, M.ring); }
+    else { E(c, cx, cy, rx, ry, PAL.rail); E(c, cx, cy - 1, rx - 3, ry - 2, PAL.railHi); E(c, cx, cy, rx - 3, ry - 2, PAL.rail); E(c, cx, cy, rx - 6, ry - 4, PAL.trackHi); E(c, cx, cy + 1, rx - 6, ry - 4, PAL.track); }
+    E(c, cx, cy, rx - 10, ry - 6, OUT); E(c, cx, cy + 1, rx - 11, ry - 6, F.felt); E(c, cx, cy + 2, rx - 22, ry - 9, F.hi);
   }
-  const FELT = { holdem: Px.GAME.holdem, omaha: Px.GAME.omaha, short: Px.GAME.short, blackjack: Px.GAME.blackjack, baccarat: Px.GAME.baccarat, sg: { felt: '#6E4A1A', hi: '#8A5E24' }, nn: { felt: '#5E2450', hi: '#7A3068' } };
+  const FELT = { omaha: Px.GAME.omaha, short: Px.GAME.short, blackjack: Px.GAME.blackjack, baccarat: Px.GAME.baccarat, sg: { felt: '#6E4A1A', hi: '#8A5E24' }, nn: { felt: '#5E2450', hi: '#7A3068' } };
+  // A4：卡片指定了哪一桌 → 德州桌照那桌的桌布、桌邊；沒指定＝草綠、木邊（和以前一樣）
+  const holdem = o => { const F = Px.feltOf(o.tier), M = Px.edgeOf(o.trim); return { felt: F.felt, hi: F.hi, edge: M.hi ? M : null }; };
   // 櫃台（前景）
   function counter(c, y, x = 0, w = W) { R(c, x, y - 1, w, H, OUT); R(c, x, y, w, 5, '#B07040'); R(c, x, y, w, 1, '#D08A48'); R(c, x, y + 5, w, 1, OUT); R(c, x, y + 6, w, H, PAL.chairWood); R(c, x, y + 9, w, 1, PAL.brass); for (let i = x + 18; i < x + w; i += 30) R(c, i, y + 11, 1, H, '#5E3820'); }
   // 正面撲克牌 13×19（1 倍細節；d=null 畫牌背；ghost＝虛線的「不見的牌」）
@@ -167,7 +171,7 @@ const CardPx = (() => {
       const g = dl(o.dealer); room(c, { art: 10, shelf: 108 });
       if (v === 'cake') [[8, 'd_kai'], [26, 'd_rain'], [122, 'd_bear'], [136, 'd_fang']].forEach(([x, id]) => { if (id !== o.dealer) fig(c, dl(id), x, 22, { dealer: true, k: 1, cheer: true }); });
       fig(c, g, 56, 9, { dealer: true, max: 14, look: v === 'cake' ? 1 : v === 'wrist' ? 1 : 0 });
-      table(c, FELT.holdem);
+      table(c, holdem(o));
       if (v === 'cake') { prop(c, 'cake', 88, 27); mark(c, 'note', 42, 8); mark(c, 'heart', 86, 8); return { glow: [[100, 26, 26, .45]] }; }
       if (v === 'wrist') {   // 舉起的手＋藍色護腕
         spr(c, ['.s.s.s.', '.s.s.s.', '.sssss.', 'ssssss.', '.sssss.', '.bbbbb.', '.bnnnb.', '.bbbbb.', '.wwwww.', '.wwwww.', '.kkkkk.'], { s: g.s, b: '#3D7BE0', n: '#9CC4FF', w: '#F5EBD8', k: '#2A2630' }, 86, 14);
@@ -212,7 +216,7 @@ const CardPx = (() => {
       const [a, b] = o.pair || ({ duel: ['pro', 'shark'], date: ['clerk', 'ol'], fight: ['driver', 'npc:m_uncle'], shark: ['shark', 'student'] })[v];
       if (v === 'duel') { ['owl', 'mom', 'student', 'teacher'].forEach((id, i) => Px.drawGuest(c, gl(id, i), 45 + i * 16, 18 + (i % 2) * 2, 'front', null, 13)); R(c, 0, 0, W, H, 'rgba(20,8,0,.3)'); }
       fig(c, gl(a), 14, 10, { look: 1, max: 15 }); fig(c, gl(b, 7), 112, 10, { look: -1, max: 15 });
-      table(c, FELT.holdem, 75, 56, 58, 18);
+      table(c, holdem(o), 75, 56, 58, 18);
       if (v === 'duel') { card(c, 40, 37, null); card(c, 46, 38, null); card(c, 90, 37, null); card(c, 96, 38, null); chips(c, 70, 50, 3, '#E04A3A'); prop(c, 'bolt', 71, 14); }
       if (v === 'date') { prop(c, 'cocoa', 50, 36); prop(c, 'cup', 84, 34); mark(c, 'heart', 72, 14); mark(c, 'sweat', 5, 14); }
       if (v === 'fight') { chips(c, 48, 47, 1, '#E04A3A'); chips(c, 68, 45, 1, '#3D7BE0'); chips(c, 60, 51, 1, '#F2C14E'); chips(c, 86, 49, 1, '#4CAF50'); prop(c, 'bolt', 71, 12); mark(c, 'anger', 4, 10); mark(c, 'anger', 140, 10); }
@@ -263,7 +267,7 @@ const CardPx = (() => {
       const crowd = ['student', 'npc:f_office', 'driver', 'npc:m_club', 'mom', 'teacher', 'npc:f_arty', 'tourist'];
       [3, 17, 31, 45, 93, 107, 121, 135].forEach((x, i) => { const g = Object.assign({}, gl(crowd[i], i + 2)); if (v === 'streak' && i % 3 === 1) g.cheer = true; Px.drawGuest(c, g, x, 19 + (i % 2) * 2, 'front', null, 15); });
       fig(c, gl(o.guest || ({ streak: 'madam', four: 'npc:m_uncle', short: 'npc:m_office', teach: 'pro', match: 'npc:f_sport' })[v], o.seed || 4), 63, 8, { max: 14, cheer: v === 'streak' });
-      table(c, FELT[o.felt || ({ streak: 'baccarat', four: 'omaha' })[v] || 'holdem']);
+      table(c, FELT[o.felt || ({ streak: 'baccarat', four: 'omaha' })[v]] || holdem(o));
       if (v === 'streak') { [['#E04A3A', 7], ['#3D7BE0', 5], ['#4CAF50', 6]].forEach(([k, n], i) => chips(c, 92 + i * 12, 50, n, k)); card(c, 42, 37, '9', 'heart'); card(c, 28, 38, 'K', 'spade'); Px.drawSpark(c, 92, 16, true); Px.drawSpark(c, 60, 16, true); }
       if (v === 'four') { [['A', 'spade'], ['K', 'heart'], ['Q', 'club'], ['J', 'diamond']].forEach(([d, s], i) => card(c, 47 + i * 15, 36, d, s)); mark(c, 'q', 90, 4); mark(c, 'q', 52, 4); }
       if (v === 'short') { ['2', '3', '4', '5'].forEach((d, i) => card(c, 43 + i * 17, 36, d, ['spade', 'heart', 'club', 'diamond'][i], true)); mark(c, 'q', 90, 4); mark(c, 'sweat', 52, 8); }
@@ -286,7 +290,7 @@ const CardPx = (() => {
     // A9 橘貓
     A9(c, v, o) {
       room(c, { art: 62, shelf: v === 'home' ? 4 : 112, lamps: [44, 104] });
-      if (v === 'table') { [[6, 'teacher'], [22, 'npc:f_office'], [38, 'driver'], [98, 'mom'], [114, 'student'], [132, 'npc:m_office']].forEach(([x, id], i) => Px.drawGuest(c, gl(id, i), x, 20 + i % 2, 'front', null, 15)); table(c, FELT.holdem); chips(c, 26, 50, 3, '#E04A3A'); chips(c, 116, 50, 3, '#3D7BE0'); card(c, 46, 37, 'K', 'heart'); card(c, 92, 37, '9', 'spade'); cat(c, 'sit', 62, 17, 2); mark(c, 'q', 54, 6); mark(c, 'ex', 92, 6); return; }
+      if (v === 'table') { [[6, 'teacher'], [22, 'npc:f_office'], [38, 'driver'], [98, 'mom'], [114, 'student'], [132, 'npc:m_office']].forEach(([x, id], i) => Px.drawGuest(c, gl(id, i), x, 20 + i % 2, 'front', null, 15)); table(c, holdem(o)); chips(c, 26, 50, 3, '#E04A3A'); chips(c, 116, 50, 3, '#3D7BE0'); card(c, 46, 37, 'K', 'heart'); card(c, 92, 37, '9', 'spade'); cat(c, 'sit', 62, 17, 2); mark(c, 'q', 54, 6); mark(c, 'ex', 92, 6); return; }
       if (v === 'tray') { counter(c, 47); R(c, 34, 38, 82, 13, OUT); R(c, 36, 40, 78, 9, '#5A3420'); for (let i = 0; i < 9; i++) { R(c, 38 + i * 9, 41, 5, 7, ['#E04A3A', '#3D7BE0', '#4CAF50'][i % 3]); R(c, 38 + i * 9, 43, 5, 2, '#FFF1D6'); } cat(c, 'lie', 48, 13, 2, 1); mark(c, 'heart', 82, 5); [[12, '#F0B080'], [128, '#D48C5A']].forEach(([x, s]) => { R(c, x, 34, 10, 20, OUT); R(c, x + 2, 36, 6, 18, s); prop(c, 'mob', x, 24); Px.drawSpark(c, x + 4, 17, true); }); return; }
       const g = bright(gl(o.guest || 'npc:f_mom', 7), '#F2BE90', '#E88AA8'); fig(c, g, 56, 1, { max: 13 }); R(c, 58, 26, 20, 12, g.c);   // 主人抱著
       spr(c, HEAD.concat(['..oowwwwoo..', '.oowwwwwwoo.', '.ooowwwwooo.', '..oooooooo..', '..ww....ww..']), CP, 56, 31, 2); [[46, g.c], [80, g.c]].forEach(([x, k]) => { R(c, x - 2, 26, 12, 26, OUT); R(c, x, 28, 8, 16, k); R(c, x, 44, 8, 6, g.s); }); R(c, 54, 46, 6, 6, g.s); R(c, 76, 46, 6, 6, g.s);

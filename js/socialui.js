@@ -978,7 +978,8 @@ const SocialUI = (() => {
       const tier = CONFIG.tiers[t.tier - 1] || CONFIG.tiers[0];
       const dname = dn ? dn.poker[i] || '' : null;
       const v = { cx: TCX, cy: visitCy(L, i), state: t.n >= tier.minPlayers ? 'run' : 'wait', game: 'holdem', seated: [], guests: {}, patience: {}, leaving: {},
-        dealer: dname == null ? Px.dealerOf(3 + i * 4) : visitDealerLook(dname, i + 1) };
+        dealer: dname == null ? Px.dealerOf(3 + i * 4) : visitDealerLook(dname, i + 1),
+        tier: t.tier, trim: 0 };   // A4：桌布照對方那張桌的盲注；公開資料沒有牌桌等級，桌邊一律畫木邊（企劃 178-4）
       for (let k = 0; k < t.n; k++) { const seat = SEAT_ORDER[k]; v.seated.push(seat); v.guests[seat] = Px.makeGuest((base + i * 97 + seat * 13) % 100000); v.patience[seat] = 1; }
       Px.drawTable(c, v, tt);
     });

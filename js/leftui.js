@@ -306,7 +306,7 @@ const LeftUI = (() => {
     const bbj = plo ? `<div class="bbjline">壞牌彩池：${esc(T.bbjOmahaLine.replace(/^奧馬哈桌：/, ''))}現在 ${t.variant} 張＝${esc(XPoker.bbjName(t.id))}。${jp ? '' : '（彩池目前沒辦）'}</div>`
       : '<div class="bbjline off">短牌桌不參加壞牌彩池：不提撥、不會開出，客人也不會因為提撥坐得比較短。</div>';
     const hc = plo ? `<div class="sec row">手牌張數<span style="margin-left:auto;font-size:11px;color:var(--muted)">切換冷卻 ${Math.round(C().omaha.switchCooldownSec / 60)} 分鐘・這手打完才換</span></div>
-      ${hcBox(t)}<div data-k="hcBar"></div><div class="hc-note">${T.ploNote}${sharedTxt(t.owned) ? '<br>' + sharedTxt(t.owned) : ''}</div>` : '';
+      ${hcBox(t)}<div data-k="hcBar"></div><div class="xp-note">${T.ploNote}${sharedTxt(t.owned) ? '<br>' + sharedTxt(t.owned) : ''}</div>` : '';
     const blind = Game.tierUpVisible() ? `<div class="blind px" data-row="xblind"><canvas class="pxicon" data-icon="chips" width="16" height="16" style="width:32px;height:32px"></canvas>
         <div><div class="lv" data-k="bdLv"></div><div class="bv num" data-k="bdV"></div><div class="bn" data-k="bdN"></div><div class="bn2" data-k="bdN2"></div></div>
         <button class="btn" data-act="xpTier" data-k="bdBtn" style="min-width:112px"></button><div class="need-row hidden" data-k="bdNeed"></div></div>` : '';

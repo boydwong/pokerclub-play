@@ -349,7 +349,7 @@ const Dealers = (() => {
   }
   // 檢查：{ name, err: ''|'empty'|'char'|'long'|'bad'|'dup' }
   function checkName(raw, self) {
-    const r = Names.check(raw, CONFIG_CHARS.rename.staffMaxUnits, false);
+    const r = Names.check(raw, CONFIG_CHARS.rename.staffMaxUnits);
     if (!r.err && takenNames(self).includes(r.name.toLowerCase())) r.err = 'dup';
     return r;
   }
@@ -369,7 +369,7 @@ const Dealers = (() => {
   // ================= 舊存檔轉換、讀檔清洗 =================
   const num = (v, def, lo, hi) => { if (typeof v !== 'number' || !Number.isFinite(v)) return def; if (lo != null && v < lo) v = lo; if (hi != null && v > hi) v = hi; return v; };
   const int = (v, def, lo, hi) => Math.round(num(v, def, lo, hi));
-  const cleanNick = v => { if (typeof v !== 'string') return null; const r = Names.check(v, CONFIG_CHARS.rename.staffMaxUnits, false); return r.err ? null : r.name; };
+  const cleanNick = v => { if (typeof v !== 'string') return null; const r = Names.check(v, CONFIG_CHARS.rename.staffMaxUnits); return r.err ? null : r.name; };
   // 舊存檔（P9 之前，每張桌有「荷官熟練度」dealerLv）：見 docs/DECISIONS.md「P9 修正」
   //  1 號桌 → 小雨（最多 Lv6；超過的部分退錢，企劃 26 實作備註）
   //  其他桌 Lv0 → 代班荷官（一樣 12 秒，沒有損失）
@@ -491,11 +491,15 @@ const Dealers = (() => {
     // 舊存檔轉換說明：沒看過就保留
     const N = d.p9Notice;
     if (N && typeof N === 'object' && !s.p9Notice) s.p9Notice = { rain: int(N.rain, 0, 0, 10), oldRain: int(N.oldRain, 0, 0, 99), refund: num(N.refund, 0, 0), handed: (Array.isArray(N.handed) ? N.handed : []).slice(0, 12).filter(h => h && R(h.id)).map(h => ({ t: int(h.t, 1, 1, 99), id: h.id, lv: int(h.lv, 0, 0, 10) })) };
-    // 暱稱撞名（被改過的存檔）：後面的人還原成預設名字
-    const seen = new Set();
+    // 暱稱撞名（存檔被改過，或有人的暱稱不能用、剛換回原本的名字）：暱稱和別人的原名一樣 → 也換回原名；兩個暱稱一樣 → 後面的換。換了可能又撞到別人，做到沒有為止
     const keyOf = v => Names.clean(v).toLowerCase();
-    s.dealers.forEach(x => { const n = keyOf(x.nick || R(x.id).name); if (seen.has(n)) x.nick = null; seen.add(keyOf(x.nick || R(x.id).name)); });
-    STAFF.forEach(k => { const n = keyOf(s.staffNick[k] || CONFIG_P5.staff[k].name); if (seen.has(n)) s.staffNick[k] = null; seen.add(keyOf(s.staffNick[k] || CONFIG_P5.staff[k].name)); });
+    const who = s.dealers.map(x => ({ def: R(x.id).name, get: () => x.nick, drop: () => { x.nick = null; } }))
+      .concat(STAFF.map(k => ({ def: CONFIG_P5.staff[k].name, get: () => s.staffNick[k], drop: () => { s.staffNick[k] = null; } })));
+    for (let again = true; again;) {
+      again = false;
+      const seen = new Set(who.filter(w => !w.get()).map(w => keyOf(w.def)));
+      who.forEach(w => { if (!w.get()) return; const n = keyOf(w.get()); if (seen.has(n)) { w.drop(); again = true; } else seen.add(n); });
+    }
     // 人力市場
     const m = d.market && typeof d.market === 'object' ? d.market : {};
     const hiredIds = new Set(s.dealers.map(x => x.id));

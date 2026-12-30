@@ -101,6 +101,11 @@ const Wishes = (() => {
     Bus.emit('wishGone', { w, why });
   }
 
+  // 下一個小心願隔幾秒：剛開始玩的前 30 分鐘比較密（W().early）
+  function nextGap() {
+    const e = W().early, near = e && (st().playSec || 0) < e.playMin * 60;
+    return near ? rand(e.intervalSec[0], e.intervalSec[1]) : rand(W().intervalMinSec, W().intervalMaxSec);
+  }
   // ---- 每幀（真實時間）。ctx：{ quiet 不冒新泡泡（彈窗、事件卡、升段慶祝、面板開著）}----
   function frame(dtSec, ctx) {
     if (!st()) return;
@@ -115,12 +120,12 @@ const Wishes = (() => {
     if (!paused) list.slice().forEach(w => { w.age += dtSec; if (w.age >= W().expireSec) remove(w, 'expire'); });
     runMoves(dtSec);
     // 冒新泡泡
-    if (spawnLeft == null) spawnLeft = WS().firstShown ? rand(W().intervalMinSec, W().intervalMaxSec) : W().firstDelaySec;
+    if (spawnLeft == null) spawnLeft = WS().firstShown ? nextGap() : W().firstDelaySec;
     if (paused || (ctx && ctx.quiet)) return;
     spawnLeft -= dtSec;
     if (spawnLeft > 0) return;
     if (list.length >= W().maxOnScreen) { spawnLeft = W().retrySec; return; }
-    spawnLeft = spawn() ? rand(W().intervalMinSec, W().intervalMaxSec) : W().retrySec;
+    spawnLeft = spawn() ? nextGap() : W().retrySec;
   }
 
   // ---- 完成 ----

@@ -50,7 +50,7 @@ const RaidGame = (() => {
     const maxG = C().guard.maxLvByGrade[guardGradeDef()] || 7;
     r.guardLv = int(x.guardLv, 0, 0, maxG);
     if (typeof x.guardNick === 'string' && typeof Names !== 'undefined' && typeof CONFIG_CHARS !== 'undefined') {
-      const n = Names.check(x.guardNick, CONFIG_CHARS.rename.staffMaxUnits, false);
+      const n = Names.check(x.guardNick, CONFIG_CHARS.rename.staffMaxUnits);
       r.guardNick = n && !n.err ? n.name : null;
     }
     // 王牌荷官：要是我自己的荷官（代班、客座荷官不在 s.dealers 裡，自然選不到）
@@ -69,7 +69,7 @@ const RaidGame = (() => {
       id: v.id, from: uidOk(v.from) ? v.from : '', fromName: Names.others(v.fromName, id8(v.fromId)), fromId: id8(v.fromId), kind: v.kind,
       style: C().styles.includes(v.style) ? v.style : 'bac', win: v.win === true, rv: v.rv === true,
       prize: int(v.prize, 0, 0), took: int(v.took, 0, 0), gain: int(v.gain, 0, 0), at: num(v.at, 0, 0), rvUntil: num(v.rvUntil, 0, 0), seen: v.seen === true,
-      pop: v.pop === true, bk: v.bk === 'a' || v.bk === 'g' ? v.bk : '', bn: str(v.bn, 24), fee: int(v.fee, 0, 0),
+      pop: v.pop === true, bk: v.bk === 'a' || v.bk === 'g' ? v.bk : '', bn: Names.isBad(str(v.bn, 24), true) ? (v.bk === 'g' ? guardDef().name : CONFIG_P4.events.text.dealer) : str(v.bn, 24), fee: int(v.fee, 0, 0),
     }));
     r.out = (Array.isArray(x.out) ? x.out : []).filter(v => v && typeof v === 'object' && KINDS().includes(v.kind)).slice(0, M).map(v => ({
       to: uidOk(v.to) ? v.to : '', toName: Names.others(v.toName), kind: v.kind, win: v.win === true,

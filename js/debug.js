@@ -86,7 +86,7 @@ const Debug = (() => {
       if (b.dataset.p8 === 'bar' || b.dataset.p8 === 'kitchen') { const F = Food.S, k = b.dataset.p8; if (k === 'kitchen') F.bar.built = true; F[k].built = true; UI.toast(CONFIG_P5.food[k].name + '蓋好了'); }
       if (b.dataset.p8 === 'lv10') { const F = Food.S; ['bar', 'kitchen'].forEach(k => { if (F[k].built) F[k].lv = Math.min(CONFIG_P5.food.level.max, F[k].lv + 10); }); }
       // ---- P10a 工具 ----
-      if (b.dataset.p10 === 'wish') { const r = Wishes.debug.spawn(document.getElementById('dbgWish').value); UI.toast(r ? '冒了一個小心願：' + r.type : (Wishes.unlocked() ? '現在沒有符合條件的客人' : '要先有 2 張桌')); }
+      if (b.dataset.p10 === 'wish') { const r = Wishes.debug.spawn(document.getElementById('dbgWish').value); UI.toast(r ? '冒了一個小心願：' + r.type : (Wishes.unlocked() ? '現在沒有符合條件的客人' : '要先有 ' + CONFIG_SOCIAL.wishes.unlockTables + ' 張桌')); }
       if (b.dataset.p10 === 'wishClear') Wishes.debug.clear();
       if (b.dataset.p10 === 'polUnlock') { Policy.debug.unlock(); UI.toast('每日方針已解鎖'); }
       if (b.dataset.p10 === 'polReroll') { UI.toast(Policy.debug.reroll() ? '今日方針重抽了' : '要先到名氣段位 2'); }

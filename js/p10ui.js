@@ -392,6 +392,7 @@ const P10UI = (() => {
   // 自動跳出：今天還沒選、也還沒跳過；等其他視窗、慶祝、事件卡、面板、提示都收起來
   const bootAt = performance.now();
   let introPending = false;
+  let introQuiet = 0;   // 第一次：升段慶祝收掉後，畫面開著過了幾秒（切到背景、太久沒碰停住時不跑，不會累加）
   function canPop() {
     if (pol || card) return false;
     if (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) return false;   // P11a 化身編輯器開著
@@ -407,14 +408,16 @@ const P10UI = (() => {
   }
   let checkAcc = 1e9;
   function policyFrame(dtMs) {
-    if (!Policy.unlocked()) { if (pol) closePolicy(); return; }
+    if (!Policy.unlocked()) { introQuiet = 0; if (pol) closePolicy(); return; }
+    introQuiet = typeof P4UI !== 'undefined' && (P4UI.celeOpen || P4UI.celePending) ? 0 : introQuiet + dtMs / 1000;
     checkAcc += dtMs;
     if (checkAcc >= CONFIG_SOCIAL.proto.policyCheckSec * 1000) {
       checkAcc = 0;
       if (Policy.ensureDay()) { chipKey = ''; if (pol && pol.mode === 'info') closePolicy(); }
     }
     const p = Policy.S;
-    if (api.autoPop && !p.pick && !p.asked && p.day && canPop()) openPolicy(introPending || !st().flags.policyIntro);
+    const wait = !st().flags.policyIntro && introQuiet < CONFIG_SOCIAL.policy.introDelaySec;   // 只有第一次要等
+    if (api.autoPop && !wait && !p.pick && !p.asked && p.day && canPop()) openPolicy(introPending || !st().flags.policyIntro);
     if (pol && pol.mode === 'pick' && p.pick) closePolicy();
   }
 

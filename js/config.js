@@ -27,10 +27,14 @@ const CONFIG = {
     seats: 9,                 // 每桌座位
     maxTables: 8,             // 俱樂部最多幾張桌（原型）
     // 第 1～8 張桌的開桌費用（第 1 張免費）
-    newTableCost: [0, 1500, 25000, 900000, 15000000, 300000000, 6000000000, 120000000000],
+    newTableCost: [0, 1500, 15000, 900000, 15000000, 300000000, 6000000000, 120000000000],
     potPerPlayerBB: 2.5,      // 底池 = 大盲 × 2.5 × 在座人數
     rakeRate: 0.05,           // 抽水 5%
     rakeCapBB: 3,             // 抽水上限 3 個大盲（套用在牌桌等級倍率之前）
+    // A4 牌桌升級看得到（只改長相；顏色在 js/pixel.js 的 TIER_FELT、TRIM）
+    trimAt: [10, 25, 50],     // 牌桌到這些等級，桌邊換成銅、銀、金（要和下面 upgrades.tableLevel.milestones 一樣）
+    fxFrameMs: 125,           // 升盲注、換桌邊、開新桌的小動畫：一格幾毫秒
+    fxMaxAtOnce: 3,           // 同時最多幾張桌子播小動畫；超過的直接換成新樣子，不會整間店一起閃
   },
 
   // ===== 盲注等級 =====
@@ -39,7 +43,7 @@ const CONFIG = {
   // levelBase 這級桌子的升級基準價
   tiers: [
     { id: 1, name: '入門桌',     sb: 10,     bb: 20,     minPlayers: 4, arrivalPerMin: 1.3,  upgradeCost: 0,           unlockLifetime: 0,           levelBase: 50 },
-    { id: 2, name: '休閒桌',     sb: 50,     bb: 100,    minPlayers: 4, arrivalPerMin: 1.2,  upgradeCost: 30000,       unlockLifetime: 20000,       levelBase: 600 },
+    { id: 2, name: '休閒桌',     sb: 50,     bb: 100,    minPlayers: 4, arrivalPerMin: 1.2,  upgradeCost: 20000,       unlockLifetime: 12000,       levelBase: 600 },
     { id: 3, name: '進階桌',     sb: 250,    bb: 500,    minPlayers: 4, arrivalPerMin: 1.1,  upgradeCost: 400000,      unlockLifetime: 250000,      levelBase: 7000 },
     { id: 4, name: '高額桌',     sb: 1000,   bb: 2000,   minPlayers: 5, arrivalPerMin: 1.0,  upgradeCost: 12000000,    unlockLifetime: 8000000,     levelBase: 80000 },
     { id: 5, name: '大額桌',     sb: 5000,   bb: 10000,  minPlayers: 5, arrivalPerMin: 0.95, upgradeCost: 200000000,   unlockLifetime: 120000000,   levelBase: 900000 },
@@ -144,13 +148,18 @@ const CONFIG = {
     serviceAtTables: 2,       // 擁有第 2 張桌出現桌邊服務
     heatBarAtTables: 3,       // 擁有第 3 張桌出現人氣條
     casinoAtTables: 6,        // 俱樂部分頁「娛樂桌區」寫的開放條件：擁有 6 張撲克桌（老闆要求顯示條件與進度）
-    newTableHintCoins: 1500,  // 金幣到這個數（或第一次客滿）提示開新桌
+    newTableHintCoins: 1500,  // 金幣到這個數（而且真的買得起）提示開新桌
   },
   hints: {
     start:      '客人湊滿 4 位就會開桌，每一手牌你都會抽一點水。',
     firstRake:  '點桌子升級「牌桌等級」，每手抽得更多。',
     dealer:     '荷官越熟練，發牌越快，一樣時間打更多手。',
-    milestone:  'Lv{lv} 達成：底池翻倍！下一個在 Lv{next}。',
+    // 第一次升到 Lv10：升盲注還沒開放／已經開放，各一種說法（{need}＝tiers[1].unlockLifetime）
+    milestone:     'Lv{lv} 達成：底池翻倍！賺到 {need}就能升盲注，再往上升。',
+    milestoneOpen: 'Lv{lv} 達成：底池翻倍！現在可以升盲注了。',
+    // 升盲注還沒開放時：牌桌面板那一列、到上限的灰按鈕
+    tierLock:    '累計賺到 {need}開放（現在 {now}）',
+    capLocked:   '賺到 {need}後可升盲注',
     newTable:   '客人坐不下就走了。開第二張桌，接住更多客人。',
     service:    '桌邊服務讓客人坐得更久，等人時也更有耐心。',
     heat:       '開幕熱潮過了，人氣會慢慢下降。開新桌、升盲注可以拉回來。',
@@ -179,6 +188,8 @@ CONFIG.proto = {
   renderFrameMs: 125,         // 地圖多久畫一格（美術規範：125 毫秒）
   rateWindowSec: 60,          // 頂部「每秒收入」用最近幾秒平均
   hintGapSec: 1.2,            // 關掉一個提示後，隔幾秒才出下一個
+  // 剛開始玩的時候提示不要塞在一起（企劃 20 第 175-3 節）：遊玩前 playMin 分鐘，兩則不同的提示至少隔 gapSec 秒（只算畫面開著的時間）
+  earlyHint: { playMin: 15, gapSec: 20 },
   guestInfoSec: 2.5,          // 點小人顯示買入金額的秒數
   dealerNames: ['阿明', '小美', '阿傑', '小芳', '阿凱', '小玲', '阿豪', '小雯'],
   debugSpeeds: [1, 10, 60],   // 除錯面板的時間加速倍率
@@ -187,9 +198,9 @@ CONFIG.proto = {
 
 // ===== 帳號與雲端存檔（任務 A1，Stark 自訂，可以調）=====
 CONFIG.account = {
-  bindPromptTables: 2,        // 開到第幾張桌時，提示一次「綁定 Google」
+  bindPromptTables: 3,        // 開到第幾張桌時，提示一次「綁定 Google」
   bindPromptPlayMin: 20,      // 或是實際遊玩幾分鐘後提示
-  bindPromptMinPlayMin: 3,    // 開到第 2 張桌時，至少要已經玩了幾分鐘才提示（剛開局不打擾）
+  bindPromptMinPlayMin: 3,    // 桌數到了，也至少要已經玩了幾分鐘才提示（剛開局不打擾）
   bindPromptTables2: 4,       // 開到第幾張桌時，再提示一次（P13j）；另外隔天以後回來也會再提示一次
   bindPromptGapMin: 5,        // 兩張綁定提示卡至少隔幾分鐘（另外，同一天最多一張；早上 5 點換日）
   bindCardKey: 'pokerclub_bind_card',   // 上一張綁定提示卡是什麼時候關的（只存這台裝置，不進存檔）
@@ -236,7 +247,7 @@ const CONFIG_P4 = {
   // ===== 名氣段位 =====
   fameTiers: [
     { lv: 1, name: '巷口小牌室',       needTables: 0, needHands: 0,      unlocks: [] },
-    { lv: 2, name: '社區牌館',         needTables: 2, needHands: 150,    unlocks: ['events'] },
+    { lv: 2, name: '社區牌館',         needTables: 2, needHands: 60,     unlocks: ['events'] },
     { lv: 3, name: '城市俱樂部',       needTables: 3, needHands: 700,    unlocks: ['raid'] },               // 踢館和防守（js/raidgame.js 看 CONFIG_RAID.unlockFameLv；底部「活動」12/26 先拿掉）
     { lv: 4, name: '業界名店',         needTables: 5, needHands: 25000,  unlocks: ['tournamentTeaser'] },   // 錦標賽區（即將開放）
     { lv: 5, name: '全國聯賽指定場地', needTables: 7, needHands: 200000, unlocks: ['casinoTeaser', 'branchTeaser', 'goldSign', 'vipHallTeaser'] }, // 百家樂桌、大門旁的分店籌備牌（P13i）、VIP 高額廳（即將開放）
@@ -253,7 +264,7 @@ const CONFIG_P4 = {
   events: {
     unlockFameLv: 2,
     firstCardId: 18,             // 解鎖後第一張固定是「感謝卡」
-    firstCardDelaySec: 30,
+    firstCardDelaySec: 120,      // 升到段位 2 後幾秒來第一封（和每日方針視窗錯開）
     intervalMinSec: 480,         // 下一張隨機等 8～15 分鐘（畫面開著才計時）
     intervalMaxSec: 900,
     maxPending: 1,               // 同時最多 1 張
@@ -463,7 +474,7 @@ CONFIG_P4.proto = {
   queueShowMax: 3,            // 門口紅繩最多畫幾位等位客人
   bestOpenPatienceSec: 300,   // 事件叫來的客人沒有空位時，在門口等位的耐心（秒）
   buffIconsMax: 3,            // 地圖左上最多顯示幾個「全店」暫時效果
-  debugHands: [150, 1000, 25000], // 除錯面板「加手數」按鈕
+  debugHands: [60, 1000, 25000], // 除錯面板「加手數」按鈕（第一顆＝名氣段位 2 的手數門檻 60）
   // 升段慶祝的那句白話（第 1 段不會用到）
   tierLines: ['', '附近的牌友開始聽說你的店了', '名氣傳開了，附近的人都在聊你的店', '業界都知道你的店了，大場面要來了', '全國的牌友都想來你的店朝聖',
     '國外的大戶都聽說了你的店，專門為他們準備的 VIP 高額廳今天開張！'],   // P13g 段位 6（企劃 96-5）
@@ -649,7 +660,11 @@ const CONFIG_CHARS = {
     clubCooldownMin: 60,                // 俱樂部改名間隔 60 分鐘（第一次、還原預設不算）
     clubDefault: '{owner} 的俱樂部',     // 預設店名，例如「老闆 3721 的俱樂部」
     ownerDefaultPrefix: '老闆 ',        // 老闆暱稱預設＝「老闆 」＋4 位數字（固定不變）
-    clubReserved: ['官方', '客服', '管理員', 'gm', '系統'],   // 店名不能含這些（不分大小寫；中文用包含比對，英文 gm 用整個單字比對）
+    // 不能冒充官方的字：店名、老闆暱稱、荷官、場務經理、店貓都用這一份（規則見企劃 176-5）。zh、en 都寫小寫
+    reserved: {
+      zh: ['官方', '客服', '管理員', '管理员', '系統', '系统', '工作人員', '工作人员'],
+      en: ['gm', 'admin', 'administrator', 'official', 'support', 'moderator', 'system'],
+    },
     othersNeutral: '玩家',              // 別人的名字不合格時改顯示「玩家 1234」（遊戲 ID 後 4 碼；沒有 ID 就只有「玩家」）
     clubHintAtTables: 2,                // 第 2 張桌開了以後，鉛筆閃 3 次＋提示
     leetMap: { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '@': 'a', '$': 's' },
@@ -658,6 +673,7 @@ const CONFIG_CHARS = {
     renameClub:   '幫你的俱樂部取個名字吧！',
     renamed:      '已改名為「{name}」',
     badName:      '這個名字不能用，換一個吧。',
+    namesDropped: '有些名字不能用，已經換回原本的名字。可以再取一個新的。',   // 讀存檔時清掉不能用的名字，那次打開提示一次
     badChar:      '不能用表情符號或特殊符號',
     emptyName:    '名字不能空白',
     clubCooldown: '還要 {min} 分鐘才能再改',
@@ -1553,9 +1569,10 @@ const CONFIG_SOCIAL = {
 
   // ===== 44 客人小心願 =====
   wishes: {
-    unlockTables: 2,                    // 擁有 2 張桌後出現
-    firstDelaySec: 20,
+    unlockTables: 1,                    // 擁有幾張桌後出現
+    firstDelaySec: 150,                 // 第一個小心願：開放後幾秒（先讓玩家學會升級）
     intervalMinSec: 75, intervalMaxSec: 150,
+    early: { playMin: 30, intervalSec: [45, 90] },   // 遊玩前 30 分鐘來得比較密；之後用上面那行
     maxOnScreen: 2,
     expireSec: 30,                      // 沒點就消失，無懲罰
     retrySec: 15,                       // 沒人符合條件時多久再試
@@ -1576,6 +1593,7 @@ const CONFIG_SOCIAL = {
   // ===== 45 每日經營方針 =====
   policy: {
     unlockFameLv: 2,
+    introDelaySec: 20,                  // 第一次：升段慶祝關掉後幾秒才跳選方針的視窗（只算畫面開著的時間）；之後每天照常
     offerCount: 3,
     matchBoost: 1.5,                    // 對上今日狀況：好處 ×1.5（例 +20% → +30%）
     noRepeatYesterday: true,

@@ -122,7 +122,7 @@ const Avatar = (() => {
     if (a) a = a.map((v, j) => (lockOf(ORDER[j], v) && !unlocked.includes(ORDER[j] + ':' + v)) ? 0 : v);
     let nick = null;
     if (typeof x.nick === 'string' && typeof Names !== 'undefined') {
-      const r = Names.check(x.nick, on() ? C().nickMaxUnits : 12, true);
+      const r = Names.check(x.nick, on() ? C().nickMaxUnits : 12);
       if (!r.err && r.name !== ownerDefault(s)) nick = r.name;
     }
     s.avatar = { av: a ? encode(a) : null, nick, unlocked, seenNew: seen };
@@ -140,7 +140,7 @@ const Avatar = (() => {
 
   // ================= 老闆暱稱（企劃 46-1：規則同荷官名字 12 格＋店名保留字）=================
   const nick = () => S().nick || ownerDefault(st());
-  function checkNick(raw) { return Names.check(raw, C().nickMaxUnits, true); }
+  function checkNick(raw) { return Names.check(raw, C().nickMaxUnits); }
   function setNick(raw) {
     const r = checkNick(raw);
     if (r.err) return { ok: false, err: r.err, name: r.name };

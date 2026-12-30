@@ -85,7 +85,7 @@ const Help = (() => {
     const G = x.guest;
     if (G && typeof G === 'object' && rosterOk(G.id) && typeof G.until === 'number' && Number.isFinite(G.until)) {
       const r = Dealers.R(G.id);
-      const nick = typeof G.nick === 'string' ? Names.check(G.nick, CONFIG_CHARS.rename.staffMaxUnits, false) : null;
+      const nick = typeof G.nick === 'string' ? Names.check(G.nick, CONFIG_CHARS.rename.staffMaxUnits) : null;
       h.guest = { id: G.id, lv: int(G.lv, 0, 0, CONFIG_P5.dealers.maxLvByStar[r.star] || 6), nick: nick && !nick.err ? nick.name : null,
         from: uidOk(G.from) ? G.from : '', fromName: nameClean(G.fromName) || '好友', until: Math.min(G.until, Date.now() + 48 * HOUR),
         ti: Number.isInteger(G.ti) && G.ti >= 0 && G.ti < s.tables.length ? G.ti : 0, guest: true };
@@ -93,7 +93,7 @@ const Help = (() => {
     h.arrive = (Array.isArray(x.arrive) ? x.arrive : []).filter(a => a && typeOk(a.typeId)).slice(0, 20)
       .map(a => ({ typeId: a.typeId, by: nameClean(a.by) || '好友', at: a.at == null ? null : num(a.at, 0, 0) }));
     h.card = (Array.isArray(x.card) ? x.card : []).filter(c => c && typeof c === 'object' && ['intro', 'lend', 'lendDone', 'like'].includes(c.k)).slice(0, 20).map(c => ({
-      k: c.k, name: nameClean(c.name) || '好友', what: typeof c.what === 'string' ? Names.fit(Names.clean(c.what), 40) : '',
+      k: c.k, name: nameClean(c.name) || '好友', what: typeof c.what !== 'string' ? '' : Names.isBad(c.what, true) ? CONFIG_P4.events.text.dealer : Names.fit(Names.clean(c.what), 40),   // 好友荷官的名字不能用 → 只寫「荷官」
       until: c.until == null ? null : num(c.until, 0, 0), n: int(c.n, 1, 1, 99), heat: num(c.heat, 0, 0, 100), coins: num(c.coins, 0, 0),
     }));
     h.done = (Array.isArray(x.done) ? x.done : []).filter(v => typeof v === 'string' && v.length <= 200).slice(-P().doneKeep);
@@ -259,7 +259,7 @@ const Help = (() => {
     if (it.type === 'lend') {
       if (!rosterOk(p.dealerId) || typeof p.until !== 'number' || !Number.isFinite(p.until)) return null;
       const r = Dealers.R(p.dealerId);
-      const nk = typeof p.nick === 'string' ? Names.check(p.nick, CONFIG_CHARS.rename.staffMaxUnits, false) : null;
+      const nk = typeof p.nick === 'string' ? Names.check(p.nick, CONFIG_CHARS.rename.staffMaxUnits) : null;
       // 結束時間最多是送出後 4 小時（多一點寬限）
       const cap = (o.createdAt || now()) + C().lend.hours * HOUR + P().lendSlackMin * 60000;
       o.payload = { dealerId: p.dealerId, nick: nk && !nk.err ? nk.name : null, lv: int(p.lv, 0, 0, CONFIG_P5.dealers.maxLvByStar[r.star] || 6), until: Math.min(p.until, cap) };

@@ -363,37 +363,157 @@ function drawRug(ctx,cx,cy){
   ctx.fillStyle=PAL.rugInner;ctx.fillRect(cx-72,cy-24,144,1);ctx.fillRect(cx-72,cy+25,144,1);ctx.fillRect(cx-72,cy-24,1,50);ctx.fillRect(cx+71,cy-24,1,50);
   ctx.fillStyle=PAL.rugDot;for(let x=cx-68;x<cx+68;x+=8){ctx.fillRect(x,cy-27,1,1);ctx.fillRect(x+4,cy+28,1,1)}
 }
-function drawTable(ctx,tb,t){
-  const {cx,cy,state}=tb;
-  if(state==='empty'){
-    strokeEllipse(ctx,cx,cy,T.rx,T.ry,PAL.brassHi,true);strokeEllipse(ctx,cx,cy+1,T.rx,T.ry,OUT,true);
+/* ---- A4 牌桌升級看得到（美術規範第 31 節；設計稿 design/mockup-tablelook.html A 段）----
+   桌布：第 1～7 級盲注（索引＝盲注等級）。欄位同 GAME；line2＝第二圈線、gem＝檯面兩端的小菱形、sw＝面板小色塊（配合燈光下看到的顏色）
+   5、7 級的原色偏藍是故意的：地圖的暖黃燈光會把它們拉回灰色、黑色 */
+const TIER_FELT=[null,
+  {cloth:'草綠',  sw:'#1E7A4C',felt:'#1E7A4C',hi:'#2A9460',line:'#35A86E',dim:'#1F4A38',dimLine:'#2B5E47'},
+  {cloth:'湖水青',sw:'#3FA6B4',felt:'#3FA6B4',hi:'#5CC0CC',line:'#A4E6EA',dim:'#347480',dimLine:'#529AA6'},
+  {cloth:'莓果紅',sw:'#B23A72',felt:'#B23A72',hi:'#CC5488',line:'#F49CC0',dim:'#5E2A46',dimLine:'#864462'},
+  {cloth:'琥珀橘',sw:'#DC8A2C',felt:'#DC8A2C',hi:'#F0A446',line:'#FFDC98',dim:'#74481E',dimLine:'#9C6A34'},
+  {cloth:'石墨灰',sw:'#7E889C',felt:'#4C6284',hi:'#587298',line:'#C6D8F0',dim:'#2E3A50',dimLine:'#50627E',line2:'#8AA0C0'},
+  {cloth:'象牙白',sw:'#DCCBA4',felt:'#DCCBA4',hi:'#EEE0BE',line:'#A87420',dim:'#7E7460',dimLine:'#5E4A2A',line2:'#C89A48',gem:'#A87420'},
+  {cloth:'黑金',  sw:'#16121C',felt:'#0C0C18',hi:'#121630',line:'#FFC23D',dim:'#0E0C12',dimLine:'#6A4E1C',line2:'#B07A20',gem:'#FFE08A'}
+];
+/* 桌邊：0 木、1 銅、2 銀、3 金。0 沒有 hi，照原本的木邊畫。
+   hi 亮、mid 本色、lo 暗（下緣）、ring 內圈、pad 中間皮墊、skirt 桌裙、stud 皮墊上的亮點、fringe 桌裙流蘇 */
+const TRIM=[
+  {name:'木邊'},
+  {name:'銅邊',hi:'#FFB48A',mid:'#D0683A',lo:'#8A3A1C',ring:'#E08A58',pad:'#2A130C',skirt:'#3A170C'},
+  {name:'銀邊',hi:'#FFFFFF',mid:'#B4C0D2',lo:'#66728A',ring:'#DCE6F4',pad:'#1C2230',skirt:'#2A3244'},
+  {name:'金邊',hi:'#FFF6C8',mid:'#FFC23D',lo:'#C07818',ring:'#FFE08A',pad:'#4A1016',skirt:'#6A1420',stud:'#FFE08A',fringe:'#FFC23D'}
+];
+const trimOf=lv=>CONFIG.table.trimAt.filter(m=>lv>=m).length;   // 牌桌等級 → 0～3（沒有等級的舊資料 → 0 木邊）
+// 沒給、或舊資料的怪值 → 1 級草綠、木邊（不會出錯，快取的種類也有上限）
+const tierIx=v=>v>=1&&v<TIER_FELT.length?Math.floor(v):1, trimIx=v=>v>=1&&v<TRIM.length?Math.floor(v):0;
+const feltOf=tier=>TIER_FELT[tierIx(tier)], edgeOf=trim=>TRIM[trimIx(trim)];   // 事件卡插圖用（js/cardpx.js）
+
+/* 桌身（外框、桌裙、桌邊、檯面、線）：一種樣子只畫一次存成小畫布，之後每格貼一次圖。
+   內容只看「玩法或盲注等級、桌邊、等待中、閃光」，和時間、位置無關 */
+const BODY={w:126,h:58,x:63,y:26};   // 小畫布大小、桌心在小畫布的位置
+const bodies=new Map();              // 最多 7 種桌布 ×4 種桌邊 × 等待中 × 閃光（再加奧馬哈、短牌），一張約 29 KB，不用清
+function paintBody(c,F,R,dim,flash){
+  const x=BODY.x,y=BODY.y,E=(dy,rx,ry,col)=>fillEllipse(c,x,y+dy,rx,ry,col);
+  if(!R.hi){   // 木邊：外框 → 桌裙 → 皮革 → 木圈
+    E(4,T.rx+2,T.ry+2,OUT);E(3,T.rx+1,T.ry+1,PAL.skirt);E(0,T.rx+1,T.ry+1,OUT);
+    E(0,T.rx,T.ry,PAL.rail);E(-1,T.rx-2,T.ry-2,PAL.railHi);E(0,T.rx-2,T.ry-2,PAL.rail);
+    E(0,T.rx-5,T.ry-5,PAL.trackHi);E(1,T.rx-5,T.ry-5,PAL.track);
+  }else{
+    const mid=flash?'#FFF6C8':R.mid,lo=flash?R.hi:R.lo;
+    E(4,T.rx+2,T.ry+2,OUT);E(3,T.rx+1,T.ry+1,R.skirt);
+    if(R.fringe)for(let i=-56;i<=56;i+=3){const yy=y+3+Math.round((T.ry+1)*Math.sqrt(1-(i*i)/((T.rx+1)*(T.rx+1))));c.fillStyle=R.fringe;c.fillRect(x+i,yy-1,1,2)}
+    E(0,T.rx+1,T.ry+1,OUT);
+    E(0,T.rx,T.ry,lo);E(-1,T.rx,T.ry-1,mid);E(-1,T.rx-1,T.ry-2,R.hi);E(1,T.rx-2,T.ry-3,mid);
+    E(0,T.rx-4,T.ry-4,OUT);E(0,T.rx-5,T.ry-5,R.pad);
+    if(R.stud)for(let k=0;k<28;k++){const a=(k+.5)/28*Math.PI*2;c.fillStyle=R.stud;c.fillRect(Math.round(x+Math.cos(a)*(T.rx-6))-(Math.cos(a)>0?1:0),Math.round(y+Math.sin(a)*(T.ry-6)),1,1)}
+    E(0,T.rx-7,T.ry-7,R.ring);
+  }
+  E(0,T.rx-8,T.ry-8,OUT);
+  E(0,T.rx-9,T.ry-9,dim?F.dim:F.felt);
+  if(!dim)E(-3,T.rx-16,T.ry-14,F.hi);
+  if(F.line2&&!dim)strokeEllipse(c,x,y,T.rx-12,T.ry-10,F.line2);
+  strokeEllipse(c,x,y,T.rx-20,T.ry-12,dim?F.dimLine:F.line);
+  if(F.gem&&!dim)[-1,1].forEach(s=>{c.fillStyle=F.gem;c.fillRect(x+s*31-1,y,3,1);c.fillRect(x+s*31,y-1,1,3)});
+}
+function bodyOf(game,tier,trim,dim,flash){
+  const main=game==='holdem',key=(main?tier:game)+'|'+trim+'|'+(dim?1:0)+(flash?1:0);
+  let b=bodies.get(key);
+  if(!b){b=document.createElement('canvas');b.width=BODY.w;b.height=BODY.h;paintBody(b.getContext('2d'),main?TIER_FELT[tier]:GAME[game],TRIM[trim],dim,flash);bodies.set(key,b)}
+  return b;
+}
+// 只貼小畫布的 x0～x0+w 那一段（動畫用）
+function bodyPart(c,b,cx,cy,x0,w){x0=Math.max(0,x0);w=Math.min(BODY.w-x0,w);if(w>0)c.drawImage(b,x0,0,w,BODY.h,cx-BODY.x+x0,cy-BODY.y,w,BODY.h)}
+
+/* 小動畫：tb.fx＝{ kind:'tier' 升盲注｜'trim' 換桌邊｜'new' 開新桌, from:原本的盲注等級, k:第幾格 }
+   第幾格由呼叫的地方用時間算（js/scene.js tableFxOf），這裡只照 k 畫 */
+const FX_LEN={tier:8,trim:6,new:12};   // 各播幾格（一格 CONFIG.table.fxFrameMs）
+function drawBody(c,tb,dim){
+  const {cx,cy,fx}=tb,game=tb.game||'holdem',tier=tierIx(tb.tier),trim=trimIx(tb.trim),body=(tr,flash)=>bodyOf(game,tr,trim,dim,flash);
+  if(fx&&fx.kind==='tier'&&fx.k<5){          // 新桌布從左往右鋪開，前緣一條亮邊
+    const w=[18,44,72,100,118][fx.k];
+    c.drawImage(body(tierIx(fx.from)),cx-BODY.x,cy-BODY.y);bodyPart(c,body(tier),cx,cy,0,w);
+    const dx=w-BODY.x,r=T.rx-9,h=Math.abs(dx)<r?Math.round((T.ry-9)*Math.sqrt(1-dx*dx/(r*r))):0;
+    if(h>1){c.fillStyle=OUT;c.fillRect(cx+dx,cy-h,4,h*2+1);c.fillStyle='#FFF1D6';c.fillRect(cx+dx,cy-h,2,h*2+1);c.fillStyle=TIER_FELT[tier].hi;c.fillRect(cx+dx+2,cy-h,1,h*2+1)}
     return;
   }
-  const dim=state==='wait';const occ=i=>tb.seated.includes(i);const F=GAME[tb.game||'holdem'];
-  // P13c：seatSet＝這張桌有哪些座位（奧馬哈 5 張 8 人、6 張／短牌 6 人；沒給＝9 個全有）
-  const has=i=>!tb.seatSet||tb.seatSet.includes(i);
-  // 1) 遠側、兩端的空椅背
-  SEATS.forEach((s,i)=>{if(occ(i)||s.side==='near'||!has(i))return;const[x,y]=seatHead(tb,s);drawChairBack(ctx,x,y+5)});
-  // 2) 遠側客人＋兩端客人＋荷官（先畫，桌子蓋住下半身）
-  SEATS.forEach((s,i)=>{if(!occ(i)||s.side==='near')return;const[x,y]=seatHead(tb,s);
+  c.drawImage(body(tier,fx&&fx.kind==='trim'&&fx.k===0),cx-BODY.x,cy-BODY.y);   // 換桌邊第 0 格：整圈亮一下
+  if(fx&&fx.kind==='trim'&&fx.k>0&&fx.k<5)bodyPart(c,body(tier,true),cx,cy,(fx.k-1)*30+4,28);   // 再一道光從左掃到右
+}
+// 金邊的閃光：每 4 秒在三個位置輪流亮 3 格；t＝null（減少動態）就停在左上
+const GLINT=[[-46,-17],[50,-13],[-33,19]];
+function drawGlint(c,cx,cy,t){
+  if(t!=null&&t%16>2)return;
+  const p=GLINT[t==null?0:(t>>4)%3];drawSpark(c,cx+p[0],cy+p[1],t==null||t%16===1);
+}
+// 灑籌碼：10 枚 [離桌心 x, y, 第幾格開始掉]，最後 2 格收掉
+const RAIN=[[-34,2,0],[22,-5,0],[-12,9,1],[38,3,1],[-25,-6,1],[8,-9,2],[30,8,2],[-40,-2,2],[-3,11,3],[16,10,3]];
+const RAINC=['#D9483A','#FFC23D','#3D7BE0','#4CAF50'];
+function drawRain(c,cx,cy,k){
+  RAIN.forEach(([dx,dy,s],i)=>{const a=k-s;if(a<0||k>6+i%2)return;
+    const y=cy+dy-[30,14,0,2,0][Math.min(4,a)],x=cx+dx;
+    c.fillStyle=OUT;c.fillRect(x-1,y-1,6,4);c.fillStyle=RAINC[i%4];c.fillRect(x,y,4,2);c.fillStyle='#FFF1D6';c.fillRect(x+1+(a&1),y,1,1)});
+}
+// 開新桌的防塵布：也是畫一次存起來
+let cover=null;
+const FOLD=[[-52,9],[-43,15],[-31,11],[-17,16],[-4,12],[9,17],[21,11],[34,15],[46,10],[55,7]];   // 布摺：[離桌心多遠, 多長]
+function coverCanvas(){
+  if(cover)return cover;
+  cover=document.createElement('canvas');cover.width=136;cover.height=66;const c=cover.getContext('2d'),x=68,y=30;
+  for(let i=-65;i<=65;i++){   // 一直條一直條畫：下襬高高低低，才像布
+    const q=Math.sqrt(1-i*i/(66*66)),top=y-Math.round(27*q),bot=y+Math.round(29*q)+[0,1,2,2,1,0,-1,-1][(i+72)%8];
+    c.fillStyle=OUT;c.fillRect(x+i,top-1,1,bot-top+3);c.fillStyle='#C2B8A8';c.fillRect(x+i,top,1,bot-top+1);
+  }
+  fillEllipse(c,x,y-1,61,23,'#D8CFC0');fillEllipse(c,x-6,y-5,46,14,'#E8E0D2');
+  FOLD.forEach(([i,n])=>{const e=y+Math.round(29*Math.sqrt(1-i*i/(66*66)))-1;c.fillStyle='#968A7A';c.fillRect(x+i,e-n,1,n);c.fillStyle='#F4EEE2';c.fillRect(x+i+1,e-n+2,1,n-3)});
+  [[-34,-8,16],[6,-12,20],[24,3,12]].forEach(([i,j,n])=>{c.fillStyle='#B4AA9A';for(let q=0;q<n;q++)c.fillRect(x+i+q,y+j+(q>>2),1,1)});   // 布面的皺痕
+  return cover;
+}
+function drawCover(c,cx,cy,k){
+  const b=coverCanvas();
+  if(k<3){c.drawImage(b,cx-68,cy-30+(k===1?1:0));return}                   // 蓋著，抖一下
+  const e=[-40,-14,14,38,56][k-3];if(e==null)return;                        // 從左往右拉掉：e＝布的左緣
+  const x0=68+e;c.drawImage(b,x0,0,136-x0,66,cx+e,cy-30,136-x0,66);
+  const h=Math.round(28*Math.sqrt(1-e*e/(70*70)))+2,w=7;                    // 左緣捲起來的布團
+  fillEllipse(c,cx+e,cy-3,w+1,h+1,OUT);fillEllipse(c,cx+e,cy-3,w,h,'#B8AE9E');fillEllipse(c,cx+e-1,cy-4,w-3,h-3,'#EEE6D8');
+  c.fillStyle='#968A7A';for(let j=-h+5;j<h-4;j+=6)c.fillRect(cx+e-3+(j&1),cy-3+j,6,1);
+}
+function drawFxTop(c,tb){   // 桌子和近側客人都畫完後再畫
+  const {cx,cy,fx}=tb;if(!fx)return;
+  const sparks=(L,on,big)=>L.forEach((p,i)=>{if(on(i))drawSpark(c,cx+p[0],cy+p[1],big(i))});
+  if(fx.kind==='tier')drawRain(c,cx,cy,fx.k);
+  if(fx.kind==='trim'&&fx.k>=1)sparks(GLINT.concat([[20,-22],[56,6]]),i=>(fx.k+i)%3!==0,i=>(fx.k+i)%2===0);
+  if(fx.kind==='new'){drawCover(c,cx,cy,fx.k);if(fx.k>=7)sparks([[-40,-14],[38,-16],[-20,20],[50,10]],i=>(fx.k+i)%2===1,i=>i%2===0)}
+}
+
+/* ---- 桌子（由後往前 6 層；每層一個函式）----
+   tb：cx、cy、state（run 打牌中｜wait 等待開桌｜empty 空位）、game、seated、guests、patience、leaving、dealer、hole、seatSet，
+       加上 A4 的 tier（盲注 1～7）、trim（桌邊 0～3）、fx（小動畫）、still（減少動態：金邊亮點不動）。A4 四個都沒給＝草綠桌布＋木邊 */
+const seatedAt=(tb,i)=>tb.seated.includes(i);
+const hasSeat=(tb,i)=>!tb.seatSet||tb.seatSet.includes(i);   // P13c：這張桌有哪些座位（奧馬哈 5 張 8 人、6 張／短牌 6 人；沒給＝9 個全有）
+function drawTable(ctx,tb,t){
+  if(tb.state==='empty'){strokeEllipse(ctx,tb.cx,tb.cy,T.rx,T.ry,PAL.brassHi,true);strokeEllipse(ctx,tb.cx,tb.cy+1,T.rx,T.ry,OUT,true);return}
+  const dim=tb.state==='wait';
+  drawTableFar(ctx,tb,t,dim);
+  drawBody(ctx,tb,dim);
+  drawTableTop(ctx,tb,t,dim);
+  if(trimIx(tb.trim)===3&&!tb.fx)drawGlint(ctx,tb.cx,tb.cy,tb.still?null:t);
+  drawTableNear(ctx,tb,t);
+  drawFxTop(ctx,tb);
+  if(dim&&!(tb.fx&&tb.fx.kind==='new'&&tb.fx.k<7))drawTableWait(ctx,tb,t);   // 防塵布拉掉之前不畫耐心條
+}
+// 遠側、兩端的空椅背 → 遠側客人＋兩端客人＋荷官（先畫，桌子蓋住下半身）
+function drawTableFar(ctx,tb,t,dim){
+  const {cx,cy}=tb;
+  SEATS.forEach((s,i)=>{if(seatedAt(tb,i)||s.side==='near'||!hasSeat(tb,i))return;const[x,y]=seatHead(tb,s);drawChairBack(ctx,x,y+5)});
+  SEATS.forEach((s,i)=>{if(!seatedAt(tb,i)||s.side==='near')return;const[x,y]=seatHead(tb,s);
     if(s.side==='end')drawChairBack(ctx,x,y+10);
     drawGuest(ctx,tb.guests[i],x,y,'front',t,s.side==='end'?13:16)});
   const dealing=!dim&&t!=null&&((t>>1)%4<2);
   drawRows(ctx,styleRows(DEALER_ROWS(dealing),tb.dealer,false),cx-6,cy-T.ry-11+(dim&&t!=null&&(t%16<1)?1:0),tb.dealer,16);   // P9：荷官本人的造型
-  // 3) 桌子本體：外框 → 桌裙 → 皮革 → 木圈 → 檯面
-  fillEllipse(ctx,cx,cy+4,T.rx+2,T.ry+2,OUT);
-  fillEllipse(ctx,cx,cy+3,T.rx+1,T.ry+1,PAL.skirt);
-  fillEllipse(ctx,cx,cy,T.rx+1,T.ry+1,OUT);
-  fillEllipse(ctx,cx,cy,T.rx,T.ry,PAL.rail);
-  fillEllipse(ctx,cx,cy-1,T.rx-2,T.ry-2,PAL.railHi);
-  fillEllipse(ctx,cx,cy,T.rx-2,T.ry-2,PAL.rail);
-  fillEllipse(ctx,cx,cy,T.rx-5,T.ry-5,PAL.trackHi);
-  fillEllipse(ctx,cx,cy+1,T.rx-5,T.ry-5,PAL.track);
-  fillEllipse(ctx,cx,cy,T.rx-8,T.ry-8,OUT);
-  fillEllipse(ctx,cx,cy,T.rx-9,T.ry-9,dim?F.dim:F.felt);
-  if(!dim)fillEllipse(ctx,cx,cy-3,T.rx-16,T.ry-14,F.hi);
-  strokeEllipse(ctx,cx,cy,T.rx-20,T.ry-12,dim?F.dimLine:F.line);
-  // 4) 牌與籌碼
+}
+// 牌與籌碼
+function drawTableTop(ctx,tb,t,dim){
+  const {cx,cy}=tb;
   const cardAt=(x,y,face,red)=>{ctx.fillStyle=OUT;ctx.fillRect(x-1,y-1,6,8);ctx.fillStyle=face?PAL.card:PAL.cardBack;ctx.fillRect(x,y,4,6);
     if(face){ctx.fillStyle=red?'#D9483A':'#1E1210';ctx.fillRect(x+1,y+2,2,2)}else{ctx.fillStyle='#F08A7A';ctx.fillRect(x+1,y+1,2,1)}};
   const chipAt=(x,y,c,n)=>{for(let i=0;i<n;i++){ctx.fillStyle=OUT;ctx.fillRect(x-1,y-i*2-1,6,3);ctx.fillStyle=c;ctx.fillRect(x,y-i*2,4,1);ctx.fillStyle='#FFF1D6';ctx.fillRect(x+1,y-i*2,1,1)}};
@@ -404,20 +524,24 @@ function drawTable(ctx,tb,t){
     for(let k=0;k<shown;k++)cardAt(cx-14+k*6,cy-5,true,k%2===1);
     chipAt(cx-6,cy+7,'#D9483A',3);chipAt(cx,cy+8,'#FFC23D',2);chipAt(cx+6,cy+7,'#3D7BE0',2);
     // 手牌：2 張每張 3 格；奧馬哈 4～6 張每張錯開 2 格疊成扇形（數得出幾張；設計稿 drawSpecial）
-    const hole=tb.hole||F.hole,step=hole>2?2:3,HW=(hole-1)*step+3;SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);for(let h=0;h<hole;h++)miniCard(px-(HW>>1)+h*step,py-2)});
+    const hole=tb.hole||GAME[tb.game||'holdem'].hole,step=hole>2?2:3,HW=(hole-1)*step+3;SEATS.forEach((s,i)=>{if(!seatedAt(tb,i))return;const[px,py]=spot(s);for(let h=0;h<hole;h++)miniCard(px-(HW>>1)+h*step,py-2)});
     ctx.fillStyle=OUT;ctx.fillRect(cx+18,cy+5,5,5);ctx.fillStyle='#FFF1D6';ctx.fillRect(cx+19,cy+6,3,3); // 莊家鈕
   }else{
     cardAt(cx-2,cy-12,false); // 一疊沒發的牌
-    SEATS.forEach((s,i)=>{if(!occ(i))return;const[px,py]=spot(s);chipAt(px-2,py+1,pick(rng(i+3),['#3D7BE0','#D9483A','#FFC23D']),2)});
+    SEATS.forEach((s,i)=>{if(!seatedAt(tb,i))return;const[px,py]=spot(s);chipAt(px-2,py+1,pick(rng(i+3),['#3D7BE0','#D9483A','#FFC23D']),2)});
   }
-  // 5) 近側：客人背影（蓋在桌邊）＋椅背在前；空位畫椅子
+}
+// 近側：客人背影（蓋在桌邊）＋椅背在前；空位畫椅子
+function drawTableNear(ctx,tb,t){
   SEATS.forEach((s,i)=>{if(s.side!=='near')return;const[x,y]=seatHead(tb,s);
-    if(!occ(i)){if(has(i))drawChairBack(ctx,x,y+6);return}
+    if(!seatedAt(tb,i)){if(hasSeat(tb,i))drawChairBack(ctx,x,y+6);return}
     drawGuest(ctx,tb.guests[i],x,y,'back',t,13);drawChairBack(ctx,x,y+11)});
-  // 6) 等待：耐心條＋「…」泡泡
-  if(dim){SEATS.forEach((s,i)=>{if(!occ(i))return;const g=tb.guests[i];const[x,y]=seatHead(tb,s);
+}
+// 等待：耐心條＋「…」泡泡
+function drawTableWait(ctx,tb,t){
+  SEATS.forEach((s,i)=>{if(!seatedAt(tb,i))return;const g=tb.guests[i];const[x,y]=seatHead(tb,s);
     drawPatience(ctx,x+1,y-5,tb.patience[i]);
-    if((tb.leaving&&tb.leaving[i])||(t==null?g.bubble:((t+g.phase)%16<9)))drawBubble(ctx,x+13,y-3)})}
+    if((tb.leaving&&tb.leaving[i])||(t==null?g.bubble:((t+g.phase)%16<9)))drawBubble(ctx,x+13,y-3)});
 }
 
 /* ---- 場景其他東西 ---- */
@@ -697,6 +821,6 @@ ICONS.book={p:{o:OUT,b:'#3D7BE0',y:'#FFC23D',c:'#FFF1D6',h:'#4A2A1C',s:'#F0B080'
 ICONS.bars={p:{o:OUT,g:'#4CAF50',y:'#FFC23D',r:'#E04A3A',w:'#A86A36'},r:['..............','..........oooo','..........oggo','.....oooo.oggo','.....oyyo.oggo','.....oyyo.oggo','oooo.oyyo.oggo','orro.oyyo.oggo','orro.oyyo.oggo','orro.oyyo.oggo','oooooooooooooo','owwwwwwwwwwwwo','oooooooooooooo','..............']};
 ICONS.cat={p:{o:OUT,a:'#F0A050',d:'#C87430',w:'#FFF1D6',p:'#E88A8A'},r:['..............','..oo......oo..','.oaao....oaao.','.oapaooooapao.','.oaaadaadaaao.','oaaaadaadaaaao','oaaaaaaaaaaaao','oaaoaaaaaaoaao','oaaoaaaaaaoaao','oaaaawppwaaaao','odaawwwwwwaado','.oaaawwwwaaao.','..oooooooooo..','..............']};
 ICONS.env={p:{o:OUT,w:'#FFF1D6',d:'#C9A060',r:'#D9483A'},r:['oooooooooooooo','odwwwwwwwwwwdo','owdwwwwwwwwdwo','owwdwwwwwwdwwo','owwwdwwwwdwwwo','owwwwdrrdwwwwo','owwwwwrrwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','owwwwwwwwwwwwo','oooooooooooooo']};
-  return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,shade,styleRowsV2,DEALER_LOOKS,dealerLook,tempDealerLook,drawSpadeAura,drawSpadeCard,
+  return {OUT,PAL,SKINS,HAIRS,SHIRTS,PANTS,HATS,BASE_FRONT,BASE_BACK,LEGS_WALK,setCh,clone,styleRows,poseRows,rng,pick,makeGuest,drawRows,drawGuest,DEALER_ROWS,fillEllipse,strokeEllipse,box,GAME,TIER_FELT,TRIM,trimOf,feltOf,edgeOf,FX_LEN,tableBodies:bodies,T,SEATS,edgeY,seatHead,drawChairBack,drawBubble,drawPatience,drawRug,drawTable,drawFloor,drawWall,drawBar,drawDesk,drawPlant,drawQueue,drawDoorMat,drawLockedZone,buildPath,drawWalker,dealerOf,drawGlow,ICONS,paintIcon,shade,styleRowsV2,DEALER_LOOKS,dealerLook,tempDealerLook,drawSpadeAura,drawSpadeCard,
     has,cheerRows,GUEST_LOOKS,typedLook,hasLook,isNpcId,NPC_LOOKS,NPC_PAL,npcLook,drawAlert,drawExcl,drawSpark,drawCoinPx,drawHeart,paintMgr,MGR_ROWS,drawBigCard,drawBubbleQ,chipPile,paintBadge,BADGE_TIERS,drawGoldSign,drawFameWall,drawCarpet,drawPartition};
 })();

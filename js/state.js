@@ -983,6 +983,7 @@ const Game = (() => {
     try { d = JSON.parse(raw); } catch (e) { throw bad(); }
     const s = sanitize(d);
     if (!s) throw bad();
+    if (typeof Names !== 'undefined') Names.noteDropped(d, s);   // 有名字不能用、換回原名了 → 之後提示一次
     return s;
   }
   // 玩家按了「備份後重新開始」：壞存檔搬到另一個位置（之後要救資料還找得到），確定備份好了才清掉。回傳有沒有成功
