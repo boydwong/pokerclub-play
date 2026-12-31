@@ -178,6 +178,10 @@ const UI = (() => {
       const key = LeftUI.sheetKey(sheetKind);
       if (force || key !== sheetKey) { const top = sh.scrollTop; sheetKey = key; sh.innerHTML = LeftUI.build(sheetKind); paintIcons(sh); LeftUI.afterRender(sheetKind, sh); sh.scrollTop = top; }
       LeftUI.update(sheetKind, sh);
+    } else if (typeof MtEntry !== 'undefined' && MtEntry.KINDS.includes(sheetKind)) {
+      // 今晚主桌的加成面板（內容在 js/mtentry.js；字變了才換）
+      const html = MtEntry.sheetHtml();
+      if (html !== sheetKey) { sheetKey = html; sh.innerHTML = html; }
     } else if (sheetKind === 'cat') {
       if (typeof CatUI !== 'undefined') CatUI.render(sh, force);   // 店貓頁（js/catui.js）
     } else if (typeof RaidUI !== 'undefined' && RaidUI.KINDS.includes(sheetKind)) {
@@ -386,7 +390,7 @@ const UI = (() => {
     setText(q('seats'), String(t.guests.length));
     // 「小時」是遊戲內一小時＝現實 1 分鐘
     const whales = seated.filter(g => g.kind === 'whale').length;
-    setText(q('rph'), playing ? Fmt.num(Game.rakeFor(t, seated.length, whales) * 60 / hs) : '0');
+    setText(q('rph'), playing ? Fmt.num(Game.rakeFor(t, seated.length, whales) * 60 / hs * (typeof MtGame !== 'undefined' ? MtGame.mult : 1)) : '0');
     setText(q('hph'), p9On() ? (Math.round(hs * 10) / 10).toFixed(1) : playing ? String(Math.round(60 / hs)) : '0');
 
     // 牌桌等級（P13g：不超過這級盲注的上限）
@@ -432,6 +436,7 @@ const UI = (() => {
     if (act === 'capWait') return;   // 升盲注還沒開放：灰按鈕，不能按
     if (act === 'capGo') { if (!flashRow($('#sheet'), '.blind')) UI.toast(b.dataset.msg || '先升盲注，上限才會提高'); return; }
     if (act === 'callCat') { const m = P4.callCat(); if (m) toast(m); renderSheet(); return; }   // 企劃 18 第 172-3 節：去找牠
+    if (typeof MtEntry !== 'undefined' && MtEntry.onAct(act)) return;   // 今晚主桌的加成面板
     if (typeof CatUI !== 'undefined' && CatUI.onAct(act, b)) return;   // 店貓頁：打開、改名、換班
     if (act === 'avatar' && typeof AvatarUI !== 'undefined') { AvatarUI.open('club'); return; }   // P11a 化身編輯器
     if (typeof FbUI !== 'undefined' && FbUI.onAct(act, b)) return;   // T6 回報問題、GM 來信
@@ -832,7 +837,8 @@ const UI = (() => {
     });
     const bbj = a.bbj && b.bbj ? { count: a.bbj.count + b.bbj.count, best: a.bbj.best.amount >= b.bbj.best.amount ? a.bbj.best : b.bbj.best } : a.bbj || b.bbj;
     return Object.assign({}, b, { times: (a.times || 1) + (b.times || 1), awaySec: a.awaySec + b.awaySec, capped: a.capped || b.capped, income: a.income + b.income, hands: a.hands + b.hands,
-      casino: (a.casino || 0) + (b.casino || 0), food: (a.food || 0) + (b.food || 0), bbj, heatFrom: a.heatFrom, perTable: per });
+      ...(a.mt || b.mt ? { mt: { gain: (a.mt ? a.mt.gain : 0) + (b.mt ? b.mt.gain : 0), stars: [...new Set((a.mt ? a.mt.stars : []).concat(b.mt ? b.mt.stars : []))] } } : {}),
+      casino: (a.casino || 0) + (b.casino || 0), food: (a.food || 0) + (b.food || 0), repute: (a.repute || 0) + (b.repute || 0), bbj, heatFrom: a.heatFrom, perTable: per });
   }
   function showOffline(r) {
     if (!modalUp()) offShown = null;
@@ -851,8 +857,10 @@ const UI = (() => {
     tuckBind();
     s.seenHints.includes('offline') || s.seenHints.push('offline');
     const lines = [];
+    if (typeof MtEntry !== 'undefined' && r.mt) lines.push(MtEntry.offlineLine(r));   // 今晚主桌多賺了多少（已經算在上面的大數字裡）。放第一行：桌子多時後面要捲才看得到
     lines.push(`<div><span>共發了</span><span>${Fmt.num(r.hands)} 手牌</span></div>`);
     if (Game.heatVisible()) lines.push(`<div><span>${heatWord()}</span><span>${Math.floor(r.heatFrom)} → ${Math.floor(r.heatTo)}</span></div>`);
+    if (r.repute >= 1) lines.push(`<div data-k="repute"><span>${CONFIG_P4.events.repute.text.offline}</span><span class="gold">+${Fmt.num(r.repute)}</span></div>`);   // 已經算在下面各桌的收入裡
     r.perTable.forEach(p => lines.push(`<div><span>${p.name}${p.avgN < p.min ? '<span class="w">常常湊不齊人</span>' : ''}</span><span class="gold">+${Fmt.num(p.income)}</span></div>`));
     if (r.casino > 0) lines.push(`<div><span>娛樂桌<span class="w2">（離線照平均計算）</span></span><span class="gold">+${Fmt.num(r.casino)}</span></div>`);
     if (typeof P8UI !== 'undefined') { lines.push(...P8UI.offlineLines(r)); P8UI.setOffline(r); }   // P8 餐飲、離線開出的彩池
@@ -878,7 +886,7 @@ const UI = (() => {
     Game.save();
     if (typeof MgrUI !== 'undefined') MgrUI.afterWelcome();   // 企劃 15 第 118-2 節：歡迎回來 → 經理處理紀錄 → 每日方針 → 更新公告
   }
-  const modalOpen = () => modalUp() || !!offWait || topWait.length > 0 || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen);   // P10a 每日方針視窗、P11a 化身編輯器也算；「歡迎回來」在排隊也算（自己會跳的視窗都排它後面）
+  const modalOpen = () => modalUp() || !!offWait || topWait.length > 0 || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) || (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) || (typeof P8UI !== 'undefined' && P8UI.held);   // 今晚主桌開著時（和那時開出的彩池還沒演完），自己會跳的東西都先等；P10a 每日方針視窗、P11a 化身編輯器也算；「歡迎回來」在排隊也算（自己會跳的視窗都排它後面）
 
   // ================= 更新公告（資料在 js/changelog.js）=================
   // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
@@ -1250,7 +1258,7 @@ const UI = (() => {
     { id: 'timeSlots', when: () => Game.timeSlotsUnlocked(), text: () => CONFIG.hints.timeSlots, target: () => ({ el: '#clockBox' }) },
     // ---- P4 新提示（企劃第 18 節）----
     { id: 'bigPot', p4: true, when: () => st().flags.firstBigPot, text: () => CONFIG_P4.hints.bigPot, target: () => ({ bottom: true }) },
-    { id: 'eventsUnlock', p4: true, when: () => !!st().events.pending && !$('#p4Env').classList.contains('hidden'), text: () => CONFIG_P4.hints.eventsUnlock, target: () => ({ el: '#p4Env' }) },
+    { id: 'eventsUnlock', also: 'repIntro', p4: true, when: () => !!st().events.pending && !$('#p4Env').classList.contains('hidden'), text: () => CONFIG_P4.hints.eventsUnlock, target: () => ({ el: '#p4Env' }) },
     { id: 'codexUnlock', p4: true, when: () => Game.codexGotCount() > 0, text: () => { const ty = CONFIG_P4.guests.types.find(t => P4.got(t.id)); return fill(CONFIG_P4.hints.codexUnlock, { guest: ty.name, n: P4.needOf(ty) }); }, target: () => ({ el: inClub('fame', '[data-act="codex"]') }) },
     { id: 'tournamentTeaser', p4: true, when: () => st().fameTierLv >= 4, text: () => CONFIG_P4.hints.tournamentTeaser, target: () => ({ el: '#mapLayer .tag.locked.vert' }) },
     // P6：段位 5 的提示改成「百家樂桌開放」（企劃 28-3），指著地圖上的百家樂開桌按鈕
@@ -1270,6 +1278,9 @@ const UI = (() => {
       text: () => CONFIG_P5.hints.market, target: () => ({ el: sheetKind === 'table' ? '#sheet [data-act="market"]' : inClub('ops', '[data-act="market"]') }) },
     { id: 'manager', p4: true, when: () => p9On() && Dealers.managerUnlocked() && !st().manager, text: () => CONFIG_P5.hints.manager,
       target: () => ({ el: sheetKind === 'mgr' ? '#sheet [data-act="hireMgr"]' : inClub('ops', '[data-row="manager"]') }) },
+    // ---- 今晚主桌：剛開放指著入口、第一場收下後指著左上角小條（企劃 21 第 190 節）。公告、方針、小提示都過了才出 ----
+    { id: 'mtOpen', w: 230, html: true, when: () => mtGuide('open'), text: () => `<span class="mt-h">${CONFIG_MAINTABLE.text.open.hint}</span>`, target: () => ({ el: '.mt-ent-b' }) },
+    { id: 'mtBuf', w: 230, html: true, over: true, when: () => mtGuide('buf'), text: () => `<span class="mt-h">${CONFIG_MAINTABLE.text.teachMap}</span>`, target: () => ({ el: '.mt-buf' }) },
     { id: 'bbj', when: () => p8jp() && Jackpot.unlocked() && Jackpot.running(), text: () => CONFIG_P5.hints.bbj, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjHit', when: () => p8jp() && st().bbj.hits > 0 && !st().bbj.hist.every(r => r.offline), text: () => CONFIG_P5.hints.bbjHit, target: () => ({ el: '#bbjChip' }) },
     { id: 'bbjOffline', when: () => p8jp() && st().bbj.hist.some(r => r.offline) && !modalOpen(), text: () => CONFIG_P5.hints.bbjOffline, target: () => ({ el: '#bbjChip' }) },
@@ -1292,6 +1303,7 @@ const UI = (() => {
     { id: 'diaCap', when: () => typeof Suits !== 'undefined' && Suits.on() && !!Suits.state && Suits.state.capHintDue, text: () => '♦ ' + CONFIG_LEFT.suits.text.diamondCap, target: () => ({ bottom: true }) },
     ...['leftP1', 'leftP1Done', 'leftSg', 'leftNn', 'leftP2', 'leftP2Done', 'leftPlo', 'leftSd', 'leftPlo2', 'leftSd2', 'leftSvip', 'leftPlo5', 'leftPlo6'].map(id => ({ id, when: () => typeof LeftUI !== 'undefined' && LeftUI.hintWhen(id), text: () => LeftUI.hintText(id), target: () => ({ bottom: true }) })),
   ];
+  const mtGuide = k => typeof MtEntry !== 'undefined' && MtEntry.guide() === k && !newsUnseen() && !(Scene.atLeft && Scene.atLeft()) && !(typeof P10UI !== 'undefined' && (P10UI.policyWaiting || P10UI.cardOpen)) && $('#toast').classList.contains('hidden');
   const casinoOn = () => typeof Casino !== 'undefined' && Casino.on();
   const hiOn = () => typeof HiCasino !== 'undefined' && HiCasino.on() && !!st();
   // P9：「荷官{name}越熟練…點{pron}升級」用 1 號桌（或第一張有正式荷官的桌）的荷官
@@ -1362,7 +1374,7 @@ const UI = (() => {
     const el = $('#hint');
     const app = $('#app').getBoundingClientRect();
     const tg = hintNow.target();
-    const bw = Math.min(300, app.width - 24);
+    const bw = Math.min(hintNow.w || 300, app.width - 24);
     el.style.width = bw + 'px';
     const h = el.offsetHeight;
     let px, py, below;
@@ -1399,7 +1411,8 @@ const UI = (() => {
     let left = Math.max(12, Math.min(app.width - w - 12, px - w / 2));
     let topPx = below ? py + 12 : py - hh - 12;
     // 蓋到畫面左上的「來客效果」標籤時：泡泡改成從標籤右邊開始、變窄一點（往上長高），兩者就不重疊
-    const bf = document.querySelector('#mapLayer .tag.buff.left');
+    // （over：指著左上角今晚主桌小條的那一則不讓開，標籤先隱藏，箭頭才對得準）
+    const bf = hintNow.over ? null : document.querySelector('#mapLayer .tag.buff.left');
     if (bf) {
       const r = bf.getBoundingClientRect();
       if (!(left + app.left >= r.right || left + app.left + w <= r.left || topPx + app.top >= r.bottom || topPx + app.top + hh <= r.top)) {
@@ -1430,6 +1443,7 @@ const UI = (() => {
     if (!hintNow) return;
     if (markSeen !== false) {
       st().seenHints.push(hintNow.id);
+      if (hintNow.also && !st().seenHints.includes(hintNow.also)) st().seenHints.push(hintNow.also);   // 同一件事在別處的說明也算看過（信封提示 → 事件卡上的好口碑說明）
       Game.save();
     }
     hintNow = null;
@@ -1489,13 +1503,14 @@ const UI = (() => {
     el.textContent = msg;
     el.classList.toggle('ok', kind === 'ok');
     el.classList.toggle('mute', kind === 'mute');
+    el.classList.toggle('mt-wrap', kind === 'wrap');   // 今晚主桌的長句子：排兩行、多留一下
     el.classList.toggle('warn', kind === 'warn');   // P12 橘框提示（借出王牌荷官）
     el.classList.toggle('low', !$('#sheet').classList.contains('hidden'));   // 面板開著：提示條改到畫面底部，不擋頁籤
     el.classList.toggle('abv', PG.includes(sheetKind) || PAGE.includes(sheetKind) || sheetKind === 'rank');   // 底部四格按得到的面板：提示條放在分頁列上面
     el.classList.toggle('a2-long', !!ms);
     el.classList.remove('hidden');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), ms || 1800);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), ms || (kind === 'wrap' ? 3200 : 1800));
   }
 
   // 打開遊戲時有名字不能用、換回原名（js/social.js noteDropped）→ 等其他視窗都收好，提示一次。連不上雲端時最多等 30 秒
@@ -1580,6 +1595,8 @@ const UI = (() => {
     if (typeof FriendVisitUI !== 'undefined') FriendVisitUI.frame(dtMs); // P11b 好友來店：畫面開著每 10 分鐘擲一次
     if (typeof SocialUI !== 'undefined' && SocialUI.frame) SocialUI.frame(dtMs); // P11c 好友申請紅點、「已成為好友」通知條
     if (typeof RaidUI !== 'undefined' && RaidUI.frame) RaidUI.frame(dtMs); // P12b 踢館：紅點、被踢館小卡
+    if (typeof MainTableUI !== 'undefined') MainTableUI.frame(dtMs);   // 今晚主桌：牌局播放
+    if (typeof MtEntry !== 'undefined') MtEntry.frame(dtMs);   // 今晚主桌：地圖入口、加成小條
     if (hintNow) placeHint(); else hintIdle += dtMs / 1000;
     slowAcc += dtMs;
     if (slowAcc >= 200) {

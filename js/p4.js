@@ -191,7 +191,8 @@ const P4 = (() => {
   const eventsUnlocked = () => on() && st().fameTierLv >= C().events.unlockFameLv;
   const tableName = ti => (ti == null ? '' : (ti + 1) + ' 號桌');
   const randInterval = () => rand(C().events.intervalMinSec, C().events.intervalMaxSec);
-  function scheduleFirstCard() { const e = E(); if (!e.pending && e.nextAt == null) e.nextAt = st().onSec + C().events.firstCardDelaySec; }
+  // 今晚主桌打開時，第一封信封晚一點來，讓玩家先打完第一場（企劃 21 第 190-1 節）
+  function scheduleFirstCard() { const e = E(), mt = typeof MtGame !== 'undefined' && MtGame.on(); if (!e.pending && e.nextAt == null) e.nextAt = st().onSec + (mt ? CONFIG_MAINTABLE.guide.envSec : C().events.firstCardDelaySec); }
 
   // ---- 企劃 17：內文、條件的共用小工具 ----
   const textsOf = card => [card.text].concat(card.texts || []);
@@ -546,9 +547,10 @@ const P4 = (() => {
     const R = C().resultText, k = card.id + '-' + idx;
     let text = R[k + (happened === false ? '-no' : '-ok')] || R[k] || '處理好了。';
     text = fillText(text, P, false);
+    const repute = !auto && typeof Repute !== 'undefined' ? Repute.reward(card, idx, P) : null;   // 好口碑（企劃 20 第 177 節）：玩家親自選才有
     e.pending = null;
     e.nextAt = st().onSec + randInterval();
-    const result = { text, tags, auto: !!auto, happened, more };
+    const result = { text, tags, auto: !!auto, happened, more, repute };
     Bus.emit('eventResolved', { card, opt, result, auto: !!auto });
     return result;
   }

@@ -313,10 +313,13 @@ const Casino = (() => {
     if (forceNext && forceNext.k === k) { out.R = forceNext.R; forceNext = null; }
     const pi = typeof Policy !== 'undefined' ? Policy.mult('casinoIncome') : 1;   // P10a 娛樂桌之夜：店的輸贏 ×1.4
     out.E *= pi; out.R *= pi;
-    const amt = Math.round(out.E + swingOf(k) * (out.R - out.E));
+    const rp = typeof Repute !== 'undefined' ? Repute.mult() : 1;   // 好口碑（沒有＝1）
+    const mt = typeof MtGame !== 'undefined' ? MtGame.mult : 1;     // 今晚主桌（沒有＝1；已經除掉好口碑，兩個乘起來就是相加的結果）
+    const amt = Math.round(out.E + swingOf(k) * (out.R - out.E) + out.E * (rp * mt - 1));   // 兩種加成都只多給「平均會賺的那份」，輸的那幾局不會因此輸更多
+    out.E *= rp * mt;
     s.coins = Math.max(C().maxCoinsFloor, s.coins + amt);
     s.lifetimeEarned += out.E;
-    if (typeof Policy !== 'undefined') Policy.earned(out.E);   // 今日方針「約多賺」的紀錄（和累計總收入一樣只看期望值）
+    if (typeof Policy !== 'undefined') Policy.earned(out.E / rp);   // 今日方針「約多賺」的紀錄（和累計總收入一樣只看期望值；不含好口碑那一份）
     if (typeof Sim !== 'undefined' && Sim.logEV) Sim.logEV(out.E);
     c.ev += out.E; t.ev += out.E;
     record(k, amt, out.R);

@@ -210,6 +210,13 @@ const Policy = (() => {
     if (r && r.est == null) r.est = cleanEst(estimate(r.pick, r.cond));   // 更新當天已經選好的舊方針：從現在開始補記
     return r;
   }
+  // 現在這一刻有效的那張方針大約多賺幾成（0～0.5；沒選、還沒算過＝0）。只看不改（今晚主桌算總上限用）
+  function estNow() {
+    const p = st() && st().policy;
+    if (!p || !on()) return 0;
+    const k = dayKey(now()), r = p.pick && p.day === k ? p : p.prev && p.prev.pick && p.prev.day === k ? p.prev : null;
+    return r ? cleanEst(r.est) : 0;
+  }
   // 一筆撲克桌抽水或娛樂桌收入（已經含方針效果）→ 記下其中約多少是方針帶來的
   function earned(amount) {
     if (!(amount > 0)) return;
@@ -317,7 +324,7 @@ const Policy = (() => {
 
   return {
     on, unlocked, fresh, cardOf, condOf, reqOk, draw, ensureDay, isMatch, effectsOf, choose, later, activeAt, active, mult, modFor, potMult, offDemand,
-    setClock, estimate, estText, pickText, prevText, earned, paid, anyToBuy, offOf, leftMs, fxText, fxChange, sanitize, debug, KIND_NAME,
+    setClock, estimate, estText, pickText, prevText, estNow, earned, paid, anyToBuy, offOf, leftMs, fxText, fxChange, sanitize, debug, KIND_NAME,
     get S() { return P(); },
   };
 })();

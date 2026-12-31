@@ -52,6 +52,15 @@ const P8UI = (() => {
   let overlay = null, rain = null, splitEl = null, scrimEl = null, hitAmount = null, timer = 0, tick = 0, autoT = 0;
   const queue = [];
   const busy = () => !!(overlay || splitEl);
+  // 今晚主桌開著時開出的：先排隊，關掉後才演（held＝還有這種的沒演完，這段時間別的視窗先等）
+  let held = false;
+  const mtOpen = () => typeof MainTableUI !== 'undefined' && MainTableUI.isOpen;
+  function pumpHeld() {
+    if (!held || busy() || mtOpen() || !$('#modal').classList.contains('hidden')) return;
+    if ((typeof P4UI !== 'undefined' && P4UI.busy) || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen)) return;
+    if (!queue.length) { held = false; return; }
+    const [r, o] = queue.shift(); showHit(r, o);
+  }
   // 牌上哪幾張加金框：輸家、贏家各自組成牌型的牌（輸家的兩張手牌一定在裡面）
   function hiOf(hole, board) {
     const all = hole.concat(board).map(HandEval.parse);
@@ -67,7 +76,7 @@ const P8UI = (() => {
   const tableText = r => r.x ? XPoker.nameOf(r.xt || 'plo') + '（' + r.x.slice(3) + ' 張）' : r.table + ' 號桌';
   function showHit(rec, opt) {
     opt = opt || {};
-    if (busy()) { queue.push([rec, opt]); return; }
+    if (busy() || mtOpen()) { queue.push([rec, opt]); held = held || mtOpen(); return; }
     if (typeof UI !== 'undefined') { UI.hideHint(); }
     hitAmount = rec.amount;
     const om = !!rec.x, hf = om ? hiOfOmaha : hiOf, nh = rec.loser.length;
@@ -193,7 +202,7 @@ const P8UI = (() => {
     if (scrimEl) scrimEl.remove();
     splitEl = null; scrimEl = null; hitAmount = null;
     Game.save();
-    if (queue.length) { const [r, o] = queue.shift(); showHit(r, o); }
+    if (queue.length) { const [r, o] = queue.shift(); showHit(r, o); } else held = false;
   }
 
   // ================= 彩池面板（j4）=================
@@ -385,12 +394,13 @@ const P8UI = (() => {
     Bus.on('foodSold', e => Scene.foodFloat(e.ti, e.guest.seat, e.amt));
     Bus.on('foodBuild', () => Scene.render());
   }
-  function frame() { updateHud(); }
+  function frame() { updateHud(); pumpHeld(); }
 
   return {
     init, frame, updateHud, KINDS, sheetKey, build, afterRender, update, onAct, clubItems, paintClubRows, offlineLines, setOffline, replayOffline,
     showHit, closeOverlay, toSplit, closeSplit,
     get busy() { return busy(); },
+    get held() { return held; },
     get overlayOpen() { return !!overlay; },
     get splitOpen() { return !!splitEl; },
   };

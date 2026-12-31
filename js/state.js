@@ -220,7 +220,7 @@ const Game = (() => {
   // ---- 暫時效果（P4 事件卡的 buff）----
   // 每個效果：{ id, until(俱樂部秒數，含離線時間＝現實時間), table(第幾張桌，從 0 算；null＝全店),
   //            arrivalMult 來客、rakeMult 抽水、stayMult 停留、patienceMult 耐心、handTimeMult 發牌時間、guestWeight{客人id:倍率} }
-  // 沒寫的倍率視為 1。離線計算不套用（企劃 P4 實作備註）。
+  // 沒寫的倍率視為 1。離線計算不套用（企劃 P4 實作備註）。例外：kind 'repute'（好口碑）由 js/repute.js 自己算，這裡跳過，離線也算
   const MOD_KEYS = ['arrivalMult', 'rakeMult', 'stayMult', 'patienceMult', 'handTimeMult', 'betMult'];   // betMult：P9 事件 #19 娛樂桌下注上限（只作用在 m.casino 那張娛樂桌）
   function activeMods() {
     if (!S.mods) S.mods = [];
@@ -233,7 +233,7 @@ const Game = (() => {
     // 企劃 17 第 143-5 節：事件卡來源（src 'event'）的同一種「全店」加成相乘後夾在 ×0.6～×1.5；其他效果照舊相乘
     let ev = 1;
     let m = activeMods().reduce((m, x) => {
-      if (!(x.table == null || x.table === ti)) return m;
+      if (x.kind === 'repute' || !(x.table == null || x.table === ti)) return m;
       const v = x[key] == null ? 1 : x[key];
       if (x.src === 'event' && x.table == null && key !== 'betMult') { ev *= v; return m; }
       return m * v;
@@ -438,7 +438,8 @@ const Game = (() => {
     const gm = gs.length ? gs.reduce((a, g) => a + (g.bim || 1), 0) / gs.length : 1;
     const pot = tier.bb * c.potPerPlayerBB * n * Math.max(0, 1 + add) * (typeof Policy !== 'undefined' ? Policy.potMult(gm) : 1);
     const base = Math.min(pot * c.rakeRate, tier.bb * c.rakeCapBB);
-    return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult() * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1);   // P9：鯊魚 Ace 在桌 ×1.15
+    return base * levelMult(t.tableLevel) * modMult('rakeMult', t) * codexRakeMult() * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1)   // P9：鯊魚 Ace 在桌 ×1.15
+      * (typeof Repute !== 'undefined' ? Repute.mult() : 1);   // 好口碑 ×1.10（企劃 20 第 177 節）：不在 modMult 裡，才不會被上下限夾掉
   }
   // ---- P4 客人圖鑑 ----
   const codexGotCount = () => p4On() ? Object.keys(S.codex || {}).filter(k => S.codex[k] && S.codex[k].got).length : 0;
@@ -844,6 +845,7 @@ const Game = (() => {
       if ((typeof Casino !== 'undefined' ? Casino.isKind(m.casino) : ['bj','bac','sg','nn'].includes(m.casino))) o.casino = m.casino;   // P9 事件 #19：作用在哪張娛樂桌
       return o;
     });
+    if (typeof Repute !== 'undefined') Repute.sanitize(d, s);   // 好口碑：併成一筆、壞的丟掉、最多 12 小時
     sanitizeP4(d, s);
     if (typeof Casino !== 'undefined') Casino.sanitize(d, s);   // P6 娛樂桌：舊存檔沒有 → 預設值、壞資料清洗
     if (typeof Names !== 'undefined') Names.sanitizeState(d, s); // P7 店名、遊戲 ID：舊存檔沒有 → 預設值
@@ -859,6 +861,7 @@ const Game = (() => {
     if (typeof Svip !== 'undefined') Svip.sanitize(d, s);       // P13i 天字號桌：舊存檔沒有 → 還沒開；壞的這一場整個丟掉（檔次、最大底池保留）；要在荷官之前（荷官可以派到天字號）
     if (typeof Wishes !== 'undefined') Wishes.sanitize(d, s);   // P10a 小心願：舊存檔沒有 → 預設值
     if (typeof Policy !== 'undefined') Policy.sanitize(d, s);   // P10a 每日方針：舊存檔沒有 → 預設值、壞資料清掉
+    if (typeof MtGame !== 'undefined') MtGame.sanitize(d, s);   // 今晚主桌：舊存檔沒有 → 不加；總開關關著時也照樣檢查、整理
     if (typeof Dealers !== 'undefined') Dealers.sanitize(d, s); // P9 荷官：舊存檔的「荷官熟練度」轉成荷官角色（見 DECISIONS P9）
     if (typeof FriendVisit !== 'undefined') FriendVisit.sanitize(d, s);   // P11b 好友來店：舊存檔沒有 → 預設值；壞快取 → null（好友不會來，等重讀）
     if (typeof RaidGame !== 'undefined') RaidGame.sanitize(d, s);   // P12 踢館：舊存檔沒有 → 預設值、壞值清掉（要在荷官之後：王牌荷官要真的存在）

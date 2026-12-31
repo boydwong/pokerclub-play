@@ -178,6 +178,16 @@ const CONFIG = {
   },
 };
 
+// ===== P13k 地圖省電（體檢 2026-12-27 第 10 項；js/scene.js）：只影響「畫不畫」，不影響收入、客人、店貓 =====
+CONFIG.mapSaver = {
+  cover: true,                // 地圖被面板、參觀頁整個蓋住時停畫（關掉＝照以前一直畫）
+  cornerPx: 8,                // 面板上緣切角的高度（css .px-top），切角會露出地圖 → 只畫這一條
+  cull: true,                 // 只畫鏡頭看得到的桌子和東西；停在主店時不畫左欄（關掉＝整間都畫）
+  marginY: 24,                // 鏡頭上下各多畫幾個地圖小格（一格＝2 個螢幕像素）
+  drag: true,                 // 拖曳、鏡頭滑動時只重貼畫好的店（關掉＝每動一下整間重畫）
+  dragAheadY: 130,            // 鏡頭在動時，往前進的方向多畫幾個地圖小格（甩太快超出時當場補畫，不會看到空白）
+};
+
 // ===== 以下是程式實作需要、但企劃沒有規定的數字（Stark 自訂，可以調）=====
 CONFIG.proto = {
   firstGuestDelaySec: 0.3,    // 開局第 4 位客人幾秒後出現
@@ -217,6 +227,7 @@ CONFIG.account = {
   //   舊網頁讀到比自己新的存檔會停住、請玩家重新整理（js/state.js 的 Gate），firestore.rules 也不讓 v 變小。只能變大，退版也不能改回小的
   // 2＝P13h 多了 S.xt.plo2、S.xt.sd2（奧馬哈 2 號、短牌 2 號）
   // 3＝P13i T14 多了 S.fixDone（已領的補償單號）、S.restoreN（還原次數，T15 用；T15 不再加版本）
+  // 4＝P13k 多了 S.mt（今晚主桌）：不用改這裡，總開關 CONFIG_MAINTABLE.enabled 打開時會自動變成 4（在那一塊的最後一行）
   saveVersion: 3,
   recheckHiddenSec: 10,       // 切到背景超過幾秒，回來時先重新讀雲端比對（別台裝置可能已經玩過）
   lineageMax: 20,             // 存檔記住最近幾個「上傳過的版本代號」／「從哪幾份接過來」（判斷雲端那份是不是自己的延續）
@@ -456,7 +467,7 @@ const CONFIG_P4 = {
   hints: {
     bigPot:        '大底池！這手抽水 ×6。大戶在桌上時更容易出現。',
     fameUp:        '名氣提升！現在是「{name}」。',
-    eventsUnlock:  '店裡開始有些狀況要你決定了，點右上角的信封看看。',
+    eventsUnlock:  '店裡開始有些狀況要你決定了，點右上角的信封看看。選對店裡最需要的，牌桌收入會多一成！',
     codexUnlock:   '{guest} 已經來第 {n} 次了，他成了你的常客！打開圖鑑看看。',
     heatOnly:      '開幕熱潮過了，熱度會慢慢下降。',                                   // 取代 CONFIG.hints.heat
     tournamentTeaser: '業界都知道你的店了，錦標賽區即將開放！',
@@ -906,8 +917,8 @@ Object.assign(CONFIG_P5, {
       // 處理紀錄：最多 30 筆、最久 7 天；離開 30 分鐘以上回來才跳視窗；清單超過 5 筆就捲動
       log: { max: 30, days: 7, popupMinAwaySec: 1800, rowsBeforeScroll: 5 },
       text: {
-        hiredDesc: '信封來了幫你處理，你離開遊戲時也會。花錢不超過現金的一成。',
-        hireDesc: '幫你處理右上角的信封，你離開遊戲時也會處理（一次最多 6 封），回來給你看紀錄。',
+        hiredDesc: '信封來了幫你處理，你離開遊戲時也會。花錢不超過現金的一成。自己選才有好口碑（牌桌收入 +10%；高額桌、天字號、彩池、餐飲不算）。',
+        hireDesc: '幫你處理右上角的信封，你離開遊戲時也會處理（一次最多 6 封），回來給你看紀錄。自己選才有好口碑（牌桌收入 +10%；高額桌、天字號、彩池、餐飲不算）。',
         lockedDesc: '幫你處理右上角的信封，離開遊戲時也會',
         modeTitle: '信封來的時候',
         modes: { wait: '先等我 1 分鐘', now: '馬上處理' },
@@ -1137,6 +1148,27 @@ Object.assign(CONFIG_P4.events, {
   eventBuffClamp: [0.6, 1.5],      // 事件卡來源的同一種「全店」加成相乘後夾在 ×0.6～×1.5（不影響方針、花色人物）（企劃 143-5）
   moreExtraSec: 1.5,               // 結果頁有「這件事還有後續……」時多停幾秒再關
   text: { prev: '前情', more: '這件事還有後續……', rollWin: '有機會', rollLose: '也可能', rollNone: '沒事', dealer: '荷官' },
+  // 好口碑（企劃 20 第 177 節；js/repute.js）：信封出現的時段決定店裡最需要什麼，玩家親自選對 → 一段時間收入 ×1.10
+  repute: {
+    mult: 1.10,                    // 撲克桌抽水、娛樂桌收入的倍率（永遠只有這個數，不會疊）
+    bestHours: 6, okHours: 3,      // 選到最需要的那類、選到別類 → 好口碑加幾小時（沒類別的選項、沒理、經理代選＝0）
+    maxHours: 12,                  // 最多存幾小時
+    need: { 早上: 'pop', 午後: 'biz', 傍晚: 'pop', 晚間: 'care', 深夜: 'care', 凌晨: 'biz' },          // pop 拉人氣、care 顧客人、biz 顧生意
+    fallback: { pop: ['pop', 'care', 'biz'], care: ['care', 'pop', 'biz'], biz: ['biz', 'care', 'pop'] },   // 卡上沒有最需要的那類時，依序往後找
+    tagUntilFameLv: 2,             // 名氣段位到這級為止，選項旁直接標類別（教學）
+    tagFirstN: 5,                  // 段位更高的人：親自打開的前幾封也標（記在 seenHints），之後自己判斷
+    showExtraSec: 1,               // 結果頁有好口碑那行時多停幾秒
+    text: {
+      kinds: { pop: '拉人氣', care: '顧客人', biz: '顧生意' },
+      now: '現在是{slot}，', then: '信封來時是{slot}，', most: '，最需要{need}',
+      why: { 早上: '店裡冷清', 傍晚: '店裡冷清', 晚間: '店裡最忙', 深夜: '店裡最忙', 午後: '客人穩定', 凌晨: '客人穩定' },
+      intro: '選對了，牌桌收入多一成，離開也算！',   // 第一次打開時多這一行（只出現一次）
+      best: '選得好！好口碑 +{h} 小時（牌桌收入 +{p}%，離開也算）', bestFull: '選得好！好口碑加滿 {h} 小時（牌桌收入 +{p}%，離開也算）',
+      ok: '也不錯。好口碑 +{h} 小時', okFull: '也不錯。好口碑加滿 {h} 小時',
+      status: '好口碑 +{p}%・剩 {left}', offline: '好口碑多賺',
+      foot: '（沒有好口碑）',      // 接在「店員會照 ★ 預設處理」後面
+    },
+  },
 });
 // 舊卡分類（第 135 節第 6 條：最近 2 張的分類權重 ×0.3）
 CONFIG_P4.cardCats = { 1:'regular', 2:'walker', 3:'staff', 4:'equip', 5:'street', 6:'regular', 7:'regular', 8:'food', 9:'staff', 10:'equip', 11:'street',
@@ -1560,6 +1592,17 @@ Object.assign(CONFIG_P5.staff.manager.offline.settle, { 22:{ heat:6 }, 24:{ pay:
   // 有開的卡才留著經理設定（關掉的批次不會被離線抽到）
   const on = new Set(cards.map(c => c.id)), st = CONFIG_P5.staff.manager.offline.settle;
   Object.keys(st).forEach(k => { if (!on.has(Number(k))) delete st[k]; });
+  // 每個選項的類別（企劃 20 第 177-3 節）：依 A、B、C 順序，p 拉人氣、c 顧客人、b 顧生意、- 沒有 → options[i].kind
+  const NAME = { p: 'pop', c: 'care', b: 'biz' };
+  const KIND = {
+    1: 'b-c', 2: 'cp', 3: 'cb', 4: 'c--', 5: 'pb', 6: 'c-', 7: 'pc', 8: 'cb', 9: '--', 10: 'c-',
+    11: 'pc', 12: 'pb', 13: 'c--', 14: 'p-', 15: 'b-', 16: 'c-', 17: 'p-', 18: 'pb', 19: 'b-', 20: 'bc-',
+    21: 'b-', 22: 'pc-', 23: 'cb-', 24: 'cb-', 25: 'bp-', 26: 'cbp', 27: 'cp-', 28: 'cp-', 29: 'pc-', 30: 'pc-',
+    31: 'pc-', 32: 'pb-', 33: 'pc-', 34: 'bb-', 35: 'cp-', 36: 'cp-', 37: 'pb-', 38: 'pc-', 39: 'bpc', 40: 'pc-',
+    41: 'cb-', 42: 'bp-', 43: 'cp-', 44: 'cp-', 45: 'cp-', 46: 'pc', 47: 'pb', 48: 'cpb', 49: 'pb', 50: 'pc',
+    51: 'cpb', 52: 'ppb', 53: 'pc-',
+  };
+  cards.forEach(c => c.options.forEach((o, i) => { const k = NAME[(KIND[c.id] || '')[i]]; if (k) o.kind = k; }));
 })();
 
 // 撲克俱樂部｜互動玩法：小心願、每日方針、化身、好友互助、好友來店（企劃 Strange，2026-12-14，對應 docs/企劃/6_互動玩法.md 第 43～52 節）
@@ -2628,6 +2671,241 @@ const CONFIG_LIVE = {
   seenKey: 'pokerclub_live_seen',    // 看過哪一則公告（標題＋內容的指紋；內容改了才再顯示）
   banSeenKey: 'pokerclub_ban_seen',  // 停權說明看過哪一次（停權時間＋到期；被重新停權會再跳）
 };
+
+// ===== P13k 今晚主桌（規則 js/maintable.js；企劃 docs/企劃/21_今晚主桌.md 第 184～187、193-2 節）=====
+// 畫面 js/maintableui.js、存檔和加成 js/mtgame.js、地圖入口 js/mtentry.js。總開關關著時玩家什麼都看不到，收入、存檔也不受影響
+const CONFIG_MAINTABLE = {
+  // 總開關，三種寫法：
+  //   false＝還沒開過：玩家什麼都看不到，收入、存檔和以前一樣
+  //   true＝打開
+  //   'close'＝開過之後要收起來（企劃 194-4 收攤模式）：加成照樣用完，剩下的場次換成小費，筆記和紀錄留著
+  // ★ 開過（true）以後要關，一定寫 'close'，不可以改回 false：存檔版本會跟著變小，玩家的存檔會被當成「比網頁新」，全部被擋在門外
+  // 存檔版本自動跟著這裡變（見這一塊的最後一行），不用另外改。自己電腦測試：網址加 ?debug=1&mt=1 打開、mt=0 關掉
+  enabled: true,         // 老闆 2026-12-31 決定和事件卡一起上線打開；之後要關只能寫 'close'
+  unlockFameLv: 2,           // 名氣段位幾開放
+  guests: 9,                 // 每場來幾位客人
+  seats: 6,                  // 挑幾位坐上主桌
+  returnMax: 3,              // 上一場坐過的 6 位，這場最多幾位會再來（0～3 隨機）
+  chargeHours: 8,            // 幾小時補 1 場
+  chargeMax: 3,              // 場次最多存幾場（第一次開放直接給滿）
+  segMax: 3,                 // 加成最多排隊幾段
+  segHours: 8,               // 每段加成幾小時（只算營業時間）
+  points: { pick: 70, cards: 20, momentHit: 10, momentMiss: 4 },   // 選人滿分、牌局滿分、臨場選對／選別的
+  // 1～5 星：總分幾分以上、牌桌收入（撲克桌抽水＋娛樂桌）多多少（0.14＝14%）、小費幾個 U（js/price.js 的穩定價格單位）
+  stars: [
+    { min: 0,  rate: 0,    tipU: 2 },
+    { min: 35, rate: 0.02, tipU: 4 },
+    { min: 52, rate: 0.07, tipU: 6 },
+    { min: 70, rate: 0.14, tipU: 8 },
+    { min: 90, rate: 0.20, tipU: 10 },
+  ],
+  addCapWithRepute: 0.30,    // 主桌＋好口碑相加最多多賺多少
+  totalCap: 1.5,             // 方針 ×（1＋好口碑＋主桌）最多幾倍
+  wish: 5,                   // 心願：想同桌兩位都坐下 +5、不想同桌兩位都坐下 −5
+  duo: 2,                    // 主桌筆記：每對特別合的 +2
+  hands: 12,                 // 一場打幾手
+  show: 3,                   // 挑最精彩的幾手給玩家看
+  maxDeal: 60,               // 最多發幾次牌（進場或攤牌不到 2 人的不算，要重發）
+  momentAfter: 1,            // 第幾手播完後出現關鍵時刻
+  closeTipU: 6,              // 收攤時每場沒用完的場次換多少小費（U）
+  // 剛開放時的先後（190-1，算畫面開著的秒數，從開放那一刻起）：幾秒後指著入口；第一次的方針視窗等「第一場收下後 60 秒」或「開放後 5 分鐘」；第一封信封 6 分鐘後
+  // teachMin＝教學泡泡至少留幾秒，之後點任何地方就收掉
+  guide: { hintSec: 20, policyAfterSec: 60, policyMaxSec: 300, envSec: 360, teachMin: 2.5 },
+
+  // 客人個性（184-2；代號和 design/mockup-maintable.html 的小圖一樣）
+  traits: { calm: '沉穩', newb: '新手', bold: '敢拚', quiet: '安靜', talk: '話多', rich: '大方', pro: '高手' },
+  // 會來主桌的 19 位：short 短名、t 兩個個性、lv 名氣段位幾以上才會來（id 和圖鑑一樣）
+  people: [
+    { id: 'clerk',    short: '小陳',     t: ['calm', 'newb'],  lv: 1 },
+    { id: 'student',  short: '阿哲',     t: ['bold', 'newb'],  lv: 1 },
+    { id: 'teacher',  short: '林伯',     t: ['quiet', 'calm'], lv: 1 },
+    { id: 'driver',   short: '阿明',     t: ['talk', 'calm'],  lv: 1 },
+    { id: 'techie',   short: '科技新貴', t: ['rich', 'quiet'], lv: 1 },
+    { id: 'owl',      short: 'Momo',     t: ['quiet', 'bold'], lv: 1 },
+    { id: 'mom',      short: '美玲',     t: ['talk', 'newb'],  lv: 1 },
+    { id: 'prof',     short: '教授',     t: ['quiet', 'pro'],  lv: 1 },
+    { id: 'auntie',   short: '阿桃姨',   t: ['talk', 'bold'],  lv: 1 },
+    { id: 'ol',       short: '小琪',     t: ['talk', 'pro'],   lv: 1 },
+    { id: 'nurse',    short: '小婷',     t: ['calm', 'newb'],  lv: 1 },
+    { id: 'streamer', short: '小葵',     t: ['talk', 'bold'],  lv: 1 },
+    { id: 'pro',      short: '老 K',     t: ['pro', 'calm'],   lv: 1 },
+    { id: 'tourist',  short: '觀光客',   t: ['rich', 'newb'],  lv: 1 },
+    { id: 'boss',     short: '王總',     t: ['talk', 'rich'],  lv: 1 },
+    { id: 'heir',     short: 'Kevin',    t: ['bold', 'rich'],  lv: 1 },
+    { id: 'shark',    short: 'Ace',      t: ['pro', 'bold'],   lv: 1 },
+    { id: 'tycoon',   short: '陳董',     t: ['rich', 'calm'],  lv: 4 },
+    { id: 'madam',    short: 'Vivi',     t: ['quiet', 'rich'], lv: 4 },
+  ],
+  // 看得出來的關係（184-3，小抄全部寫明）：同桌每兩個人比一次，符合幾條算幾條
+  rules: [
+    { a: 'talk',  b: 'talk',  v: 1.5,  text: '聊開了' },
+    { a: 'pro',   b: 'pro',   v: 2.5,  text: '棋逢對手' },
+    { a: 'bold',  b: 'rich',  v: 2,    text: '越打越大' },
+    { a: 'calm',  b: 'newb',  v: 2,    text: '有人慢慢教' },
+    { a: 'quiet', b: 'quiet', v: 1,    text: '各自專心' },
+    { a: 'talk',  b: 'quiet', v: -2.5, text: '嫌吵' },
+    { a: 'pro',   b: 'newb',  v: -2.5, text: '新手被電慘了' },
+    { a: 'calm',  b: 'bold',  v: -1.5, text: '步調不合' },
+  ],
+  // 主桌筆記：藏起來的 15 對，全部是「特別合」（184-4）。存檔存的是 'a+b'，順序就照這裡，不要改
+  duos: [
+    ['clerk', 'ol'],       ['pro', 'shark'],     ['tycoon', 'streamer'],
+    ['teacher', 'student'], ['mom', 'auntie'],   ['nurse', 'driver'],
+    ['prof', 'techie'],    ['owl', 'streamer'],  ['boss', 'madam'],
+    ['techie', 'tourist'], ['driver', 'mom'],    ['owl', 'nurse'],
+    ['teacher', 'auntie'], ['heir', 'shark'],    ['boss', 'clerk'],
+  ],
+  // 今晚目標（184-5）：每位客人的每個個性各算一次。love 最愛、like 也不錯、bad 不搭
+  goalPoints: { love: 2, like: 1, bad: -1 },
+  goals: [
+    { id: 'pot', text: '客人想看大底池', love: ['bold', 'rich'], like: ['newb'],         bad: ['calm'] },
+    { id: 'fun', text: '今晚要熱熱鬧鬧', love: ['talk'],         like: ['newb', 'bold'], bad: ['quiet', 'pro'] },
+    { id: 'pro', text: '想看高手對決',   love: ['pro', 'calm'],  like: ['quiet'],        bad: ['newb', 'talk'] },
+  ],
+  // 關鍵時刻：每場 1 次，不和上一場重複。opts、say 的代號＝goals 的 id（pot 大底池／fun 熱鬧／pro 高手對決）
+  // who：甲乙怎麼挑（第 186 節）。say＝選完的那一句反應
+  moments: [
+    { id: 'leave', who: 'cold', text: '{甲}連著幾手沒牌，有點悶。',
+      opts: { pot: '換一位荷官，轉轉運', fun: '送杯飲料，陪著聊兩句', pro: '請先休息一手，靜一靜' },
+      say:  { pot: '新荷官一坐下，{甲}精神都來了！', fun: '聊著聊著，{甲}也跟著笑了。', pro: '{甲}喝口水，靜下心來等下一手。' } },
+    { id: 'allin', who: 'any', text: '{甲}推出一大疊籌碼！大家都站起來看。',
+      opts: { pot: '請大家圍過來看', fun: '帶頭拍手起鬨', pro: '請大家退後，安靜一點' },
+      say:  { pot: '大家全圍過來，盯著那堆籌碼！', fun: '掌聲一波接一波，{甲}笑得好大聲！', pro: '全場安靜下來，只聽得到籌碼聲。' } },
+    { id: 'argue', who: 'pair', text: '{甲}和{乙}還在聊剛剛那手，越講越大聲。',
+      opts: { pot: '說「下一手分高下」', fun: '開個玩笑，請兩位喝茶', pro: '請荷官把規則再說一次' },
+      say:  { pot: '兩位都坐直了，旁邊的人也跟著緊張！', fun: '兩位都笑了，氣氛一下子鬆開。', pro: '荷官講得清清楚楚，兩位都點頭。' } },
+    { id: 'crowd', who: 'any', text: '隔壁桌的客人跑來看{甲}打牌，走道都滿了。',
+      opts: { pot: '搬椅子來，大家一起看', fun: '大家一起拍張合照', pro: '留條走道，請大家小聲' },
+      say:  { pot: '椅子一擺好，{甲}坐得更挺了！', fun: '喀嚓一聲，每個人都笑開了！', pro: '走道空出來，牌桌又靜了下來。' } },
+    { id: 'think', who: 'any', text: '{甲}想了好久，還沒決定要不要跟。',
+      opts: { pot: '請荷官把底池攤開來看', fun: '帶大家小聲喊加油', pro: '請大家別催，慢慢想' },
+      say:  { pot: '籌碼一攤開，旁邊的人都「哇」了一聲！', fun: '一聲聲加油，{甲}自己先笑出來。', pro: '沒有人說話，{甲}點點頭，想清楚了。' } },
+    { id: 'cheer', who: 'winner', text: '剛剛那手收到籌碼，{甲}開心得哼起歌來。',
+      opts: { pot: '請大家再看一次那手牌', fun: '跟著一起哼', pro: '輕輕說：下一手要開始了' },
+      say:  { pot: '大家湊過來看，連連說精彩！', fun: '整桌跟著哼，連荷官都在笑！', pro: '{甲}收起歌聲，專心看下一手。' } },
+  ],
+  // 牌局（185-2）。底池單位都是「大盲」；牌型比大小、牌型名稱用 js/handeval.js
+  play: {
+    lowRank: 0.7, pair: 9, suited: 2, nearGap: 2, near: 1.5,   // 手牌分＝大的點數＋小的 ×0.7（2＝0…A＝12）；對子、同花、相差 ≤2 再加
+    enter: 13.5,                                               // 進場門檻
+    enterMods: [                                               // 個性改門檻：有其中任何一種就加一次（老 K 又高手又沉穩也只 +2）
+      { any: ['calm', 'pro'], v: 2 }, { any: ['bold'], v: -3 }, { any: ['newb'], v: -2 },
+    ],
+    potBase: 1.5, potPer: 3,                                   // 起始底池＝1.5＋進場人數 ×3
+    stayShare: 0.2,                                            // 牌型分數要有最大那位的幾成才留下（而且至少一對）
+    boldCall: 0.35,                                            // 敢拚的人硬跟的機率
+    bet: [0.16, 0.22, 0.30],                                   // 翻牌、轉牌、河牌的注碼（底池的幾倍，乘上人數）
+    betMaxPeople: 3,                                           // 注碼最多算幾個人
+    betBig: 1.3, betHigh: 0.4, betBold: 1.25, betRich: 1.3,    // 最大牌兩對以上、只有高牌、留下的人有敢拚、有大方
+    funMax: 9,                                                 // 3 手精彩度滿分（每手 0～3），換算成牌局分用
+  },
+  // 第一場固定這一組（190-2，牌照樣隨機）。w：[想, 同桌的對象, 不想, 同桌的對象]
+  first: { g: 'pot', n: ['heir', 'boss', 'tourist', 'student', 'shark', 'teacher', 'driver', 'mom', 'pro'], w: ['teacher', 'student', 'mom', 'boss'] },
+
+  // 結算的「為什麼」怎麼挑（183-3）：最多 max 行、其中「少拿」最多 lessMax 行；最愛的客人幾位以上才算；牌局幾分以上／以下要提
+  why: { max: 3, lessMax: 2, loveMin: 3, cardsGood: 16, cardsLow: 9 },
+  // 亮牌（183-2）：照規則最多先放幾位贏家、不到幾位就照牌的大小補
+  openMax: 3,
+  // 畫面節奏（秒）。step＝翻 3 張、第 4 張、最後一張各停多久才自動到下一步；flip＝逆轉多停多久；potUp＝底池數字往上跳多久
+  // guard＝換畫面後多久內不理點擊（連點「加快」不會把結果、關鍵時刻的反應點掉）
+  pace: { step: [3.4, 3.2, 3.2], flip: 0.8, potUp: 0.5, guard: 0.4, starFrom: 0.3, starGap: 0.35 },
+
+  // 全部文字（企劃 21 第 197-2 節，照抄）。{ } 由 js/maintableui.js 換掉；英文、數字和中文之間的半形空格也是那邊補
+  text: {
+    // ---- 地圖入口、加成小條 ----
+    entry: { name: '今晚主桌', charge: '{n} 場', hour: '{n} 小時後', min: '{n} 分後', full: '已排滿', resume: '繼續', offline: '等連線' },
+    entryTap: {   // 變灰時點下去的小提示
+      wait: '下一場還要 {時間}，客人正在路上。', full: '加成已排滿，還剩 {時間}。場次幫你留著。', offline: '還沒連上網路，連上就能開打。場次幫你留著。' },
+    buff: { rate: '主桌 +{n}%', left: '剩 {時:分}', leftLong: '剩 {n} 小時' },
+    panel: { title: '今晚主桌的加成', now: '牌桌收入 +{n}%', left: '還有 {時間}', scope: '高額桌、天字號、彩池、餐飲不算', nextTag: '接著', next: '{星} 星・牌桌收入 +{n}%', nextLen: '8 小時',
+      free: '還可以再排 {n} 段', full: '3 段都排滿了', note: '店裡有在賺錢時才會倒數。離開太久、收入停了，加成也會停著等你。',
+      go: '再開一桌（還有 {n} 場）', goResume: '繼續今晚主桌', goWait: '下一場 {時間}後', goFull: '用完一段才能再開', goOffline: '等連線…' },
+
+    offline: { name: '今晚主桌', star: '{n} 星', gain: '多賺 {錢}' },   // 「歡迎回來」多的那一行（187-5）
+
+    // ---- 選人 ----
+    pick: { title: '今晚主桌', sub: '9 位客人，挑 6 位上桌', goal: '今晚目標：', love: '最愛', bad: '不搭', together: '同桌了',
+      seated: '已入座', empty: '空位', sum: ['合得來 {n}', '合不來 {n}'], all: '看全部', less: '收起來', note: '主桌筆記：很合',
+      hint: '點一下請客人入座，再點一次請客人離開。坐下 2 位以後，這裡會寫誰和誰合不合。',
+      none: '目前沒有特別合，也沒有不合。', sixFull: '6 位坐滿了，先請一位離開', cheat: '小抄', lack: '還差 {n} 位', go: '開打', wait: '等連線…', saveFail: '存檔沒成功，請再按一次開打' },
+    // 心願：想同桌 want[id]、不想同桌 nope[id]，id＝people 的 id（說話的人）；{乙}＝對象
+    wishWant: '想跟{乙}坐，{話}。', wishNope: '別讓我跟{乙}坐，{話}。',
+    want: { clerk: '一起放鬆一下', student: '學幾招', teacher: '教幾招', driver: '聊聊路況', techie: '安靜打幾手', owl: '找找靈感', mom: '沾點好運', prof: '算算機率', auntie: '比較熱鬧',
+      ol: '下班聊一聊', nurse: '剛下班放鬆', streamer: '一定很好玩', pro: '過個兩招', tourist: '交個朋友', boss: '熱鬧一下', heir: '看誰敢拚', shark: '比個高下', tycoon: '喝杯好茶', madam: '交換心得' },
+    nope: { clerk: '我會緊張', student: '我會分心', teacher: '想靜一靜', driver: '怕聊過頭', techie: '想太多', owl: '靈感會跑', mom: '我會笑場', prof: '我會算錯', auntie: '會顧著聊',
+      ol: '今天累了', nurse: '我想放空', streamer: '我會害羞', pro: '會手癢', tourist: '我會怕生', boss: '會搶著講', heir: '我會衝動', shark: '會太認真', tycoon: '想低調點', madam: '想清靜點' },
+
+    // ---- 剛開放（190-1）：段位 2 慶祝畫面多的那一行、指著入口的提示 ----
+    open: { cele: '今晚主桌開放！', hint: '今晚有 9 位客人想上主桌，去挑 6 位吧！' },
+    closed: '今晚主桌先休息了，剩下的場次換成小費 {錢}。',   // 收攤後第一次打開（194-4）
+    // ---- 第一場教學 ----
+    teach: ['先看今晚客人想要什麼。排得越合，店裡接下來賺越多。', '有些人合得來，有些人不行，看這裡。', '覺得可以就開打。牌是隨機的，選錯也不扣錢。'],
+    teachHand: '皇冠＝目前牌最大的人',                    // 只有第一場的第 1 手，取代底下小字
+    teachMap: '加成開始了！還剩多久，看這裡。',            // 只有第一場收下後，指著左上角小條
+
+    // ---- 牌局 ----
+    play: { head: '第 {n} 手', of: '共 {n} 手', small: '底池是客人之間的輸贏，店裡賺的是加成', pot: '底池', fold: '沒跟', called: '跟到底', muck: '蓋牌', split: '平分', flip: '逆轉！',
+      fast: '點一下加快 ››', next: '下一手', done: '看今晚成績',
+      intro1: '這桌打了 {n} 手，挑最精彩的 {k} 手給你看', intro1Few: '這桌打得很小心，打了 {n} 手，挑 {k} 手給你看', introTiny: '大家都在等好牌，只打了 {n} 手，全部給你看',
+      introNone: '今晚大家都在等好牌，沒有打到最後的一手', intro2: '接著看下一手', intro3: '最後一手，今晚最精彩的', hidden: '還有 {n} 位也跟到底，牌先蓋著' },
+    // 每翻一次的那一行：one 一位領先、same 領先的人沒變、move 換人領先、two 兩位一樣大、many 三位以上一樣大
+    flop: { one: '翻開前 3 張，{甲}領先', two: '翻開前 3 張，{甲}和{乙}一樣大', many: '翻開前 3 張，{n} 位一樣大' },
+    turn: { same: '第 4 張，{甲}還是最大', move: '第 4 張，換{甲}領先！', two: '第 4 張，{甲}和{乙}一樣大', many: '第 4 張，{n} 位一樣大' },
+    river: { same: '最後一張，{甲}守住了！', move: '最後一張，{甲}追上來了！', two: '最後一張，{甲}和{乙}打平！', many: '最後一張，{n} 位打平！' },
+    // 牌型：tag 貼在座位旁（最多 4 個字），full 用在結尾那一句。代號＝HandEval.CAT 的 id；royal＝A 最大的同花順
+    hand: {
+      tag:  { high: '高牌', pair: '一對 {A}', two: '兩對', trips: '三條 {A}', straight: '順子', flush: '同花', full: '葫蘆', quads: '四條 {A}', sflush: '同花順', royal: '皇家' },
+      full: { high: '{A} 高牌', pair: '一對 {A}', two: '兩對 {A}、{B}', trips: '三條 {A}', straight: '順子到 {A}', flush: '同花 {A} 大', full: '葫蘆 {A} 帶 {B}', quads: '四條 {A}', sflush: '同花順到 {A}', royal: '皇家同花順' },
+      kind: { high: '高牌', pair: '一對', two: '兩對', trips: '三條', straight: '順子', flush: '同花', full: '葫蘆', quads: '四條', sflush: '同花順' } },
+    // 一手的結尾：由上往下，符合第一個就用它（183-2）。{贏}{輸} 名字、{牌}{輸牌} full 的寫法、{類} kind、{錢} 底池、{份} 每人分到
+    end: {
+      board: ['公牌就是最大的牌！{n} 位平分，每人 {份}！'],
+      tie3:  ['{n} 位一樣大！大家平分，每人 {份}！', '平手！{n} 位平分 {錢}！'],
+      tie2:  ['平手！{贏}和{贏2}一人一半，各拿 {份}！', '{贏}和{贏2}都是{牌}，一人一半，各拿 {份}！'],
+      kick:  ['都是{牌}！{贏}剩下的牌大一點，贏走 {錢}！', '就差一點點！都是{牌}，{贏}剩下的牌比較大！', '{輸}也是{牌}，可惜{贏}剩下的牌更大！'],
+      flip:  ['最後一張救了{贏}！用{牌}收下 {錢}！', '{贏}靠最後一張追過{輸}，收下 {錢}！', '{輸}領先到最後一張，被{贏}的{牌}追過！'],
+      same:  ['{類}碰{類}！{贏}的比較大，贏走 {錢}！', '{輸}也是{類}，可惜{贏}的{牌}更大！', '都是{類}，{贏}大一點，收下 {錢}！'],
+      big:   ['{贏}亮出{牌}，收下 {錢}！', '是{牌}！{贏}一口氣贏走 {錢}！', '全桌都叫了！{贏}用{牌}收下 {錢}！'],
+      norm:  ['{贏}用{牌}贏走 {錢}！', '{贏}收下 {錢}，靠的是{牌}！', '{牌}最大，{贏}贏走 {錢}！'] },
+    endClose: '{輸}的{輸牌}差一點。',                      // 只接在 big、norm 後面，而且第二名有兩對以上
+
+    // ---- 關鍵時刻（狀況和選項在 moments）----
+    moment: { title: '換你了，老闆', sub: '整場只有這一次，慢慢想，不用急', goal: '今晚目標：', next: '點一下，看第 2 手牌' },
+
+    // ---- 結算 ----
+    star: { 1: ['今晚有點冷場，下次換幾個人試試', '大家有點放不開，下次再試', '今晚比較安靜，換幾位會更好'], 2: ['今晚平平順順，有小賺', '順順地過了一晚', '大家打得還行'],
+      3: ['今晚玩得很開心', '客人都還滿意', '不錯的一晚'], 4: ['今晚這桌很精彩！', '客人說下次還要來！', '大家都玩得好過癮！'], 5: ['今晚客人超滿意！', '大家捨不得散場！', '這桌會被聊上好幾天！'] },
+    result: { rate: '牌桌收入 +{n}%', len: '接下來 8 小時營業時間（離開也算）', lenQueue: '排在第 {n} 段，前面用完就接上，共 8 小時', tip: '小費 +{錢}',
+      rows: ['選人', '牌局', '臨場'], total: '總分 {t}，再 {k} 分就 {s} 星・牌局看手氣', total5: '總分 {t}，拿到最高的 5 星！',
+      plus: '加分', less: '少拿', tryTag: '下次試試', fullTag: '選人滿分', found: '新發現！寫進主桌筆記 {n}／15', foundN: '新發現 {k} 對！寫進主桌筆記 {n}／15', duo: '很合！', duoNope: '嘴上說不要，其實很合！', ok: '收下' },
+    // 為什麼：關係的代號＝rules 的 'a+b'。{甲}＝有 a 個性的那位，{乙}＝有 b 個性的那位
+    whyRule: { 'talk+talk': '{甲}和{乙}聊開了', 'pro+pro': '{甲}和{乙}棋逢對手', 'bold+rich': '{甲}和{乙}越打越大', 'calm+newb': '{甲}耐心陪{乙}打', 'quiet+quiet': '{甲}和{乙}各自專心',
+      'talk+quiet': '{乙}覺得{甲}有點吵', 'pro+newb': '{甲}把{乙}電慘了', 'calm+bold': '{甲}和{乙}步調不合' },
+    whyMore: '（共 {n} 對）',
+    why: { wishOk: '{甲}和{乙}如願同桌了', wishNo: '{甲}今晚不想和{乙}同桌', love: '桌上有 {n} 位今晚最想看到的客人', bad: '{甲}不太合今晚的口味',
+      cardsGood: '好牌連連，客人看得過癮', cardsLow: '今晚牌比較平淡，這是手氣', momentOk: '臨場選得好，正合今晚客人', played: '這桌打了 {n} 手，打得有來有往' },
+    // 臨場沒對上：{選項}＝這個狀況裡對味的那個選項（moments 的 opts[目標]），6 種狀況 × 3 種目標都會自動有一句
+    whyMiss: { pot: '看大底池的晚上，更適合：{選項}', fun: '熱鬧的晚上，更適合：{選項}', pro: '高手對決的晚上，更適合：{選項}' },
+    tip: { full: '今晚這 9 位，你排到最好了！', one: '把{出}換成{進}，選人多 {n} 分', two: '得一次換兩位：{進}、{進2}上桌，{出}、{出2}休息', many: '只換一位不會更好，得一次換 {n} 位' },
+
+    // ---- 回到店裡 ----
+    back: { on: '主桌加成 +{n}% 開始！', queue: '主桌加成排進第 {n} 段', none: '小費收下了，下次再試', more: '還有 {n} 場' },
+    saveFail: '沒存成功，再按一次。',                   // 選臨場、收下時沒存成功（開打用 pick.saveFail）
+    swapped: '已換成另一台裝置的進度',
+    voidBack: '客人有事先走了，場次還給你。', voidTip: '客人有事先走了，留下小費 {錢}。',   // 191-1：這場作廢
+
+    // ---- 小抄、主桌筆記 ----
+    cheat: { title: '小抄', tabs: ['規則', '主桌筆記 {n}／15'], who: '今晚客人喜歡誰', love: '最愛', like: '也不錯', bad: '不搭', plus: '同桌會加分', less: '同桌會少拿',
+      blocks: [
+        ['心願', '想同桌的兩位都坐下，多拿；不想同桌的兩位都坐下，少拿。'],
+        ['臨場', '你的決定和今晚目標對味，就多拿。看大底池：讓大家一起看。要熱鬧：一起玩、一起笑。高手對決：安靜、照規矩來。'],
+        ['牌局', '大牌碰大牌、最後一張逆轉，分數比較高。牌是隨機洗的，選人不會改變牌，只會改變大家怎麼打。打開的手牌只有你看得到，客人互相看不到。'] ],
+      star: '星星', starRow: ['{n} 星', '{n} 分'],
+      lock: '還沒發現', duo: '很合', noteHint: '有些人特別合，同桌一次才會發現。發現後，選人時會直接告訴你。', noteFame: '有幾位客人，名氣更高才會來。', noteAll: '15 對全部找到了！你最懂客人。' },
+  },
+};
+// 存檔版本跟著總開關：開過（true 或 'close'）＝4，因為舊網頁不認得 S.mt，存一次就會洗掉場次、加成、筆記
+if (CONFIG_MAINTABLE.enabled !== false && CONFIG.account.saveVersion === 3) CONFIG.account.saveVersion = 4;
 
 // ===== 聖誕氣氛（js/xmas.js：飄雪、頂部彩燈、金幣聖誕帽、小聖誕樹；純裝飾）=====
 const CONFIG_XMAS = {

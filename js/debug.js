@@ -4,10 +4,39 @@ const Debug = (() => {
   const on = Gate.isDev() && /[?&]debug=1\b/.test(location.search);
   let speed = 1;
 
+  // ---- 今晚主桌的假主人：這一場只放在記憶體，重新整理就沒了，只看畫面用（真的那個在 js/mtgame.js）----
+  const rnd32 = () => Math.floor(Math.random() * 4294967296);
+  const mt = {
+    ses: null, known: [], last: null, seg: 1, k: rnd32(), n: 0, sat: [], lastGoal: null, draft: null,
+    get fameLv() { return (Game.S && Game.S.fameTierLv) || 1; },
+    start(p) { mt.ses.p = p; mt.ses.ds = rnd32(); return true; },
+    choose(g) { mt.ses.m = g; return true; },
+    finish(r) {
+      mt.known = mt.known.concat(r.newDuo); mt.last = r.mo.id; mt.sat = mt.ses.p; mt.lastGoal = mt.ses.g; mt.n++; mt.ses = null;
+      UI.toast('試玩結束：這次不發小費，也沒有加成');
+      return true;
+    },
+  };
+  // 抽一組新客人（goal 指定目標；first 第一場的固定組合）
+  function dealTable(goal, first) {
+    mt.k = rnd32(); mt.draft = null;
+    mt.ses = Object.assign(MainTable.draw({ sd: MainTable.seedOf(mt.k, mt.n), fameLv: mt.fameLv, last: mt.sat, lastGoal: mt.lastGoal, goal, first }), { p: null, ds: null, m: null });
+  }
+  // 湊出指定星數，直接看結算：一直換坐法、發牌、選項，直到剛好那幾顆星
+  function wantStar(star) {
+    let e = mt.ses, all = MainTable.combos(e.n, CONFIG_MAINTABLE.seats);
+    for (let i = 0; i < 4000; i++) {
+      e.p = star === 5 ? MainTable.range(e).best : all[rnd32() % all.length]; e.ds = rnd32(); e.m = CONFIG_MAINTABLE.goals[rnd32() % 3].id;
+      if (MainTable.settle(e, e.p, e.m, mt.known, mt.last).star === star) return;
+      if (i % 500 === 499) { dealTable(null); e = mt.ses; all = MainTable.combos(e.n, CONFIG_MAINTABLE.seats); }   // 這組客人湊不出來就換一組
+    }
+  }
+
   function init(hooks) {
     if (!Gate.isDev()) return;   // T0：線上不放測試用的 window.PC
     // 主控台也能用：window.PC.Game.S 看存檔狀態
     window.PC = { Game, Sim, Scene, UI, CONFIG, Fmt, Debug, Cloud, Sync, DeviceClock, CONFIG_P4, P4, P4UI };
+    if (typeof Repute !== 'undefined') window.PC.Repute = Repute;   // 好口碑（企劃 20 第 177 節）
     if (typeof Mgr !== 'undefined') Object.assign(window.PC, { Mgr, MgrUI: typeof MgrUI !== 'undefined' ? MgrUI : null });   // 企劃 15 場務經理處理信封
     // P6 娛樂桌（測試頁沒載入時略過）
     if (typeof Social !== 'undefined') Object.assign(window.PC, { Social, Names, CONFIG_CHARS, SocialUI: typeof SocialUI !== 'undefined' ? SocialUI : null });   // P7
@@ -28,6 +57,8 @@ const Debug = (() => {
     if (typeof Suits !== 'undefined') Object.assign(window.PC, { Suits, SuitUI: typeof SuitUI !== 'undefined' ? SuitUI : null, SuitPx: typeof SuitPx !== 'undefined' ? SuitPx : null });   // P13e 四花色人物
     if (typeof Hall !== 'undefined') Object.assign(window.PC, { Hall });   // P13g VIP 高額廳剪綵
     if (typeof Cat !== 'undefined') Object.assign(window.PC, { Cat, CatPx: typeof CatPx !== 'undefined' ? CatPx : null, CONFIG_CATS, CatUI: typeof CatUI !== 'undefined' ? CatUI : null });   // P13i 店貓
+    if (typeof MainTableUI !== 'undefined') Object.assign(window.PC, { MainTable, MainTableUI, CONFIG_MAINTABLE });   // 今晚主桌（企劃 21）
+    if (typeof MtGame !== 'undefined') Object.assign(window.PC, { MtGame, MtEntry: typeof MtEntry !== 'undefined' ? MtEntry : null });
     if (typeof Svip !== 'undefined') Object.assign(window.PC, { Svip, SvipUI: typeof SvipUI !== 'undefined' ? SvipUI : null, SvipPx: typeof SvipPx !== 'undefined' ? SvipPx : null, VipPx: typeof VipPx !== 'undefined' ? VipPx : null, Help: typeof Help !== 'undefined' ? Help : null });   // P13i 天字號桌
     if (!on) return;
     const btn = document.createElement('button');
@@ -47,6 +78,7 @@ const Debug = (() => {
       <div class="dbg-row"><b>雲端</b><button data-act="net">模擬斷線</button><button data-act="sync">立即同步</button><button data-act="conflict">雲端放另一份</button></div>
       <div class="dbg-row"><button data-act="device">清掉本機（換裝置）</button><button data-act="clock">裝置時間 +3 小時</button><button data-act="clock0">裝置時間歸零</button></div>
       <div class="dbg-row"><b>P4</b><button data-p4="event">觸發事件卡</button><select id="dbgCard"><option value="">隨機</option>${CONFIG_P4.events.cards.map(c => `<option value="${c.id}">#${c.id} ${c.title}</option>`).join('')}</select><button data-p4="cool">清冷卻</button></div>
+      ${typeof Repute !== 'undefined' ? `<div class="dbg-row"><b>好口碑</b><button data-rep="give">給 6 小時</button><select id="dbgSlot">${CONFIG.timeSlots.slots.map(s => `<option>${s.name}</option>`).join('')}</select><button data-rep="slot">快轉到這個時段出卡</button></div>` : ''}
       <div class="dbg-row"><b>名氣</b><button data-p4="tier">升到下一段</button>${CONFIG_P4.proto.debugHands.map(h => `<button data-hands="${h}">+${Fmt.num(h)} 手</button>`).join('')}</div>
       <div class="dbg-row"><b>升級</b><button data-gate="fill">撲克桌全部升滿這級</button><button data-gate="over">1 號桌牌桌 +10（無視上限）</button></div>
       <div class="dbg-row"><b>圖鑑</b><button data-p4="dex1">收錄 1 位</button><button data-p4="dexAll">全部收錄</button></div>
@@ -63,6 +95,9 @@ const Debug = (() => {
       ${typeof RaidGame !== 'undefined' && RaidGame.on() ? `<div class="dbg-row"><b>踢館</b>保全 <select id="dbgGuard">${[0, 1, 2, 3, 4, 5, 6, 7].map(v => `<option value="${v}">Lv${v}</option>`).join('')}</select><button data-p12="guard">設保全等級</button> 段位 <select id="dbgTier">${CONFIG_P4.fameTiers.map(f => f.lv).map(v => `<option value="${v}">${v}</option>`).join('')}</select><button data-p12="tier">設段位</button></div>
       <div class="dbg-row"><b>踢館</b><button data-p12="hitWin">被踢成功</button><button data-p12="hitLose">被擋下</button><button data-p12="hit3">3 筆（總結卡）</button><button data-p12="day">重置今日踢館</button><button data-p12="read">讀踢館收件匣</button></div>
       <div class="dbg-info" id="dbgRaid"></div>` : ''}
+      ${typeof MainTableUI !== 'undefined' ? `<div class="dbg-row"><b>主桌</b><select id="dbgMtGoal"><option value="">隨機目標</option>${CONFIG_MAINTABLE.goals.map(g => `<option value="${g.id}">${g.text}</option>`).join('')}</select><button data-mtb="open">開一場</button><button data-mtb="first">第一場的固定組合</button></div>
+      <div class="dbg-row"><b>主桌</b>看 <select id="dbgMtStar">${CONFIG_MAINTABLE.stars.map((s, i) => `<option value="${i + 1}">${i + 1} 星</option>`).join('')}</select><button data-mtb="star">的結算</button><button data-mtb="new">換一組客人</button><button data-mtb="duo">忘掉主桌筆記</button></div>
+      <div class="dbg-row"><b>主桌</b><button data-mtb="switch">${MtGame.on() ? '關掉' : '打開'}總開關（重新整理）</button>${MtGame.on() ? '<button data-mtb="fill">場次補滿</button><button data-mtb="seg">加一段選好的星數</button>' : ''}</div>` : ''}
       <div class="dbg-info" id="dbgInfo"></div>
       <div class="dbg-info" id="dbgCloud"></div>`;
     document.getElementById('app').appendChild(btn);
@@ -117,10 +152,24 @@ const Debug = (() => {
       if (b.dataset.p12 === 'tier') { const lv = Math.max(1, Math.min(CONFIG_P4.fameTiers.length, Number(document.getElementById('dbgTier').value) || 1)); Game.S.fameTierLv = lv; Game.save(); if (typeof Social !== 'undefined') Social.publishSoon(); UI.toast('名氣段位設成 ' + lv + '（手數、桌數夠的話之後會自動升回來）'); UI.refreshSheet(); }   // P13g：段位上限跟著清單長度
       // ---- P13g 升盲門檻：除錯用「設等級」不受上限限制 ----
       if (b.dataset.gate === 'fill') { const all = Game.S.tables.concat(typeof XPoker !== 'undefined' ? XPoker.list() : []); all.forEach(t => { t.tableLevel = Math.max(t.tableLevel, Game.levelCap(t)); if (Game.serviceVisible()) t.serviceLv = Math.max(t.serviceLv, Game.seatCap(t)); }); if (all.some(t => t.tableLevel >= CONFIG.unlocks.dealerAtTableLevel)) Game.S.flags.dealerUnlocked = true; UI.refreshSheet(); }
+      // ---- 今晚主桌（第 2 步：只能從這裡進，不動存檔、不發錢）----
+      if (b.dataset.mtb && typeof SocialUI !== 'undefined' && SocialUI.visiting) UI.toast('先回自己的店');
+      else if (b.dataset.mtb) {
+        const k = b.dataset.mtb, goal = document.getElementById('dbgMtGoal').value || null;
+        if (k === 'switch') { Game.save(); const u = new URL(location.href); u.searchParams.set('mt', MtGame.on() ? '0' : '1'); location.href = u.href; return; }
+        if (k === 'fill' || k === 'seg') { UI.toast((k === 'fill' ? MtGame.debug.fill() : MtGame.debug.seg(Number(document.getElementById('dbgMtStar').value))) ? '好了' : '還沒開放（名氣段位 2、連上線才有）'); return; }
+        if (k === 'duo') { mt.known = []; UI.toast('主桌筆記清空了'); }
+        if (k === 'new' || k === 'first' || k === 'star' || (k === 'open' && (!mt.ses || (goal && !mt.ses.p && mt.ses.g !== goal)))) dealTable(goal, k === 'first');
+        if (k === 'star') wantStar(Number(document.getElementById('dbgMtStar').value));
+        if (k !== 'duo') { panel.classList.add('hidden'); if (!MainTableUI.open(mt)) UI.toast('先把開著的視窗關掉'); }
+      }
       if (b.dataset.gate === 'over') { const t = Game.S.tables[0]; t.tableLevel = Math.min(CONFIG.upgrades.tableLevel.max, t.tableLevel + 10); UI.refreshSheet(); }
       if (b.dataset.hands) { Game.S.totalHands += Number(b.dataset.hands); P4.checkFame(); }
       if (b.dataset.p4 === 'event') { const id = Number(document.getElementById('dbgCard').value) || 0; UI.toast(P4.debug.event(id) ? '事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'cool') { P4.debug.clearCooldown(); UI.toast('已清除事件冷卻'); }
+      // ---- 好口碑（企劃 20 第 177 節）----
+      if (b.dataset.rep === 'give') { Repute.add(CONFIG_P4.events.repute.bestHours); UI.toast(Repute.label()); }
+      if (b.dataset.rep === 'slot') { Repute.debug.toSlot(document.getElementById('dbgSlot').value); UI.toast(P4.debug.event(Number(document.getElementById('dbgCard').value) || 0) ? '現在是' + Game.slotAt().name + '，事件卡來了（點右上角信封）' : '現在沒有條件符合的卡'); }
       if (b.dataset.p4 === 'tier') { UI.toast(P4.debug.tierUp() ? '升段！' : '已經是最高段'); }
       if (b.dataset.p4 === 'dex1') { const n = P4.debug.codexOne(); UI.toast(n ? '收錄：' + n : '已經全部收錄'); }
       if (b.dataset.p4 === 'dexAll') { P4.debug.codexAll(); UI.toast('圖鑑全部收錄'); }

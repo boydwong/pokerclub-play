@@ -438,22 +438,25 @@ const LeftPx = (() => {
   // o：drawWingBg 的欄位＋{ prog（施工進度 0～1）, building（正在蓋第幾期，0＝沒有）, coffee, sofa（蓋好了沒）, lg（沙發 4 席）, cg（咖啡小桌兩位）}；撲克段 o.slots＝[{ k, kind, cy, v }]（由上往下，見 Left.column()）
   function drawWing(c, t, o) {
     const W = LW(), H = o.H, tt = t == null ? null : t >> 1;
+    const seen = o.seen || (() => true);   // P13k 只畫鏡頭附近的（js/scene.js 給；參觀別人的店沒給＝全畫）
     if (o.vphase >= 1) {
-      if (o.AH) {
+      if (o.AH && seen(-20, o.AH + 20)) {
         if (o.coffee) drawCoffeeBar(c, t, o); else dashRect(c, 6, 36, 96, 28, PAL.brassHi);
         if (o.sofa) drawLounge(c, t, o.lg); else dashRect(c, 6, 72, 122, 40, PAL.brassHi);
       }
       // 娛樂段：三公（上）、妞妞（下）── P13b：o.sg／o.nn＝桌子的畫面資料（沒給＝防塵布）
       [['sg', o.BT + 30], ['nn', o.BT + 102]].forEach(([g, yy]) => {
         const v = o[g];
+        if (!seen(yy - 50, yy + 80)) return;
         if (!v) { drawSmallLocked(c, 24, yy); return; }
         drawSmall(c, Object.assign({ game: g, x: 24, y: yy }, v), v.k, tt);
         if (o.hl === g) drawSmallHl(c, 24, yy);
       });
       if (o.vphase >= 2) {
-        c.save(); c.translate(0, o.HY); drawCashWin(c, tt); c.restore();
+        if (seen(o.HY - 20, o.HY + 50)) { c.save(); c.translate(0, o.HY); drawCashWin(c, tt); c.restore(); }
         const wy = wallY(o); if (wy != null) drawBackAnim(c, wy, tt);
         o.slots.forEach(({ kind, cy, v }) => {
+          if (!seen(cy - 130, cy + 100)) return;   // 天字號的大底池演出最高（上 120、下 90）
           if (kind === 'svip') {   // P13i 天字號桌（js/svippx.js）：桌子 → 大底池演出 → 小葵的攝影機
             if (typeof SvipPx === 'undefined') return;
             SvipPx.drawSvip(c, Object.assign({ cy, state: 'lock' }, v || {}), tt);

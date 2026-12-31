@@ -748,6 +748,7 @@ const SocialUI = (() => {
       visitSnap(far ? (dx > 0 ? 'left' : 'main') : (V.xo > V.lw / 2 ? 'left' : 'main'));
     };
     map.addEventListener('pointerup', up); map.addEventListener('pointercancel', up);
+    map.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });   // 不讓瀏覽器放開後自己跑慣性捲動，不然馬上點「返回」會被吃掉（原因見 js/scene.js bindInput）
     map.addEventListener('wheel', e => {
       if (!V) return; e.preventDefault();
       if (V.lw && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { visitSnap(e.deltaX < 0 ? 'left' : 'main'); return; }

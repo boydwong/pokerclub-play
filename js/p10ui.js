@@ -396,6 +396,7 @@ const P10UI = (() => {
   function canPop() {
     if (pol || card) return false;
     if (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) return false;   // P11a 化身編輯器開著
+    if (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) return false;   // 今晚主桌開著：關掉後再跳
     if (!$('#modal').classList.contains('hidden')) return false;
     if (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) return false;
     if (UI.sheetOpen || UI.hintId) return false;
@@ -406,6 +407,10 @@ const P10UI = (() => {
     if (typeof Sync !== 'undefined' && Sync.backing) return false;   // 切回來、點回來也一樣，先讓「歡迎回來」出來
     return true;
   }
+  // 今天的方針還沒選、輪到它自己跳了。第一次的方針先讓今晚主桌（企劃 21 第 190-1 節）
+  // 第一次還要等升段慶祝關掉後 introDelaySec 秒；之後每天照常
+  const introWait = () => !st().flags.policyIntro && introQuiet < CONFIG_SOCIAL.policy.introDelaySec;
+  const wants = () => { const p = Policy.S; return !!(api.autoPop && Policy.unlocked() && !p.pick && !p.asked && p.day) && !introWait() && !(typeof MtGame !== 'undefined' && MtGame.holdPolicy()); };
   let checkAcc = 1e9;
   function policyFrame(dtMs) {
     if (!Policy.unlocked()) { introQuiet = 0; if (pol) closePolicy(); return; }
@@ -416,8 +421,7 @@ const P10UI = (() => {
       if (Policy.ensureDay()) { chipKey = ''; if (pol && pol.mode === 'info') closePolicy(); }
     }
     const p = Policy.S;
-    const wait = !st().flags.policyIntro && introQuiet < CONFIG_SOCIAL.policy.introDelaySec;   // 只有第一次要等
-    if (api.autoPop && !wait && !p.pick && !p.asked && p.day && canPop()) openPolicy(introPending || !st().flags.policyIntro);
+    if (wants() && canPop()) openPolicy(introPending || !st().flags.policyIntro);
     if (pol && pol.mode === 'pick' && p.pick) closePolicy();
   }
 
@@ -448,6 +452,7 @@ const P10UI = (() => {
     autoPop: true,   // 每日方針是否自己跳（舊的自動測試會關掉，避免擋住點擊）
     init, frame, openPolicy, openInfo, closePolicy, openCard, closeCard, iconCanvas,
     get policyOpen() { return !!pol; },
+    get policyWaiting() { return typeof Policy !== 'undefined' && !!st() && !pol && wants(); },   // 等著自己跳出來（今晚主桌的提示排在它後面）
     get policyMode() { return pol ? pol.mode : null; },
     get cardOpen() { return !!card; },
     get card() { return card; },

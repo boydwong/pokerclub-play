@@ -154,6 +154,7 @@ const Scene = (() => {
     bgKey = '';
     tagEls.forEach(el => el.remove()); tagEls.clear();
     clampCam();
+    cover = null;   // P13k 大小變了：先整張畫好，有沒有蓋住下一格再看
     render();
   }
 
@@ -389,20 +390,98 @@ const Scene = (() => {
     }
   }
 
+  // ================= P13k 地圖省電（體檢第 10 項；開關和數字在 CONFIG.mapSaver）=================
+  const SV = () => CONFIG.mapSaver;
+  // ---- 被蓋住就停畫：看「地圖真的整塊被不透明的東西蓋住了嗎」，不看面板名單 ----
+  // cover＝null 沒蓋住（照畫）；{ els 蓋住地圖的那個元素和它的上層, edge 地圖上緣還露出幾個 CSS 像素（面板的切角；0＝完全看不到）}
+  let cover = null, coverMo = null, coverRo = null;
+  // el 是不是把 m（地圖的範圍）整個蓋住：不透明、沒在動、沒被裁掉。底色透明的外框往裡面找（例如踢館過場的 .raid-layer > .cut）
+  function coverOf(el, m, depth, els, edge) {
+    if (el.classList.contains('hidden')) return null;
+    const r = el.getBoundingClientRect(), e = 0.1;
+    if (!r.width || r.left > m.left + e || r.right < m.right - e || r.top > m.top + e || r.bottom < m.bottom - e) return null;
+    const cs = getComputedStyle(el);
+    if (cs.visibility !== 'visible' || cs.opacity !== '1' || cs.filter !== 'none' || parseFloat(cs.borderTopLeftRadius)) return null;
+    // 滑入、淡出中的不算（剛開始淡出那一刻透明度還是 1，所以看有沒有動畫在跑）
+    if (el.getAnimations ? el.getAnimations().some(a => a.playState !== 'finished') : el.classList.contains('closing')) return null;
+    if (cs.clipPath && cs.clipPath !== 'none') {
+      if (!el.classList.contains('px-top')) return null;
+      edge = Math.max(edge, r.top + SV().cornerPx - m.top);   // .px-top：上緣左右各切掉一角，會露出地圖
+    }
+    els = els.concat(el);
+    if (/^rgb\(/.test(cs.backgroundColor)) return { els, edge };
+    if (depth > 0) for (const k of el.children) { const c = coverOf(k, m, depth - 1, els, edge); if (c) return c; }
+    return null;
+  }
+  function findCover() {
+    if (!SV().cover) return null;
+    const m = mapEl.getBoundingClientRect();
+    if (m.width) for (let el = mapEl.nextElementSibling; el; el = el.nextElementSibling) { const c = coverOf(el, m, 2, [], 0); if (c) return c; }
+    return null;
+  }
+  // 重新看一次有沒有蓋住；露出來的比剛才多 → 馬上補一格（回傳 true）
+  function checkCover() {
+    const o = cover, n = findCover();
+    cover = n;
+    if (!o && !n) return false;
+    if (!o || !n || o.els.length !== n.els.length || o.els.some((el, i) => el !== n.els[i])) watchCover();
+    if (!o || (n && n.edge <= o.edge)) return false;
+    render();
+    return true;
+  }
+  // 盯著蓋住地圖的那個元素：它的樣式、大小一變，或被拿掉，瀏覽器會在「畫到螢幕之前」通知 → 關面板時看不到黑畫面和停住的舊畫面
+  function watchCover() {
+    if (coverMo) coverMo.disconnect();
+    if (coverRo) coverRo.disconnect();
+    if (!cover) return;
+    const again = () => { if (cover) checkCover(); };
+    if (typeof MutationObserver !== 'undefined') {
+      coverMo = coverMo || new MutationObserver(again);
+      cover.els.forEach(el => { coverMo.observe(el, { attributes: true }); coverMo.observe(el.parentNode, { childList: true }); });
+    }
+    if (typeof ResizeObserver !== 'undefined') { coverRo = coverRo || new ResizeObserver(again); cover.els.forEach(el => coverRo.observe(el)); }
+  }
+  // 停畫時給畫圖程式用的「空畫布」：怎麼畫都沒事。店貓、巡桌老闆、花色貴客的時間和動作寫在畫圖程式裡，照樣呼叫、照樣走，只是不真的畫
+  const NUL = (() => {
+    const o = { canvas: { width: 0, height: 0 } }, P = typeof CanvasRenderingContext2D !== 'undefined' ? CanvasRenderingContext2D.prototype : {};
+    Object.getOwnPropertyNames(P).forEach(k => { if (typeof (Object.getOwnPropertyDescriptor(P, k) || {}).value === 'function') o[k] = () => {}; });
+    o.createRadialGradient = o.createLinearGradient = () => ({ addColorStop() {} });
+    o.measureText = () => ({ width: 0 });
+    return o;
+  })();
+  // 這一格要畫的範圍（整個場景的 y，y1 不含）；整個蓋住＝空的
+  let band = { y0: 0, y1: 0, wing: false };   // wing＝左欄要不要畫
+  let painted = null, camPrev = 0;            // painted＝畫好的店（off）現在哪一段是新的：{ y0, y1, wing, off, key }；camPrev＝上次畫的時候鏡頭在哪
+  const layoutKey = () => [OY(), ANNEX(), LW(), sceneH(), st().tables.length].join();
+  function bandNow(HX) {
+    if (cover && cover.edge <= 0) return { y0: 0, y1: 0, wing: false };
+    const wing = LW() > 0 && (!SV().cull || xo > 0);   // 停在主店：左欄整條在畫面外
+    if (!cover) {
+      if (!SV().cull) return { y0: 0, y1: HX, wing };
+      const d = SV().drag ? camY - camPrev : 0, m = SV().marginY, far = Math.max(m, SV().dragAheadY);
+      camPrev = camY;
+      return { y0: Math.max(0, Math.floor(camY) - (d < 0 ? far : m)), y1: Math.min(HX, Math.ceil(camY + viewH()) + (d > 0 ? far : m)), wing };
+    }
+    return { y0: Math.max(0, Math.floor(camY) - 1), y1: Math.min(HX, Math.ceil(camY + cover.edge / S) + 2), wing };   // 只露出上緣切角：只畫那一條
+  }
+  // y0～y1 的東西這一格要不要畫
+  const seen = (y0, y1) => y1 > band.y0 && y0 < band.y1;
+
   // ---- 畫一格 ----
   function render() {
     if (!ctx || !st()) return;
-    const H = sceneH();
+    const H = sceneH(), oy0 = OY();
     buildBg(H); buildAmbient(H);
-    const c = offCtx;
     const tt = tick >> 1; // 待機動作、發牌每 250ms 換一格
     const lw = LW();
     clampX();
     checkLeftLayout();
+    band = bandNow(off.height);
+    const show = band.y1 > band.y0, c = show ? offCtx : NUL;   // P13k 被蓋住：下面照樣走一遍（時間、動作、存檔的狀態都在裡面），只是不真的畫
     c.save(); c.translate(lw, 0);   // P13a：主店畫在左欄右邊（主店座標照舊）
-    c.drawImage(bg, 0, 0);
+    if (show) c.drawImage(bg, 0, band.y0, W, band.y1 - band.y0, 0, band.y0, W, band.y1 - band.y0);
     checkAnnexOpen();
-    drawAnnex(c, tt);
+    if (seen(-20, ANNEX() + 20)) drawAnnex(c, tt);
     drawBoardFx(c);
     const tables = st().tables;
     // 走動的裝飾人物（服務生、閒晃客人）：站在某張桌子後面、會跟那張桌子重疊的，在那張桌子之前畫（被桌子、遠側客人擋住）；其他照舊最後畫
@@ -413,27 +492,26 @@ const Scene = (() => {
       const bi = behindTable(w.st);
       (bi >= 0 ? behind[bi] : walkFront).push(w);
     });
-    tables.forEach((t, i) => { behind[i].forEach(w => Px.drawWalker(c, w, tick)); Px.drawTable(c, tableView(t, i), tt); });
+    tables.forEach((t, i) => { if (!seen(slotCy(i) - 80, slotCy(i) + 60)) return; behind[i].forEach(w => Px.drawWalker(c, w, tick)); Px.drawTable(c, tableView(t, i), tt); });
     drawFoodItems(c);
-    if (hasEmptySlot()) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
-    Px.drawBar(c, tt, 164, OY() + 48);
+    if (hasEmptySlot() && seen(slotCy(tables.length) - 40, slotCy(tables.length) + 40)) Px.drawTable(c, { cx: TABLE_CX, cy: slotCy(tables.length), state: 'empty' }, tt);
+    if (seen(OY(), OY() + 110)) Px.drawBar(c, tt, 164, OY() + 48);
     drawCasino(c, tt);
     { const sg = signRect(); if (sg.over && typeof SocialPx !== 'undefined') SocialPx.drawSign(c, sg.x, sg.y, sg.w); }   // 拱門上方的招牌（畫在拱門之後）
-    Px.drawDesk(c, tt, 164, H - 36);
-    drawRope(c, 4, H - 26);
-    Px.drawDoorMat(c, 72, H);
+    if (seen(H - 80, H + 20)) { Px.drawDesk(c, tt, 164, H - 36); drawRope(c, 4, H - 26); Px.drawDoorMat(c, 72, H); }
     if (typeof SvipUI !== 'undefined') { try { SvipUI.drawBranch(c, H, reducedMotion ? null : tt); } catch (e) { console.warn(e); } }   // P13i 大門旁的分店籌備牌（走動的人之前畫）
     overlays.forEach(o => { if (o.under) { try { o.under(c, tick); } catch (e) { console.warn(e); } } });   // P13i 店貓（地板、分店牌 → 貓 → 走路的人）
     // 走動的人最後畫
-    walkFront.forEach(w => Px.drawWalker(c, w, tick));
+    const walker = (w, p) => { if (seen(p.y - 30, p.y + 30)) Px.drawWalker(c, w, tick); };
+    walkFront.forEach(w => walker(w, w.st));
     tables.forEach(t => t.guests.forEach(g => {
       if (g.phase !== 'walkIn' || !g._path) return;
       const p = g._path[Math.min(g._path.length - 1, Math.floor(g.d || 0))];
-      Px.drawWalker(c, { g: look(g), st: p }, tick);
+      walker({ g: look(g), st: p }, p);
     }));
     Sim.leavers.forEach(L => {
       const p = L.path[Math.min(L.path.length - 1, Math.floor(L.d))];
-      Px.drawWalker(c, { g: look(L.g), st: p }, tick);
+      walker({ g: look(L.g), st: p }, p);
     });
     drawGuardAtDoor(c, H, st().raid ? st().raid.guardLv : 0);   // P12 保全石頭（Lv1 起站在門口右邊）
     drawBigPotFx(c);
@@ -449,11 +527,35 @@ const Scene = (() => {
     if (casHighlight === 'hbj') Px.strokeEllipse(c, HI.hbj.x, BAND() + HI.hbj.cy - 2, 58, 42, Px.PAL.brassHi, true);
     c.restore();
     if (lw) drawWingNow(c, H);   // P13a 左欄（畫在主店之後：主店畫出界的東西被左欄蓋掉）
+    if (OY() !== oy0) { render(); return; }   // 這一格剛好插進新的一區（娛樂區、餐飲區）：上面畫的位置已經不對，用新的版面重畫
+    painted = cover ? null : Object.assign({ off, key: layoutKey() }, band);
+    if (show) present(H); else moveLayer();
+    updateTags(H);
+    const sg = signRect();
+    if (typeof SocialUI !== 'undefined') SocialUI.placeSign(layer, S, sg.x, sg.y, sg.w);   // 招牌上的店名（textContent）
+  }
 
-    // 放大到螢幕＋燈光
+  // ---- 拖曳、滾輪、鏡頭滑動：店沒變，只把畫好的那張（off，地圖小格、和像素比無關）重貼到新位置，燈光重打、桌牌整層跟著移 ----
+  // 店裡的人照舊每 125 毫秒動一格（frame 會呼叫 render）。鏡頭超出畫好的範圍、版面變了、剪綵的彩帶（跟著鏡頭灑）→ 當場整個重畫
+  function pan() {
+    if (!ctx || !st() || (cover && cover.edge <= 0)) return;
+    clampX();
+    const P = painted, cam = Math.round(camY);
+    if (!SV().drag || !P || P.off !== off || cam < P.y0 || (P.y1 < off.height && cam + viewH() + 1 > P.y1) || (xo > 0 && !P.wing)
+      || P.key !== layoutKey() || (typeof Hall !== 'undefined' && Hall.busy)) { render(); return; }
+    const H = sceneH();
+    present(H);   // present 裡已經把標籤那層移到新位置
+    if (xo > 0 && leftPhase() < 2) updateTags(H);   // 左欄露出來、一期或二期還沒蓋好：施工牌高度用鏡頭算（釘在螢幕上），要跟著鏡頭重算，不然會先跟地圖跑再彈回來
+  }
+
+  // ---- 把畫好的店放大貼到螢幕＋燈光＋標籤跟著鏡頭 ----
+  function present(H) {
+    const lw = LW(), tables = st().tables;
     const dpr = window.devicePixelRatio || 1, SS = S * dpr;
     const cw = canvas.width, ch = canvas.height;
     const cam = Math.round(camY), xoR = Math.round(xo);
+    ctx.save();
+    if (cover) { ctx.beginPath(); ctx.rect(0, 0, cw, Math.ceil(cover.edge * dpr) + 1); ctx.clip(); }   // 只露出上緣切角：只貼那一條
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(off, lw - xoR, cam, W, ch / SS, 0, 0, cw, ch);
     const evening = Game.timeSlotsUnlocked() && Game.slotAt().name === '傍晚';
@@ -465,32 +567,33 @@ const Scene = (() => {
     ctx.fillRect(164 * SS, (oy + 80 - cam) * SS, 31 * SS, (H - 134 - oy - (catHome() ? 16 : 0)) * SS);   // 鎖住區域再暗（P13i 店貓住店：暗幕下緣往上縮 16 格，圍板上緣的貓才看得到，美術規範 26-3）
     if (bandShown() && !Casino.isOpen('bac') && !Casino.canOpen('bac')) ctx.fillRect(0, (BAND() + 8 - cam) * SS, 88 * SS, (CONFIG_CASINO.proto.bandH - 8) * SS);   // 百家樂還沒開放：那半邊再暗
     ctx.globalCompositeOperation = 'lighter';
-    if (bandShown()) casinoGlows(ctx, SS, cam);
+    const vh = cover ? cover.edge / S + 1 : ch / SS;   // 看得到的高度（地圖小格）；照不進來的燈不畫
+    const glow = (x, y, r, a) => { if (y + r > 0 && y - r < vh) Px.drawGlow(ctx, SS, x, y, r, a); };
+    if (bandShown()) casinoGlows(ctx, SS, cam, glow);
     overlays.forEach(o => { if (o.glow) { try { o.glow(ctx, SS, cam, reducedMotion ? 0 : tick); } catch (e) { console.warn(e); } } });   // P13e 花色貴客的桌邊光
     tables.forEach((t, i) => {
       const run = t.state === 'playing';
       const bp = fx && fx.ti === i && performance.now() < fx.endAt;
-      if (bbjActive() && bbjFx.ti === i) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, 110, .5);   // 彩池開出那桌
-      else if (bp) Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
-      else Px.drawGlow(ctx, SS, TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
+      if (bbjActive() && bbjFx.ti === i) glow(TABLE_CX, slotCy(i) - 4 - cam, 110, .5);   // 彩池開出那桌
+      else if (bp) glow(TABLE_CX, slotCy(i) - 4 - cam, fx.kind === 'royal' ? 150 : 96, fx.kind === 'royal' ? .5 : .45);
+      else glow(TABLE_CX, slotCy(i) - 4 - cam, run ? 78 : 52, run ? .32 : .12);
     });
     const sg = signRect(), jp = jpOn();
     // 牆上的燈：有 BBJ 看板時左邊壁燈被蓋掉，改成看板的暖光（美術規範 10-2：半徑 40、強度 .32；開出時放大）
     const glows = [[jp ? 42 : 22, jp ? 16 : 10, jp ? (bbjActive() ? 70 : 40) : 18, jp ? (bbjActive() ? .5 : .32) : .28], [90, 10, 18, .28], [178, 52, 28, .2], [129, 20, 22, .14]];
-    glows.forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y + oy - cam, r, a));
-    Px.drawGlow(ctx, SS, sg.x + sg.w * .78, sg.y + 3 - cam, 18, .3);   // 招牌上的小燈
-    if (ANNEX()) [[30, 14, 26, .3], [177, 16, 22, .15], [52, 50, 40, .18], [140, 70, 34, .22], [92, ANNEX() + 16, 22, .3]].forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a));
-    if (lw) { ctx.translate(-lw * SS, 0); ctx.beginPath(); ctx.rect(0, 0, lw * SS, ch); ctx.clip(); LeftPx.glows(wingGeom(H)).forEach(([x, y, r, a]) => Px.drawGlow(ctx, SS, x, y - cam, r, a)); }   // 裁在左欄內，光不漏到主店
+    glows.forEach(([x, y, r, a]) => glow(x, y + oy - cam, r, a));
+    glow(sg.x + sg.w * .78, sg.y + 3 - cam, 18, .3);   // 招牌上的小燈
+    if (ANNEX()) [[30, 14, 26, .3], [177, 16, 22, .15], [52, 50, 40, .18], [140, 70, 34, .22], [92, ANNEX() + 16, 22, .3]].forEach(([x, y, r, a]) => glow(x, y - cam, r, a));
+    if (lw && (xoR > 0 || !SV().cull)) { ctx.translate(-lw * SS, 0); ctx.beginPath(); ctx.rect(0, 0, lw * SS, ch); ctx.clip(); LeftPx.glows(wingGeom(H)).forEach(([x, y, r, a]) => glow(x, y - cam, r, a)); }   // 裁在左欄內，光不漏到主店
     ctx.restore();
     ctx.globalCompositeOperation = 'source-over';
     const vg = ctx.createRadialGradient(cw / 2, ch / 2, cw * .4, cw / 2, ch / 2, Math.max(ch, cw) * .75);
     vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.5)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, cw, ch);
-
-    layer.style.transform = `translate(${xoR * S}px, ${-cam * S}px)`;
-    updateTags(H);
-    if (typeof SocialUI !== 'undefined') SocialUI.placeSign(layer, S, sg.x, sg.y, sg.w);   // 招牌上的店名（textContent）
+    ctx.restore();
+    moveLayer();
   }
+  const moveLayer = () => { layer.style.transform = `translate(${Math.round(xo) * S}px, ${-Math.round(camY) * S}px)`; };   // 桌牌那層跟著鏡頭（停畫時也要：新手箭頭、紅點會量它的位置）
 
   // ================= P8 餐飲擴建區、BBJ 看板 =================
   let annexFx = false;
@@ -525,8 +628,8 @@ const Scene = (() => {
     const f = st().food;
     setTag('annex', 60, 84, 'tag annex', `<span class="dot"></span>擴建：餐飲區<span class="seat num">吧台 Lv.${f.bar.lv}` + (f.kitchen.built ? `・廚房 Lv.${f.kitchen.lv}` : '') + '</span>');
     if (!f.kitchen.built) {
-      const need = CONFIG_P5.food.kitchen.unlockLifetime;
-      setTag('lockKitchen', 54, 13, 'tag locked', Food.kitchenUnlocked() ? '簡餐廚房・可以蓋了' : `${LOCK}簡餐廚房・累計 ${Fmt.num(need)}`);
+      const need = CONFIG_P5.food.kitchen.unlockLifetime;   // 左上角有今晚主桌小條時，牌子往下讓開（跟「來客效果」一樣）
+      setTag('lockKitchen', 54, typeof MtEntry !== 'undefined' && MtEntry.bufOn ? 40 : 13, 'tag locked', Food.kitchenUnlocked() ? '簡餐廚房・可以蓋了' : `${LOCK}簡餐廚房・累計 ${Fmt.num(need)}`);
     }
   }
   // 桌邊小物：點過餐的客人右手邊放紅茶杯或滷肉飯碗（美術規範 11-4）
@@ -577,8 +680,8 @@ const Scene = (() => {
   function drawBoardFx(c) {
     if (!jpOn()) return;
     const B = BOARD();
-    const flash = bbjActive() || tick < boardFlashUntil;
-    P5Px.drawBoard(c, B.x, B.y, boardValue(), bbjActive() ? tick : (reducedMotion ? 0 : tick >> 1), flash);
+    const flash = bbjActive() || tick < boardFlashUntil, v = boardValue();   // 數字照樣往上跳（P13k 看不到看板時只是不畫）
+    if (seen(B.y - 10, B.y + 50)) P5Px.drawBoard(c, B.x, B.y, v, bbjActive() ? tick : (reducedMotion ? 0 : tick >> 1), flash);
   }
   function drawCoinFlights(c) {
     if (!flights.length) return;
@@ -617,6 +720,7 @@ const Scene = (() => {
     return lx >= B.x - 2 && lx <= B.x + 78 && ly >= B.y - 2 && ly <= B.y + 32;
   }
   const hitAnnex = (lx, ly) => ANNEX() > 0 && ly >= 0 && ly < ANNEX() - 4;
+  const boardAtCorner = () => jpOn() && OY() === 0;   // 看板就在地圖最左上角（還沒蓋餐飲區、娛樂桌區也還沒開）：今晚主桌的小條要換邊（js/mtentry.js）
   const boardPoint = () => { const B = BOARD(); return { x: B.x + 38, y: B.y + 30, y2: B.y + 32 }; };
   const annexPoint = () => ({ x: 52, y: 34, y2: 70 });
 
@@ -739,6 +843,8 @@ const Scene = (() => {
     checkCasinoOpen();
     const oy = OY();
     if (!bandShown()) return;
+    if (hiRow()) hiAllinSync();
+    if (!seen(BAND() - 30, oy + 50)) return;
     const o = openState();
     CasinoPx.drawArchOpen(c, o.open, o.flash, true, ARCH, oy);
     const top = casTop();
@@ -751,7 +857,6 @@ const Scene = (() => {
       const vb = hiView('hbac'), vj = hiView('hbj');
       HiPx.drawHiBac(c, Object.assign(vb, { x: 2, y: BAND() + 100 }), vb.k, motion);
       HiPx.drawHiBJ(c, Object.assign(vj, { cx: 147, top: BAND() + 100 }), vj.k, motion);
-      hiAllinSync();
     }
   }
   // P13e 花色貴客的長相：drawGuest／drawWalker 看到 g.suit 就改畫 SuitPx.drawFig（含頭上徽章）
@@ -926,9 +1031,9 @@ const Scene = (() => {
       p.el.classList.toggle('still', now > p.flashUntil);
     });
   }
-  function casinoGlows(ctx, SS, cam) {
+  function casinoGlows(ctx, SS, cam, glow) {
     const top = casTop(), on = s => s === 'run' || s === 'idle';
-    const g = (x, y, r, a) => Px.drawGlow(ctx, SS, x, y - cam, r, a);
+    const g = (x, y, r, a) => glow(x, y - cam, r, a);
     g(97, BAND() + 50, 120, 0.12);                 // 整區淡淡的暖光
     g(ARCH.x + ARCH.w / 2, OY() + 18, 30, openFx && openState().flash ? 0.6 : 0.3);   // 拱門開著
     [['bj', BJ_CX], ['bac', BAC_X + 40]].forEach(([k, x]) => {
@@ -1095,6 +1200,7 @@ const Scene = (() => {
     };
   }
   function drawWingNow(c, H) {
+    if (!band.wing) { wingLayers(NUL); return; }   // P13k 看不到左欄：店貓在左欄的位置（點擊範圍、愛心用）照樣更新，只是不真的畫
     const o = wingGeom(off.height), lw = LW();
     const key = [o.H, o.AH, o.BT, o.CB, o.HY, o.vphase, lw, o.slots.map(s => s.k).join()].join('|');
     if (key !== wingBgKey || !wingBg) {
@@ -1106,11 +1212,15 @@ const Scene = (() => {
     o.lg = [0, 1, 2, 3].map(i => { const w = Left.sofaList[i]; return w ? { g: sofaLook(w), wait: w.who === 'cas' ? Math.max(0, w.wait / W4) : null, draw: typeof Cat !== 'undefined' ? Cat.sofaSitter(i) : null } : null; });   // draw：正在摸店貓的那位（js/cat.js）
     o.cg = cafeLooks;
     c.save(); c.beginPath(); c.rect(0, 0, lw, o.H); c.clip();
-    c.drawImage(wingBg, 0, 0);
-    LeftPx.drawWing(c, reducedMotion ? null : tick, o);
-    overlays.forEach(q => { if (q.wing) { try { q.wing(c, tick); } catch (e) { console.warn(e); } } });   // 店貓在休息沙發區（座標＝左欄自己的）
+    if (band.y1 > band.y0) {
+      c.drawImage(wingBg, 0, band.y0, lw, band.y1 - band.y0, 0, band.y0, lw, band.y1 - band.y0);
+      o.seen = seen;
+      LeftPx.drawWing(c, reducedMotion ? null : tick, o);
+    }
+    wingLayers(c);
     c.restore();
   }
+  const wingLayers = c => overlays.forEach(q => { if (q.wing) { try { q.wing(c, tick); } catch (e) { console.warn(e); } } });   // 店貓在休息沙發區（座標＝左欄自己的）
   // 一期蓋好娛樂區加高：下面整段往下推 → 鏡頭跟著補、走路中的客人重算路線（和娛樂區開張同一套）
   function checkLeftLayout() {
     const h = BAND_H();
@@ -1137,7 +1247,6 @@ const Scene = (() => {
     const k = Math.min(1, (performance.now() - xAnim.t0) / xAnim.ms);
     xo = Math.round(xAnim.from + (xAnim.target - xAnim.from) * (1 - Math.pow(1 - k, 3)));   // 整數邏輯像素（不糊）
     if (k >= 1) { xo = xAnim.target; xAnim = null; }
-    render();
   }
   const atLeft = () => LW() > 0 && xo > LW() / 2;
   // 左右滑把手、左邊緣小標（HTML，固定在地圖上，不跟著鏡頭）
@@ -1297,9 +1406,16 @@ const Scene = (() => {
       // 桌子右上角（錦標賽區左邊）一欄小標，最多 3 個
       if (parts.length) setTag('bf' + i, 162, slotCy(i) - 40, 'tag buff side', parts.slice(0, 3).join('') + (parts.length > 3 ? '<span>…</span>' : ''));
     });
-    const all = mods.filter(m => m.table == null).map(buffLabel).filter(Boolean).slice(0, CONFIG_P4.proto.buffIconsMax);
+    const span = b => typeof b === 'string' ? `<span class="bu">${b}</span>` : `<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`;
+    const all = mods.filter(m => m.table == null && m.kind !== 'repute').map(buffLabel).filter(Boolean).slice(0, CONFIG_P4.proto.buffIconsMax).map(span);
+    // 好口碑會掛好幾小時，不能一直蓋住東西：有看板時貼在其他效果右邊（同一行，不壓到 1 號桌名牌）；
+    // 還沒有看板時其他效果在牆的最上面（那裡有店名招牌），好口碑改放招牌下面、1 號桌名牌上面
+    const rep = typeof Repute !== 'undefined' ? Repute.label() : '';
+    const low = jpOn() || (typeof MtEntry !== 'undefined' && MtEntry.bufOn);   // 今晚主桌的小條佔著左上角時，也跟有看板一樣放到牆下面同一行（不疊到小條、廚房牌子）
+    if (rep && low) all.push(`<span class="bu${all.length ? ' bf-rep' : ''}">${rep}</span>`);
+    else if (rep) setTag('bfRep', 3, OY() + 34, 'tag buff left', span(rep));
     // P8：牆上有 BBJ 看板時，全店效果的小標改放在看板正下方（不蓋住看板）
-    if (all.length) setTag('bfAll', 3, jpOn() ? OY() + 34 : 3, 'tag buff left', all.map(b => typeof b === 'string' ? `<span class="bu">${b}</span>` : `<span class="${b.good ? 'bu' : 'bd'}">${b.text}</span>`).join(''));
+    if (all.length) setTag('bfAll', 3, low ? OY() + 34 : 3, 'tag buff left', all.join(''));
   }
 
   // ---- 跳字 ----
@@ -1331,7 +1447,7 @@ const Scene = (() => {
   // ---- 鏡頭 ----
   const maxCam = () => Math.max(0, sceneH() - viewH()) + camExtra;
   function clampCam() { camY = Math.max(0, Math.min(maxCam(), camY)); }
-  function scrollBy(dy) { camAnim = null; camY += dy; clampCam(); render(); }
+  function scrollBy(dy) { camAnim = null; camY += dy; clampCam(); pan(); }
   function animateCam(target, ms) {
     const from = camY, t0 = performance.now();
     camAnim = { from, target, t0, ms };
@@ -1341,7 +1457,6 @@ const Scene = (() => {
     const k = Math.min(1, (performance.now() - camAnim.t0) / camAnim.ms);
     camY = camAnim.from + (camAnim.target - camAnim.from) * (1 - Math.pow(1 - k, 3));
     if (k >= 1) camAnim = null;
-    render();
   }
   // 面板打開時：把那張桌子移到畫面上半部
   function focusTable(i, panelPx) {
@@ -1448,9 +1563,9 @@ const Scene = (() => {
         // 甩動速度（螢幕像素／毫秒，平滑一下）
         const now = performance.now(), dt = Math.max(1, now - down.lt);
         down.vx = down.vx * 0.5 + ((e.clientX - down.lx) / dt) * 0.5; down.lx = e.clientX; down.lt = now;
-        xo = Math.round(down.xo + dx / S); clampX(); render();
+        xo = Math.round(down.xo + dx / S); clampX(); pan();
       }
-      else { camAnim = null; camY = down.cam - dy / S; clampCam(); render(); }
+      else { camAnim = null; camY = down.cam - dy / S; clampCam(); pan(); }
     });
     const end = e => {
       if (!down || down.id !== e.pointerId) return;
@@ -1482,6 +1597,9 @@ const Scene = (() => {
     // 觸控：手指放開後瀏覽器會補發 mouse／click 事件，可能打到剛打開的面板遮罩而把面板關掉。
     // 地圖的捲動、點擊都自己處理（touch-action:none），所以直接取消補發的事件。
     mapEl.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+    // 拖曳也要取消瀏覽器的預設動作：不取消的話，就算 touch-action:none 不捲頁面，Chrome 放開後仍會自己跑一段看不見的慣性捲動，
+    // 這時點信封、分頁那類靠 click 的按鈕，會被當成「按住煞車」把點擊吃掉（手指甩得越快越容易中；地圖畫得順反而更常發生）
+    mapEl.addEventListener('touchmove', e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     mapEl.addEventListener('wheel', e => {
       e.preventDefault();
       // P13a：觸控板橫向滑、Shift＋滾輪＝換停點（不縮放）
@@ -1522,14 +1640,14 @@ const Scene = (() => {
   let acc = 0;
   function frame(dtMs) {
     acc += dtMs;
-    const fm = CONFIG.proto.renderFrameMs;
+    const fm = CONFIG.proto.renderFrameMs, moving = camAnim || xAnim;
     if (camAnim) updateCam();
     if (xAnim) updateX();
     if (acc >= fm) {
       acc %= fm;
       if (!reducedMotion) tick++;
-      render();
-    }
+      if (!checkCover()) render();
+    } else if (!(cover && checkCover()) && moving) pan();   // 蓋住時每一幀都看：面板一關就補一格（平常由 watchCover 先通知，這裡是保險）
     updateEdge();
   }
 
@@ -1544,10 +1662,11 @@ const Scene = (() => {
     sofaLook,   // 店貓：沙發客人的長相
     set tick(v) { tick = v; }, get ambient() { return ambient; }, serveRoute, behindTable,   // 測試用：服務生路線檢查、指定格數截圖
     casinoFloat, focusCasino, casinoPoint, hiFx, hiRow, hitCasino, casinoAnimDone, OY, drawGuardAtDoor,
-    ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, annexPoint, signRect, fameWallSpot,   // P8
+    ANNEX, BAND, sceneH, maxCam, annexAnimDone, coinFly, bbjHit, foodFloat, boardPoint, boardAtCorner, annexPoint, signRect, fameWallSpot,   // P8
     get camY() { return camY; }, get boardShown() { return Math.round(lastShown); },
     get reducedMotion() { return reducedMotion; },
     get scale() { return S; },
+    get cover() { return cover; }, get band() { return band; }, get offCanvas() { return off; },   // P13k 地圖省電（測試用）
     DOOR_X, suitLook, hiTableGeom: k => (k === 'hbac' ? { kind: 'bac', x: 2, y: BAND() + 100, gx: HI.hbac.x, gy: BAND() + HI.hbac.cy, tx: 76, ty: BAND() + 96 } : { kind: 'bj', cx: 147, top: BAND() + 100, gx: HI.hbj.x, gy: BAND() + HI.hbj.cy, tx: 174, ty: BAND() + 96 }),   // P13e
     panTo(wy, main, ms) { if (main !== false && atLeft()) snapX('main'); animateCam(Math.max(0, Math.min(maxCam(), wy - viewH() * .35)), ms || 260); },   // P13g 剪綵：ms 自訂   // P13e 上方小卡：點了鏡頭移過去
     get layerEl() { return layer; },

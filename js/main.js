@@ -133,6 +133,7 @@
         // P13j：真的寫進去才重新整理；放不下就說清楚，原本的進度不動、繼續玩
         if (!Game.putRaw(raw)) { UI.toast('這台裝置放不下，備份沒有還原，進度沒有動'); return; }
         resetting = true;
+        if (typeof MtGame !== 'undefined') MtGame.beforeSwap(false);
         Game.disableSave();
         location.reload();
       },

@@ -111,6 +111,9 @@ const Sim = (() => {
     return seated.reduce((a, g) => { const ty = P4.typeOf(g.typeId); return a + (ty && ty.mods.potBonus ? ty.mods.potBonus : 0); }, 0);
   }
 
+  // 今晚主桌的加成倍率（js/mtgame.js；沒有加成＝1）
+  const mtMult = () => (typeof MtGame !== 'undefined' ? MtGame.mult : 1);
+
   // ---- 一手牌結束 ----
   function finishHand(t, ti) {
     const seated = seatedOf(t);
@@ -125,8 +128,9 @@ const Sim = (() => {
       bigPot = P4.rollBigPot(t, seated);                  // 'big' 大底池 ／ 'royal' 皇家同花順 ／ null
       if (bigPot) rake *= bigPot === 'royal' ? CONFIG_P4.bigPot.royalRakeMult : CONFIG_P4.bigPot.rakeMult;
     }
+    rake *= mtMult();
     Game.earn(rake);
-    if (typeof Policy !== 'undefined') Policy.earned(rake);   // 今日方針「約多賺」的紀錄（只記數字，不影響收入）
+    if (typeof Policy !== 'undefined') Policy.earned(rake / (typeof Repute !== 'undefined' ? Repute.mult() : 1));   // 今日方針「約多賺」的紀錄（只記數字，不影響收入；不含好口碑那一份）
     incomeLog.push([st.clubAgeSec, rake]);
     rakeLog.push([st.clubAgeSec, rake]);
     if (rake > (st.bestHandRake || 0)) st.bestHandRake = rake;
@@ -142,6 +146,7 @@ const Sim = (() => {
   function step(dt) {
     const st = S();
     st.clubAgeSec += dt;
+    if (typeof MtGame !== 'undefined') MtGame.begin(dt);   // 今晚主桌：先扣這一步的加成時間，這一步的抽水、娛樂桌都用同一個倍率
     Game.decayHeat(dt);
 
     // 開局教學：第 4 位客人
@@ -313,7 +318,7 @@ const Sim = (() => {
   }
 
   // ---- 離線收益（docs/企劃.md 第 6 節：每分鐘一格的平均值）----
-  // P4：事件的暫時效果、大底池、大戶都不算；圖鑑的永久抽水加成照算
+  // P4：事件的暫時效果、大底池、大戶都不算；圖鑑的永久抽水加成照算。例外：好口碑（js/repute.js）離線也算
   function offlineCalc(awaySec) {
     const st = S();
     const cfg = CONFIG.offline;
@@ -345,6 +350,8 @@ const Sim = (() => {
     const mg = typeof Mgr !== 'undefined' ? Mgr.offBegin(awaySec, capSec) : null;
     let heat0 = st.heat;   // 「沒有信封時的熱度」：起點一樣、下降規則一樣，只是不加信封的熱度（算「約多賺」用，企劃 115-4）
     const coins0 = st.coins;
+    let repGain = 0;   // 好口碑真的多賺的（「歡迎回來」用）
+    const mt = typeof MtGame !== 'undefined' ? MtGame.offBegin() : null;   // 今晚主桌的加成：只扣有算收入的時間（最多 8 小時）
     try {
     while (remain > 1e-6) {
       if (pol) Policy.setClock(leftAt + (capSec - remain) * 1000);   // P10a：這一分鐘有效的方針（離開時選的，算到換日為止）
@@ -359,11 +366,13 @@ const Sim = (() => {
       const slotM = Game.slotMult(age);
       const fameM = Game.fameMult(st.totalHands + hands);
       const polD = pol ? Policy.offDemand(age, true) : 1;
+      const rp = typeof Repute !== 'undefined' ? Repute.multAt(age, dtSec) : 1;   // 好口碑：這一分鐘的倍率（撲克桌、娛樂桌各乘一次；沒有＝1）
+      const mm = mt ? MtGame.offMinute(mt, dtSec, age) : 1;   // 今晚主桌：這一分鐘的倍率（沒有＝1）。已經除掉好口碑，所以 rp × mm 就是兩個相加的結果
       let polIn = 0;   // 這一分鐘的撲克桌抽水＋娛樂桌收入（方針「約多賺」的紀錄用）
       st.tables.forEach((t, i) => {
         const tier = Game.tierOf(t);
         const { n, hs, rakeHand } = tableMinute(t, st.heat, slotM * polD, fameM, codexM);
-        const inc = rakeHand * (60 / hs) * w * cfg.efficiency;
+        const inc = rakeHand * (60 / hs) * w * cfg.efficiency * rp * mm;
         income += inc; polIn += inc;
         per[i].income += inc;
         per[i].nSum += n * w; per[i].mins += w;
@@ -383,17 +392,19 @@ const Sim = (() => {
         }
       });
       if (hasXp) {
-        const xo = XPoker.offlineMinute(w, st.heat, slotM * polD, fameM, age, cfg.efficiency);
+        const xo = XPoker.offlineMinute(w, st.heat, slotM * polD, fameM, age, cfg.efficiency * rp * mm);
         income += xo.income; hands += xo.hands; polIn += xo.income;
         xo.per.forEach(p => { const r = xper.find(x => x.k === p.k); if (r) { r.income += p.income; r.nSum += p.n; r.mins += p.w; } });
       }
       if (hasCasino) {
         const ci = Casino.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM);
-        Object.keys(casino).forEach(k => { casino[k] += ci[k] || 0; polIn += ci[k] || 0; });
+        Object.keys(casino).forEach(k => { const v = (ci[k] || 0) * rp * mm; casino[k] += v; polIn += v; });
         // P13a 咖啡甜點櫃：娛樂桌客人點的部分（撲克客人點的在 Food.offlineMinute 裡）
         if (hasLeft) { const ce = Left.offlineMinute(w * cfg.efficiency, st.heat, slotM * (pol ? Policy.offDemand(age, false) : 1), fameM, age); coffee += ce; food += ce; income += ce; }
       }
-      if (pol) Policy.earned(polIn);            // 時鐘還停在這一分鐘 → 05:00 前的算給前一天那張
+      if (mt) mt.gain += polIn * (1 - 1 / mm);  // 主桌真的多給的錢（「歡迎回來」那一行）
+      if (pol) Policy.earned(polIn / rp);       // 時鐘還停在這一分鐘 → 05:00 前的算給前一天那張；不含好口碑那一份
+      repGain += polIn / mm - polIn / mm / rp;  // 好口碑多給的錢：先拿掉主桌那份再算，兩行加起來剛好等於真的多賺的
       age += dtSec;
       remain -= dtSec;
     }
@@ -423,7 +434,7 @@ const Sim = (() => {
     return {
       awaySec, capped: awaySec > capSec, income, hands: Math.round(hands), casino: casinoIncome, casinoBy: casino,
       food, bbj: hasJp ? Jackpot.offlineSummary() : null,   // P8：餐飲收入、離線時開出的壞牌彩池（最大那次）
-      heatFrom, heatTo: st.heat, mgr,
+      heatFrom, heatTo: st.heat, mgr, repute: repGain, ...(mt ? MtGame.offEnd(mt) : {}),
       perTable: per.concat(xper).map(p => ({ name: p.name, income: p.income, avgN: p.mins ? p.nSum / p.mins : 0, min: p.min })),
     };
   }

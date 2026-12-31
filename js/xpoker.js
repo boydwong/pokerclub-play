@@ -85,7 +85,8 @@ const XPoker = (() => {
     const gm = gs.length ? gs.reduce((a, g) => a + (g.bim || 1), 0) / gs.length : 1;
     const pot = tier.bb * V(t).potPerPlayerBB * n * Math.max(0, 1 + (potAdd || 0)) * (typeof Policy !== 'undefined' ? Policy.potMult(gm) : 1);
     const base = Math.min(pot * c.rakeRate, tier.bb * c.rakeCapBB);
-    return base * Game.levelMult(t.tableLevel) * Game.modMult('rakeMult', t) * (1 + Game.codexRakeBonus()) * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1);
+    return base * Game.levelMult(t.tableLevel) * Game.modMult('rakeMult', t) * (1 + Game.codexRakeBonus()) * (typeof Chars !== 'undefined' ? Chars.rakeMultAt(t) : 1)
+      * (typeof Repute !== 'undefined' ? Repute.mult() : 1);   // 好口碑
   }
   // 面板用：坐滿時每分鐘抽水（不含大底池）
   const fullRakePerMin = t => rakeFor(t, seatsOf(t), 0) * 60 / handSec(t);
@@ -221,8 +222,9 @@ const XPoker = (() => {
       bigPot = P4.rollBigPot(t, seated);
       if (bigPot) rake *= bigPot === 'royal' ? CONFIG_P4.bigPot.royalRakeMult : CONFIG_P4.bigPot.rakeMult;
     }
+    if (typeof MtGame !== 'undefined') rake *= MtGame.mult;   // 今晚主桌的加成（沒有＝1）
     Game.earn(rake);
-    if (typeof Policy !== 'undefined') Policy.earned(rake);   // 今日方針「約多賺」的紀錄
+    if (typeof Policy !== 'undefined') Policy.earned(rake / (typeof Repute !== 'undefined' ? Repute.mult() : 1));   // 今日方針「約多賺」的紀錄（不含好口碑那一份）
     Sim.logEV(rake);
     if (rake > (s.bestHandRake || 0)) s.bestHandRake = rake;
     const bbj = bbjJoin(t) && jpOn() ? Jackpot.onHandOmaha(t, seated, t.variant) : null;

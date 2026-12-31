@@ -344,7 +344,7 @@ const LeftUI = (() => {
     const tier = Game.tierOf(t);
     setText(q('xSub'), (playing ? '營業中' : `等開桌（${seated.length}/${minP}）`) + `・${tier.name} ${Fmt.num(tier.sb)}/${Fmt.num(tier.bb)}・${xpWho(t.id)}`);
     setText(q('xSeat'), String(t.guests.length)); setText(q('xSeatMax'), ' / ' + seats);
-    setText(q('xRpm'), playing ? Fmt.num(XPoker.rakeFor(t, seated.length, Sim.potAddOf(seated)) * 60 / XPoker.handSec(t)) : '0');
+    setText(q('xRpm'), playing ? Fmt.num(XPoker.rakeFor(t, seated.length, Sim.potAddOf(seated)) * 60 / XPoker.handSec(t) * (typeof MtGame !== 'undefined' ? MtGame.mult : 1)) : '0');
     setText(q('xSec'), (Math.round(XPoker.handSec(t) * 10) / 10).toFixed(1));
     if (typeof P9UI !== 'undefined' && typeof Dealers !== 'undefined' && Dealers.on()) { P9UI.updateTableCard(sh, t.id); P9UI.dealerRowState(t, t.id, q, btn); }
     // 手牌張數：等著換／冷卻中

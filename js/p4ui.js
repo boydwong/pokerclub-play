@@ -180,7 +180,8 @@ const P4UI = (() => {
   const costHtml = v => (v.afford ? `<div class="cost pay num">花 ${Fmt.num(v.pay)}</div>` : `<div class="cost off">金幣不足<small class="num">要 ${Fmt.num(v.pay)}</small></div>`);
   function cardHtml() {
     const P = st().events.pending, card = P4.cardOf(P.id);
-    const letters = 'ABC';
+    const letters = 'ABC', rep = typeof Repute !== 'undefined', need = rep ? Repute.needText(card, P) : '';   // 好口碑（企劃 20 第 177 節）
+    const teach = rep ? Repute.opened(card, P) : {};   // 要不要標類別小字、第一次的說明
     const opts = card.options.map((o, i) => {
       const v = P4.optionView(card, i, P);
       const off = !v.afford;
@@ -189,25 +190,26 @@ const P4UI = (() => {
       const plain = v.tags.filter(x => !x.br);
       const rolls = v.rolls.length ? `<div class="rolls">${v.rolls.map(rollHtml).join('')}</div>` : '';
       const tags = plain.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('') || (rolls ? '' : '<span class="fx">照平常營業</span>');
-      return `<div class="opt px${v.isDefault ? ' def' : ''}${off ? ' off' : ''}" data-opt="${i}"><span class="no">${letters[i]}</span>
+      return `<div class="opt px${v.isDefault ? ' def' : ''}${off ? ' off' : ''}" data-opt="${i}"><span class="no">${letters[i]}</span>${teach.tag && Repute.tagOf(o) ? `<span class="ev-cat">${esc(Repute.tagOf(o))}</span>` : ''}
         <div><div class="ot">${esc(v.label)}${v.isDefault ? ' <span class="star">★ 預設</span>' : ''}</div><div class="fxs">${tags}</div>${rolls}</div>${cost}</div>`;
     }).join('');
     const text = esc(P4.cardText(card, P)).replace(/(\d+ 號桌)/g, '<b>$1</b>');
     const prev = P4.prevText(card, P);
     return `<div class="ev-front">
       <div class="ev-top"><span class="ev-kind">${C().cardKinds[card.id] || '店裡狀況'}</span><span class="ev-left">點選項就會馬上生效</span></div>
-      <div class="ev-picwrap"><canvas class="ev-pic"></canvas><span class="ev-tagslot"></span></div>
+      <div class="ev-picwrap"><canvas class="ev-pic"></canvas><span class="ev-tagslot"></span>${need ? `<div class="ev-need">${esc(need)}${teach.intro ? `<b class="ev-intro">${esc(C().events.repute.text.intro)}</b>` : ''}</div>` : ''}</div>
       ${prev ? `<div class="ev-prev"><i>${esc(C().events.text.prev)}</i><span>${esc(prev)}</span></div>` : ''}
       <div class="ev-title">${esc(card.title)}</div>
       <div class="ev-desc">「${text}」</div>
       ${opts}
-      <div class="ev-foot">${P4.isCatCard && P4.isCatCard(card) ? '這封要你親自決定，不會自動處理。' : `${Math.round(C().events.autoResolveSec / 60)} 分鐘沒點開，店員會照 ★ 預設處理`}</div></div>`;
+      <div class="ev-foot">${P4.isCatCard && P4.isCatCard(card) ? '這封要你親自決定，不會自動處理。' : `${Math.round(C().events.autoResolveSec / 60)} 分鐘沒點開，店員會照 ★ 預設處理${need ? C().events.repute.text.foot : ''}`}</div></div>`;
   }
   function openCard() {
     const P = on() && st().events.pending;
     if (!P || cardOpen) return;
+    if (UI.hintId === 'eventsUnlock') UI.seeHint('eventsUnlock'); else UI.hideHint();   // 照提示點開信封了 → 那則提示算看過（要在算卡片內容之前，同一句說明才不會出現兩次）
     const html = cardHtml();   // 先把卡片內容算好：這步丟錯的話，信封還在、cardOpen 不會卡成 true（才不會擋住別的視窗）
-    UI.closeSheet(); UI.hideHint();
+    UI.closeSheet();
     cardOpen = true; flipping = false;
     st().flags.envTipSeen = true;
     const card = $('#p4Card');
@@ -230,6 +232,11 @@ const P4UI = (() => {
     const P = st().events.pending;
     if (!P) { closeCard(); return; }
     const card = P4.cardOf(P.id);
+    const needEl = typeof Repute !== 'undefined' && $('#p4Card').querySelector('.ev-need');   // 時段變了：「現在是…」那行跟著換（不呼叫 opened，不多算次數；說明 b.ev-intro 留著）
+    if (needEl) {
+      const t = Repute.needText(card, P), first = needEl.firstChild;
+      if (t && first && first.nodeType === 3 && first.nodeValue !== t) first.nodeValue = t;
+    }
     $('#p4Card').querySelectorAll('[data-opt]').forEach(el => {
       const v = P4.optionView(card, Number(el.dataset.opt), P);
       if (el.classList.contains('off') === v.afford) {
@@ -248,9 +255,9 @@ const P4UI = (() => {
     const card = $('#p4Card');
     card.classList.add('flip');
     card.innerHTML = `<div class="ev-back"><div class="ev-kind">結果</div><div class="ev-res">${esc(r.text)}</div>
-      <div class="fxs center">${r.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('')}</div>${r.more ? `<div class="ev-more"><canvas data-icon="env" width="14" height="11"></canvas>${esc(C().events.text.more)}</div>` : ''}</div>`;
+      <div class="fxs center">${r.tags.map(x => `<span class="fx ${x.cls}">${esc(x.text)}</span>`).join('')}</div>${r.repute ? `<div class="ev-rep num">${esc(r.repute.text)}</div>` : ''}${r.more ? `<div class="ev-more"><canvas data-icon="env" width="14" height="11"></canvas>${esc(C().events.text.more)}</div>` : ''}</div>`;
     paintIcons(card);
-    setTimeout(closeCard, (C().events.resultFlipSec + (r.more ? C().events.moreExtraSec : 0)) * 1000);
+    setTimeout(closeCard, (C().events.resultFlipSec + (r.more ? C().events.moreExtraSec : 0) + (r.repute ? C().events.repute.showExtraSec : 0)) * 1000);
   }
   function closeCard() {
     cardOpen = false; flipping = false;
@@ -262,20 +269,35 @@ const P4UI = (() => {
   // ================= 畫面下方的小字通知（收錄、店員代為處理）=================
   let noteTimer = 0;
   const noteQueue = [];
+  // 今晚主桌開著時來的通知先存著，關掉後才一則一則出（must＝前面有幾則是這樣留下的：不刪、被別的視窗蓋到就重出）
+  let must = 0, noteWait = false, noteCalm = 0;
+  const mtOpen = () => typeof MainTableUI !== 'undefined' && MainTableUI.isOpen;
+  const noteClear = () => !mtOpen() && !(must > 0 && (UI.modalOpen() || cardOpen || celeOpen || celeQueue.length > 0 || (typeof P8UI !== 'undefined' && P8UI.busy)));
   function notice(html) {
-    if (noteQueue.length > 4) noteQueue.splice(1, noteQueue.length - 4);   // 一次來很多則（例如一口氣收錄好幾位）：只留最新幾則，不要排太久
+    if (noteQueue.length - must > 4) noteQueue.splice(Math.max(1, must), noteQueue.length - must - 4);   // 一次來很多則（例如一口氣收錄好幾位）：只留最新幾則，不要排太久
     noteQueue.push(html);
+    if (mtOpen()) { must = noteQueue.length; if (noteQueue.length === 1) noteWait = true; return; }
     if (noteQueue.length === 1) showNext();
+  }
+  // 現在不能出：先收起來，等可以了（frame）從同一則開始出
+  function holdNote() { if (mtOpen()) must = Math.max(must, 1); clearTimeout(noteTimer); noteWait = true; noteCalm = 0; $('#p4Note').classList.add('hidden'); }
+  // 安靜 0.5 秒才出：別的視窗會先一個一個跳完
+  function pumpNote(dtMs) {
+    if (must > 0 && !noteWait && !noteClear()) holdNote();
+    if (!noteWait) return;
+    noteCalm = noteClear() ? noteCalm + (dtMs || 0) : 0;
+    if (noteCalm >= 500) { noteWait = false; showNext(); }
   }
   function showNext() {
     const el = $('#p4Note');
     if (!noteQueue.length) { el.classList.add('hidden'); return; }
+    if (!noteClear()) { holdNote(); return; }
     el.innerHTML = noteQueue[0];
     el.querySelectorAll('canvas.nh').forEach(cv => Px.drawHeart(cv.getContext('2d'), 0, 0));
     if (Px.paintMgr) el.querySelectorAll('canvas[data-mgr]').forEach(Px.paintMgr);   // 經理半身像（企劃 15）
     el.classList.remove('hidden');
     clearTimeout(noteTimer);
-    noteTimer = setTimeout(() => { noteQueue.shift(); showNext(); }, C().proto.noticeSec * 1000);
+    noteTimer = setTimeout(() => { if (!noteClear()) { holdNote(); return; } noteQueue.shift(); must = Math.max(0, must - 1); showNext(); }, C().proto.noticeSec * 1000);
   }
 
   // ================= 升段慶祝 =================
@@ -334,6 +356,10 @@ const P4UI = (() => {
       return `<div class="ucard">${pic}<span class="uk"${u.kind === 'lock' ? ' style="background:var(--brass-light)"' : ''}>${u.uk}</span><div class="un num">${esc(u.un)}</div></div>`;
     }).join('');
     paintIcons(row);
+    el.querySelectorAll('.mt-cb').forEach(x => x.remove());
+    if (typeof MtGame !== 'undefined' && MtGame.on() && lv === CONFIG_MAINTABLE.unlockFameLv) {   // 今晚主桌開放（企劃 21 第 190-1 節）
+      const mb = document.createElement('div'); mb.className = 'mt-cb'; mb.textContent = CONFIG_MAINTABLE.text.open.cele; row.after(mb);
+    }
     if (typeof RaidPx !== 'undefined') RaidPx.paint(row);   // 踢館和防守：盾牌
     unlockCards(lv).forEach((u, i) => {
       if (u.kind !== 'guests') return;
@@ -709,6 +735,7 @@ const P4UI = (() => {
     Bus.on('eventPending', () => updateEnv());
   }
   function frame(dtMs) {
+    pumpNote(dtMs);
     if (!on()) {
       ['#p4Env', '#p4EnvTip'].forEach(s => $(s).classList.add('hidden'));
       return;

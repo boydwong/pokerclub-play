@@ -54,6 +54,9 @@ const Sync = (() => {
     if (away > 0) catchUp(away);
   }
 
+  // 離開那段的收入還沒結算（剛開遊戲、剛回來）。和 backing 不同：不管等多久都算，今晚主桌要等到真的結算完才能開打、收下
+  const settling = () => !settledOnce || backAt > 0;
+
   // 每幀（只在前景時呼叫）：模擬跑多少真實時間，伺服器時間就往前多少
   function tick(dtMs) {
     const s = st();
@@ -157,6 +160,7 @@ const Sync = (() => {
     // 方針：日期是 YYYY-MM-DD 字串，可以直接比大小；另一份已經是更新的一天就不算少
     if (pa.pick && typeof pa.day === 'string' && (typeof pb.day !== 'string' || pb.day < pa.day || (pb.day === pa.day && pb.pick !== pa.pick))) out.push('今天選的經營方針');
     if (n(o(o(f.social).stats).helps) > n(o(o(t.social).stats).helps)) out.push('好友互助');
+    if (mtDuo(f).some(k => !mtDuo(t).includes(k))) out.push('主桌筆記');   // 今晚主桌：發現的筆記只會變多（場次、加成本來就會變少，不比）
     return out;
   }
 
@@ -174,6 +178,11 @@ const Sync = (() => {
   const RAW_BLOCK = { bbj: '壞牌彩池', suits: '四花色人物', avatar: '老闆造型', raid: '踢館和保全', social: '好友互助紀錄', friendVisit: '好友來店紀錄', policy: '經營方針' };   // 整塊不見才算
   // 注意：以後要關掉整個功能（例如 CONFIG_RAID.enabled 改成 false）之前，先來改這裡（RAW_BLOCK 和下面逐項比的地方）。
   //   功能關掉後，讀檔可能不再留那塊資料，所有人都會被判成「比雲端少」→ 不能上傳、一直跳視窗問
+  //   今晚主桌：關掉總開關時 S.mt 原樣留著（js/mtgame.js sanitize），所以不會被擋；收攤模式也不可以把 S.mt 整塊、場數 n、筆記 duo 拿掉
+  // 今晚主桌（S.mt）：打過幾場、認得的筆記。照讀檔清洗的規則整理過再比，壞掉的資料不會被當成「變少」
+  const mtOf = d => (d && d.mt && typeof d.mt === 'object' && !Array.isArray(d.mt) ? d.mt : null);
+  const mtDuo = d => { const m = mtOf(d); return m && Array.isArray(m.duo) ? m.duo.filter(k => CONFIG_MAINTABLE.duos.some(x => x.join('+') === k)) : []; };
+  const mtGames = d => { const m = mtOf(d), v = m ? m.n : 0; return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1e6, Math.floor(v))) : 0; };
   function rawLost(from, to) {
     const o = v => (v && typeof v === 'object' ? v : {}), f = o(from), t = o(to), out = [];
     const nm = (g, k) => { try { return nameOf(g, k) || RAW_NAME[g]; } catch (e) { return RAW_NAME[k] || RAW_NAME[g] || k; } };
@@ -194,6 +203,9 @@ const Sync = (() => {
     const ids = d => (Array.isArray(d.dealers) ? d.dealers.filter(isObj).map(x => x.id) : []), left = ids(t).concat(arr(t.firedIds));
     const gone = ids(f).filter(x => !left.includes(x)).length;
     if (gone) out.push(gone + ' 位荷官');
+    if (mtOf(f) && !mtOf(t)) out.push('今晚主桌');
+    else if (mtGames(f) > mtGames(t)) out.push('今晚主桌打過的場次');
+    if (mtDuo(f).some(k => !mtDuo(t).includes(k))) out.push('主桌筆記');
     return [...new Set(out)];
   }
   // 「明明接著雲端玩、東西卻變少」時，自動換成雲端那份只試一次（10 分鐘內）：換了還是少，再換也沒用，會一直重新整理 → 改成問玩家
@@ -530,6 +542,7 @@ const Sync = (() => {
       if (Cloud.user !== u) return 'fail';
       if (!unsure) { lastCloudSave = Date.now(); cloudError = ''; }
       if (whole) {                           // 桌子版、還原版：換成套用後那份，重新整理（新開的桌、擴建要重畫）
+        if (typeof MtGame !== 'undefined') MtGame.beforeSwap(false);   // 今晚主桌開著就先關掉
         Game.disableSave();
         // 剛剛試過放得下，還是寫不進（很少見）：雲端那份和單子是同一筆，不會多給 → 停在說明畫面，不要一直重新整理
         //   下次開機：這台沒有還沒上傳的花費 → 自動用雲端；有的話本來會跳「找到兩份進度」，玩家選這台裝置，補償的桌子就沒了
@@ -635,6 +648,7 @@ const Sync = (() => {
     d.hist = cap(arr(d.hist).length ? arr(d.hist) : [d.saveId]);
     d.roots = cap([d.saveId].concat(arr(d.roots).filter(x => x !== d.saveId)));  // 記下「從這份接過來」
     d.simServerTime = doc.simServerTime || d.simServerTime || null;
+    if (typeof MtGame !== 'undefined') MtGame.beforeSwap(true);   // 今晚主桌開著就先關掉，重新整理後說一聲
     Game.disableSave();
     const mine = why && hasProgress(st()) ? Game.snapshot() : null;
     if (!Game.putRaw(JSON.stringify(d))) {   // P13j：沒寫進去還重新整理的話，下次開機又會走到這裡，一直重整 → 停在說明畫面；本機、雲端都不動
@@ -853,11 +867,11 @@ const Sync = (() => {
     const s = st();
     if (loadedRev != null && s.saveId && s.sentRev === loadedRev) s.sentRev = s.rev;
     step();
-    ['policyPick', 'helpSent', 'helpInbox', 'raidSent'].forEach(n => Bus.on(n, spent));   // 12/22：不花錢但會改進度的選擇，也算「同步後做過事」
-    ['buyTable', 'tierUp', 'casinoOpen', 'hiOpen', 'xpOpen', 'xpBuy', 'leftBuildStart', 'leftBuilt', 'leftFac', 'foodBuild', 'dealerHire', 'dealerUp', 'managerHire'].forEach(n => Bus.on(n, bigBuy));
+    ['policyPick', 'helpSent', 'helpInbox', 'raidSent', 'mtSave'].forEach(n => Bus.on(n, spent));   // 12/22：不花錢但會改進度的選擇，也算「同步後做過事」
+    ['buyTable', 'tierUp', 'casinoOpen', 'hiOpen', 'xpOpen', 'xpBuy', 'leftBuildStart', 'leftBuilt', 'leftFac', 'foodBuild', 'dealerHire', 'dealerUp', 'managerHire', 'mtSave'].forEach(n => Bus.on(n, bigBuy));   // mtSave：今晚主桌開打、臨場、收下
     retryTimer = setInterval(() => {
       if (document.hidden || deleting || Tab.idle) return;
-      if (!reconciled || !Cloud.synced) step();
+      if (!reconciled || !Cloud.synced || settling()) step();   // settling：比對完卻沒結算成（那一刻拿不到伺服器時間）→ 補做，不會一直等
       else {
         if (Date.now() - lastCloudTry >= A.cloudSaveSec * 1000) uploadNow();
         flushBak(); playerTick(); fixTick();
@@ -1083,6 +1097,7 @@ const Sync = (() => {
     bindGoogle, switchAccount, signOut, deleteAccount, status, maskEmail, debugCloudCopy, spent, fixApply, fixRefuse, lostIn, rawLost,
     _t: { lostUp, openStr, bakDoc, playerDoc, spentSinceSync, flushBak, playerTick, keepPrev, fixTick },   // 測試用
     get reconciled() { return reconciled; },
+    get settling() { return settling(); },
     get backing() { return backAt > 0 && performance.now() - backAt < 8000; },   // 剛回來、離開那段的收入還沒算（最多等 8 秒；沒網路就不等了）
   };
 })();
