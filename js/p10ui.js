@@ -397,6 +397,7 @@ const P10UI = (() => {
     if (pol || card) return false;
     if (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) return false;   // P11a 化身編輯器開著
     if (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) return false;   // 今晚主桌開著：關掉後再跳
+    if (typeof NewYear !== 'undefined' && NewYear.isOpen) return false;   // 新年煙花公告開著：關掉後再跳
     if (!$('#modal').classList.contains('hidden')) return false;
     if (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) return false;
     if (UI.sheetOpen || UI.hintId) return false;

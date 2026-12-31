@@ -122,6 +122,7 @@ const MgrUI = (() => {
     if (typeof P8UI !== 'undefined' && P8UI.busy) return false;
     if (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) return false;
     if (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) return false;   // 今晚主桌開著：關掉後再跳
+    if (typeof NewYear !== 'undefined' && NewYear.isOpen) return false;   // 新年煙花公告開著：關掉後再跳
     if (typeof SocialUI !== 'undefined' && SocialUI.visiting) return false;
     if ($('#bindCard') && !$('#bindCard').classList.contains('hidden')) return false;
     if (typeof P4UI !== 'undefined' && (P4UI.busy || P4UI.celePending)) return false;   // 事件卡、升段慶祝開著

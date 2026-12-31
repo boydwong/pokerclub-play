@@ -54,7 +54,7 @@ const P8UI = (() => {
   const busy = () => !!(overlay || splitEl);
   // 今晚主桌開著時開出的：先排隊，關掉後才演（held＝還有這種的沒演完，這段時間別的視窗先等）
   let held = false;
-  const mtOpen = () => typeof MainTableUI !== 'undefined' && MainTableUI.isOpen;
+  const mtOpen = () => (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) || (typeof NewYear !== 'undefined' && NewYear.isOpen);   // 新年煙花公告開著時也先排隊
   function pumpHeld() {
     if (!held || busy() || mtOpen() || !$('#modal').classList.contains('hidden')) return;
     if ((typeof P4UI !== 'undefined' && P4UI.busy) || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen)) return;

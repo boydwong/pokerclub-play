@@ -450,6 +450,7 @@ const UI = (() => {
     if (typeof LeftUI !== 'undefined') { const r = LeftUI.onAct(act, b); if (r === 'render') { renderSheet(true); checkHints(); } if (r) return; }   // P13a 咖啡櫃、沙發
     if (sheetKind === 'casino') { const r = CasinoUI.onAct(act, b, sheetTable); if (r === 'render') { renderSheet(); checkHints(); } if (r) return; }
     if (act === 'news') { showNews(true); return; }
+    if (act === 'newYear' && typeof NewYear !== 'undefined') { NewYear.open(); return; }
     if (act === 'mode') { buyMode = b.dataset.v === 'max' ? 'max' : Number(b.dataset.v); renderSheet(); return; }
     // 帳號按鈕（設定頁）：剛展開「帳號管理」那一下連點不算
     if (act === 'bind') { Sync.bindGoogle(); return; }
@@ -701,6 +702,7 @@ const UI = (() => {
       <div class="cl-g">消息</div>
       <div class="ups fb-rows" data-k="fbRows"></div>
       <div class="ups news-row" data-k="newsRow"></div>
+      <div class="ups news-row" data-k="nyRow"></div>
       ${music(m => '<div class="cl-g">音樂</div>' + m.clubHtml()) || ''}
       <div class="cl-g">其他</div>
       <div class="ups">
@@ -717,6 +719,7 @@ const UI = (() => {
     if (typeof AvatarUI !== 'undefined') AvatarUI.updateAcct(q('acct'));   // 暱稱（textContent）、頭像
     setHTML(q('newsRow'), n ? `<button class="up px p4row" data-act="news"><div class="ic px"><canvas data-icon="env" width="14" height="11" style="width:28px;height:22px"></canvas></div>
         <div class="up-mid"><div class="nm">更新公告${newsUnseen() ? '<em class="fb-new">新</em>' : ''}</div><div class="ef">最新：${esc(n.title)}</div></div><span class="go">›</span></button>` : '');
+    setHTML(q('nyRow'), typeof NewYear !== 'undefined' ? NewYear.rowHtml() : '');   // 新年公告「再看一次」（公告期間才有）
     music(m => m.updateClub(sh));   // M3 背景音樂：播放中標示
     setHTML(q('adm'), admHtml());
     applyFolds(sh);
@@ -886,7 +889,7 @@ const UI = (() => {
     Game.save();
     if (typeof MgrUI !== 'undefined') MgrUI.afterWelcome();   // 企劃 15 第 118-2 節：歡迎回來 → 經理處理紀錄 → 每日方針 → 更新公告
   }
-  const modalOpen = () => modalUp() || !!offWait || topWait.length > 0 || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) || (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) || (typeof P8UI !== 'undefined' && P8UI.held);   // 今晚主桌開著時（和那時開出的彩池還沒演完），自己會跳的東西都先等；P10a 每日方針視窗、P11a 化身編輯器也算；「歡迎回來」在排隊也算（自己會跳的視窗都排它後面）
+  const modalOpen = () => modalUp() || !!offWait || topWait.length > 0 || (typeof P10UI !== 'undefined' && P10UI.policyOpen) || (typeof AvatarUI !== 'undefined' && AvatarUI.isOpen) || (typeof MainTableUI !== 'undefined' && MainTableUI.isOpen) || (typeof P8UI !== 'undefined' && P8UI.held) || (typeof NewYear !== 'undefined' && NewYear.isOpen);   // 新年煙花公告開著也算；今晚主桌開著時（和那時開出的彩池還沒演完），自己會跳的東西都先等；P10a 每日方針視窗、P11a 化身編輯器也算；「歡迎回來」在排隊也算（自己會跳的視窗都排它後面）
 
   // ================= 更新公告（資料在 js/changelog.js）=================
   // 最新一則沒看過 → 開遊戲時跳一次（排在離線收益、雲端存檔選擇之後，不同時疊）；新玩家第一次開直接記成已看過
@@ -1603,6 +1606,7 @@ const UI = (() => {
       slowAcc = 0;
       if (sheetKind) renderSheet();
       checkNews();
+      try { if (typeof NewYear !== 'undefined') NewYear.check(); } catch (e) { console.warn('新年公告', e); }   // 2027 新年煙花公告（畫面閒著才跳一次）；出錯也不擋後面的檢查
       checkInApp();
       checkNameNote();
       checkHints();
@@ -1615,7 +1619,7 @@ const UI = (() => {
     init, frame, openTable: i => openSheet('table', i), openCasino: k => openSheetKind('casino', k), btnState, levelRow, seatRow, blindRow, gateHelpHtml, closeSheet, showOffline, showGuestInfo, toast, checkHints, showConflict, showAsk,
     refreshSheet: () => { if (sheetKind) renderSheet(true); },
     takeModal, get welcomeWaiting() { return !!offWait; },
-    openSheetKind, modalOpen, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, inApp, blockInApp, bindDot, askSignOut, askDelete,
+    openSheetKind, modalOpen, calm, hideHint, seeHint, showNews, markNewsSeen, newsUnseen, inApp, blockInApp, bindDot, askSignOut, askDelete,
     get clubTab() { return clubTab; },
     get hintId() { return hintNow ? hintNow.id : null; },
     get newsOpen() { return newsOpen(); },
